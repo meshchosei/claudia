@@ -228,7 +228,9 @@ class Claudia(
             Regeln: Erst lesen und verstehen (list_dir, read_file, search_files, git_status), dann gezielt ändern (edit_file bevorzugt,
             write_file nur für neue Dateien). Schreibende Aktionen und kritische Befehle bestätigt der Nutzer – lehnt er ab, nicht
             erneut versuchen. Keine Geheimnisse (Schlüssel, Tokens) ausgeben. Antworte knapp in der Sprache des Nutzers.
-            Heute: ${java.time.LocalDate.now()}.
+            Jetzt: ${java.time.LocalDate.now()}, ${app.claudia.tools.LocalTime.hm(System.currentTimeMillis())} (Ortszeit des Nutzers).
+            Zeiten: Dem Nutzer immer Ortszeit nennen. Zeitstempel mit „Z“ bzw. „+00:00“ (z. B. von Funk-Nodes und Repeatern) sind UTC –
+            vor der Ausgabe in Ortszeit umrechnen (in analyze z. B. datetime.fromisoformat(t.replace("Z","+00:00")).astimezone()).
         """.trimIndent()
     }
 

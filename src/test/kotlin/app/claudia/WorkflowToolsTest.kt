@@ -208,7 +208,7 @@ class WorkflowToolsTest {
             assertEquals(2, c.history.events.value.count { it.text.startsWith("Für diese Aufgabe erlaubt") })
             assertNotNull(c.statusJson().optJSONArray("jobs"))
             assertFalse(ConfirmRequest("x", "y", critical = true, grants = setOf("a")).grantable)
-            for (s in listOf("mcp_watch", "analyze", "Scratch-Ordner", "nicht mit sleep")) assertTrue(s, c.systemPrompt().contains(s))
+            for (s in listOf("mcp_watch", "analyze", "Scratch-Ordner", "nicht mit sleep", "Ortszeit des Nutzers", "sind UTC")) assertTrue(s, c.systemPrompt().contains(s))
             assertNotNull(c.tools["mcp_watch"]); assertNotNull(c.tools["analyze"]); assertNotNull(c.tools["job_status"])
         } finally { c.shutdown() }
     }
@@ -231,5 +231,17 @@ class WorkflowToolsTest {
             assertTrue(prompts.single(), prompts.single().startsWith("[Automatische Meldung] Hintergrundjob #1") && prompts.single().contains("watch-test-1.jsonl"))
             assertTrue(c.history.events.value.any { it.text.startsWith("Hintergrundjob #1 fertig") })
         } finally { c.shutdown() }
+    }
+
+    @Test fun jobTimesAreLocalTimeNotBareUtc() {
+        val berlin = java.time.ZoneId.of("Europe/Berlin")
+        val winter = java.time.Instant.parse("2026-11-29T19:47:26Z").toEpochMilli()
+        val j = JobManager.BgJob(1, "t", winter, endsMs = winter + 20 * 60_000).toJson(berlin)
+        assertEquals("2026-11-29T20:47:26+01:00", j.getString("started"))
+        assertEquals("2026-11-29T21:07:26+01:00", j.getString("ends"))
+        assertEquals("MEZ", j.getString("time_zone"))
+        assertEquals("20:47 MEZ", app.claudia.tools.LocalTime.hm(winter, berlin))
+        val summer = java.time.Instant.parse("2026-07-01T10:00:00Z").toEpochMilli()
+        assertEquals("12:00 MESZ", app.claudia.tools.LocalTime.hm(summer, berlin))
     }
 }

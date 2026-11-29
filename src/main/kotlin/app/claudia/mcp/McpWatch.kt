@@ -73,7 +73,7 @@ class McpWatchTool(
             }
             "${seen.size} verschiedene Einträge aus $polls Abfragen" + (if (errors > 0) " ($errors Fehler, zuletzt: $lastError)" else "") + " → ${h.file.path}"
         }
-        return ToolOutput("Hintergrundjob #${job.id} gestartet: ${job.title}. Ergebnis (JSONL, eine Zeile je Eintrag): ${job.resultFile}. " +
+        return ToolOutput("Hintergrundjob #${job.id} gestartet: ${job.title}, läuft von ${app.claudia.tools.LocalTime.hm(job.startedMs)} bis ${app.claudia.tools.LocalTime.hm(ends)} (Ortszeit). Ergebnis (JSONL, eine Zeile je Eintrag): ${job.resultFile}. " +
             "Ich melde mich automatisch, wenn er fertig ist – nicht mit sleep warten. Zwischenstand: job_status.")
     }
 

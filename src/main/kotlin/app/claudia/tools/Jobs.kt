@@ -23,8 +23,11 @@ class JobManager(private val scope: CoroutineScope, private val scratch: () -> F
 
     data class BgJob(val id: Int, val title: String, val startedMs: Long, val state: State = State.RUNNING, val progress: String = "",
         val resultFile: String? = null, val summary: String = "", val endsMs: Long? = null) {
-        fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("state", state.name.lowercase()).put("progress", progress)
-            .put("started", java.time.Instant.ofEpochMilli(startedMs).toString()).putOpt("ends", endsMs?.let { java.time.Instant.ofEpochMilli(it).toString() })
+        /** Zeiten in Ortszeit mit Offset (z. B. `2026-11-29T20:47:26+01:00`), dazu `time_zone` – nie nacktes UTC. */
+        fun toJson(zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): JSONObject = JSONObject().put("id", id).put("title", title)
+            .put("state", state.name.lowercase()).put("progress", progress)
+            .put("started", LocalTime.iso(startedMs, zone)).putOpt("ends", endsMs?.let { LocalTime.iso(it, zone) })
+            .put("time_zone", LocalTime.zoneName(zone, startedMs))
             .putOpt("result_file", resultFile).put("summary", summary)
     }
 
