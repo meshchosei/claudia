@@ -46,12 +46,15 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
     }
 
     /** Key-Suche: Umgebung → Konfiguration → Shell-Startdateien (`export OPENROUTER_API_KEY=…`). */
-    fun openRouterKey(configKey: String? = null): String? =
-        env["OPENROUTER_API_KEY"]?.trim()?.takeIf { it.isNotEmpty() }
+    fun openRouterKey(configKey: String? = null): String? {
+        val rcFiles = listOf(".bashrc", ".profile", ".bash_profile", ".zshrc").mapNotNull { f -> runCatching { File(home, f).readText() }.getOrNull() }
+        return env["OPENROUTER_API_KEY"]?.trim()?.takeIf { it.isNotEmpty() }
             ?: configKey?.trim()?.takeIf { it.isNotEmpty() }
-            ?: listOf(".bashrc", ".profile", ".bash_profile", ".zshrc").firstNotNullOfOrNull { f ->
-                runCatching { keyFromShellRc(File(home, f).readText()) }.getOrNull()
-            }
+            ?: rcFiles.firstNotNullOfOrNull(::keyFromShellRc)
+            // z. B. Claude Code über OpenRouter: ANTHROPIC_AUTH_TOKEN=sk-or-v1-… (Umgebung oder Alias in ~/.bashrc)
+            ?: env["ANTHROPIC_AUTH_TOKEN"]?.let(::openRouterToken)
+            ?: rcFiles.firstNotNullOfOrNull(::openRouterToken)
+    }
 
     fun openRouter(key: String): List<LlmModel>? {
         val r = http.get("https://openrouter.ai/api/v1/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
@@ -63,6 +66,17 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
 
         /** Letzte Zuweisung gewinnt (wie in der Shell); auskommentierte Zeilen zählen nicht. */
         fun keyFromShellRc(text: String): String? = EXPORT.findAll(text).lastOrNull()?.groupValues?.get(2)?.takeIf { !it.startsWith("$") }
+
+        /** OpenRouter-Schlüsselformat: `sk-or-v1-` + 64 Hex-Zeichen. */
+        private val OR_TOKEN = Regex("""sk-or-v1-[0-9a-f]{64}(?![0-9a-zA-Z])""")
+
+        /**
+         * Irgendein OpenRouter-Schlüssel im Text (z. B. `alias claude-or="ANTHROPIC_AUTH_TOKEN=sk-or-v1-… claude"`),
+         * auskommentierte Zeilen zählen nicht. Auch bei verdoppeltem Präfix (`sk-or-v1-sk-or-v1-…`) wird das gültige
+         * Stück gefunden.
+         */
+        fun openRouterToken(text: String): String? = text.lines().filterNot { it.trimStart().startsWith("#") }
+            .flatMap { l -> OR_TOKEN.findAll(l).map { it.value } }.lastOrNull()
 
         /** Bekannte Standard-Modelle (Präfixe), die zusätzlich zu den kostenlosen angeboten werden. */
         val STANDARD = listOf("anthropic/claude-sonnet", "anthropic/claude-3.5-sonnet", "openai/gpt-4o-mini", "openai/gpt-4.1-mini",

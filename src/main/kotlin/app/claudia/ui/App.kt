@@ -110,7 +110,7 @@ private fun TopBar(app: Claudia, theme: String, onTheme: (String) -> Unit) {
         Spacer(Modifier.width(16.dp))
         Row(Modifier.border(2.dp, b.line, Square)) {
             listOf("SYSTEM" to "System", "LIGHT" to "Hell", "DARK" to "Dunkel").forEach { (k, l) ->
-                Text(l, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme == k) Color.White else MaterialTheme.colorScheme.onSurface,
+                Text(l, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme == k) onColor(b.blue) else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.background(if (theme == k) b.blue else Color.Transparent).clickable { onTheme(k) }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
@@ -141,8 +141,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
 
     Column(modifier.border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(b.blue).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GESPRÄCH", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
-            Text("Neu", color = Color.White, fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
+            Text("GESPRÄCH", color = onColor(b.blue), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+            Text("Neu", color = onColor(b.blue), fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
         }
         if (shown.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -160,8 +160,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
                 placeholder = { Text("Aufgabe für CLAUDiA … (Strg+Enter sendet)") }, shape = Square)
             Spacer(Modifier.width(10.dp))
-            if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red), modifier = Modifier.height(56.dp)) { Text("Stopp") }
-            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.blue), modifier = Modifier.height(56.dp)) { Text("Senden") }
+            if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text("Stopp") }
+            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.blue, contentColor = onColor(b.blue)), modifier = Modifier.height(56.dp)) { Text("Senden") }
         }
     }
 }
@@ -209,7 +209,7 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
     val b = LocalBauhaus.current
     Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(color).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = if (color == b.yellow) Color.Black else Color.White, modifier = Modifier.weight(1f))
+            Text(title, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
             trailing?.invoke()
         }
         Column(Modifier.padding(12.dp), content = content)
@@ -248,7 +248,7 @@ private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     val git by app.git.collectAsState()
     val scope = rememberCoroutineScope()
     Card("ARBEITSORDNER & GIT", b.blue, trailing = {
-        Text("↻", color = Color.White, modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
+        Text("↻", color = onColor(b.blue), modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text("Ordner wechseln …", fontSize = 12.sp) }
@@ -274,7 +274,7 @@ private fun McpServersCard(app: Claudia) {
     val scope = rememberCoroutineScope()
     var tokenFor by remember { mutableStateOf<String?>(null) }
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
-        Text("↻", color = Color.Black, modifier = Modifier.clickable { scope.launch { app.mcp.refresh() } }.padding(horizontal = 6.dp))
+        Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.mcp.refresh() } }.padding(horizontal = 6.dp))
     }) {
         if (servers.isEmpty()) Text("Keine bekannten MCP-Server.", fontSize = 12.sp, color = b.muted)
         servers.forEach { s ->
@@ -330,7 +330,7 @@ private fun ModelNotesCard(app: Claudia) {
     val models by app.models.collectAsState()
     if (notes.isEmpty()) return
     var key by remember { mutableStateOf("") }
-    Card("MODELL-ERKENNUNG", b.muted) {
+    Card("MODELL-ERKENNUNG", Color(0xFF5E5A52)) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
         if (!app.hasOpenRouterKey) {
             Spacer(Modifier.height(8.dp))
@@ -369,6 +369,6 @@ private fun ConfirmDialog(app: Claudia) {
                 }
             }
         },
-        confirmButton = { Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.blue)) { Text("Erlauben") } },
+        confirmButton = { Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.blue, contentColor = onColor(if (req.critical) b.red else b.blue))) { Text("Erlauben") } },
         dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text("Ablehnen") } })
 }

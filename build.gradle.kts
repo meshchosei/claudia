@@ -122,10 +122,13 @@ val finishDeb by tasks.registering {
             """.trimIndent() + "\n")
         val icon = project.file("packaging/claudia.png")
         listOf("usr/share/icons/hicolor/256x256/apps/claudia.png", "usr/share/pixmaps/claudia.png").forEach { icon.copyTo(File(root, it), overwrite = true) }
-        File(root, "usr/bin").mkdirs()
-        // wiederholbar: auch ein schon vervollständigtes Paket (packageDeb aktuell) erneut bearbeiten
-        Files.deleteIfExists(File(root, "usr/bin/claudia").toPath())
-        Files.createSymbolicLink(File(root, "usr/bin/claudia").toPath(), Paths.get("/opt/claudia/bin/claudia"))
+        // Befehl `claudia` im PATH: /usr/local/bin (gewünscht) und /usr/bin (falls /usr/local/bin nicht im PATH ist).
+        // Wiederholbar: auch ein schon vervollständigtes Paket (packageDeb aktuell) erneut bearbeiten.
+        listOf("usr/bin/claudia", "usr/local/bin/claudia").forEach { p ->
+            File(root, p).parentFile.mkdirs()
+            Files.deleteIfExists(File(root, p).toPath())
+            Files.createSymbolicLink(File(root, p).toPath(), Paths.get("/opt/claudia/bin/claudia"))
+        }
 
         val refresh = """
             if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi

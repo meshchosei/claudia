@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 /** Bauhaus-Grundfarben – kräftig, wenige, mit klarer Bedeutung. */
@@ -29,8 +30,20 @@ fun ClaudiaTheme(dark: Boolean, content: @Composable () -> Unit) {
         onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFF262626))
     else lightColorScheme(primary = b.blue, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
         onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFFECE7DC))
-    CompositionLocalProvider(LocalBauhaus provides b) { MaterialTheme(colorScheme = scheme, content = content) }
+    CompositionLocalProvider(LocalBauhaus provides b) {
+        MaterialTheme(colorScheme = scheme) {
+            // Ohne Surface wäre LocalContentColor = Schwarz: jedes Text() ohne eigene Farbe wäre im Dunkelmodus schwarz
+            // auf Dunkelgrau. Deshalb Standard-Schriftfarbe = onBackground (hell im Dunkel-, dunkel im Hellmodus).
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground, content = content)
+        }
+    }
 }
+
+/**
+ * Schrift auf farbiger Fläche mit dem höheren Kontrast: Schwarz oder Weiß. Schwelle = Leuchtdichte gleichen Kontrasts
+ * (≈ 0,18, WCAG) – z. B. Weiß auf dunklem Bauhaus-Blau, Schwarz auf dem hellen Blau des Dunkelmodus und auf Gelb.
+ */
+fun onColor(bg: Color): Color = if (bg.luminance() > 0.179f) Color(0xFF141414) else Color.White
 
 /** „System“: GNOME/GTK-Farbschema abfragen (prefer-dark); sonst hell. */
 fun systemPrefersDark(): Boolean = runCatching {

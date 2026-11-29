@@ -15,8 +15,9 @@ data class GitInfo(val root: File, val branch: String, val changed: List<String>
 object Workspace {
     fun initial(cwd: File = File(System.getProperty("user.dir")), last: String?, home: File = File(System.getProperty("user.home"))): File {
         val lastDir = last?.let(::File)?.takeIf { it.isDirectory }
-        val startedInHome = cwd.canonicalPath == home.canonicalPath || cwd.canonicalPath == "/"
-        return if (startedInHome && lastDir != null) lastDir else cwd
+        // Aus dem Startmenü gestartet ist das Startverzeichnis „/“ oder ~ – kein sinnvoller Projektordner
+        val notAProject = cwd.canonicalPath == "/" || cwd.canonicalPath == home.canonicalPath || !cwd.isDirectory
+        return if (notAProject) lastDir ?: home else cwd
     }
 
     /** Repositories: der Ordner selbst (oder sein Git-Wurzelordner) sowie Unterordner bis Tiefe 2. Höchstens 20. */
