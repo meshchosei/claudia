@@ -3,8 +3,19 @@ package app.claudia.tools
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Freigabe-Anfrage an den Menschen (Dialog in der Oberfläche). */
-data class ConfirmRequest(val tool: String, val summary: String, val detail: String = "", val critical: Boolean = false)
+/**
+ * Freigabe-Anfrage an den Menschen (Dialog in der Oberfläche).
+ * [grants] = Freigabe-Schlüssel, die der Nutzer „für diese Aufgabe“ erteilen kann (leer = nur einzeln erlaubbar).
+ * Sind alle Schlüssel bereits erteilt, läuft der Aufruf bis zum Ende der Aufgabe ohne Rückfrage. Kritische Anfragen nie.
+ */
+data class ConfirmRequest(val tool: String, val summary: String, val detail: String = "", val critical: Boolean = false,
+    val grants: Set<String> = emptySet()) {
+    val grantable: Boolean get() = !critical && grants.isNotEmpty()
+    /** Lesbare Beschreibung der Aufgaben-Freigabe, z. B. „Befehle: cd, python3“. */
+    fun grantLabel(): String = grants.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') }).entries.joinToString(" · ") { (k, v) ->
+        when (k) { "run_shell" -> "Befehle: ${v.joinToString()}"; "mcp_call" -> "MCP: ${v.joinToString()}"; "write" -> "Dateien in: ${v.joinToString()}"; else -> "$k ${v.joinToString()}".trim() }
+    }
+}
 
 /** Fragt den Nutzer; true = erlaubt. */
 fun interface ConfirmationGate { suspend fun confirm(req: ConfirmRequest): Boolean }

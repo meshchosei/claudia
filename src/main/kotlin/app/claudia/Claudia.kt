@@ -15,7 +15,11 @@ import app.claudia.llm.LlmModel
 import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
 import app.claudia.mcp.ServedTool
+import app.claudia.mcp.McpWatchTool
+import app.claudia.tools.AnalyzeTool
 import app.claudia.tools.ConfirmRequest
+import app.claudia.tools.JobManager
+import app.claudia.tools.Scratch
 import app.claudia.tools.ConfirmationGate
 import app.claudia.tools.EditFileTool
 import app.claudia.tools.FileGuard
@@ -59,6 +63,10 @@ class Claudia(
     mcpPort: Int = McpServer.DEFAULT_PORT,
     /** Modell-Erkennung (Tests: ohne echtes Home/Umgebung, damit nie ein echter Key gelesen wird). */
     private val discovery: () -> LlmDiscovery = { LlmDiscovery(http) },
+    /** Scratch-Ordner für Hilfsdateien und Auswertungen (Tests: Temp-Ordner). */
+    val scratchDir: File = Scratch.defaultDir(),
+    /** Hintergrundjob fertig → Agent wertet automatisch aus. */
+    private val autoFollowUp: Boolean = true,
 ) {
     val history = History()
 
@@ -97,9 +105,11 @@ class Claudia(
 
     val mcp = McpRegistry(http, config)
     private val runner = ProcessRunner { _workspace.value }
-    private val guard = FileGuard({ _workspace.value })
+    private val guard = FileGuard({ _workspace.value }, scratch = scratchDir)
+    val jobs = JobManager(scope, { scratchDir }, ::jobDone)
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner)) +
-        GitTool.all(runner) { _workspace.value } + mcp.agentTools())
+        GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
+        listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools())
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     val fallback = FallbackChat(llmOverride ?: ChatClient(http, { openRouterKey }, note), { _models.value }, note)
@@ -154,7 +164,10 @@ class Claudia(
 
     // ------------------------------------------------------------------ Agent
 
-    fun send(prompt: String) {
+    /** Auswertungen fertiger Hintergrundjobs, die warten, bis der Agent frei ist. */
+    private val followUps = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    @Synchronized fun send(prompt: String) {
         val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, "Kein Modell verfügbar – Ollama/LM Studio starten oder OPENROUTER_API_KEY setzen."); return }
         if (_busy.value || prompt.isBlank()) return
         _busy.value = true
@@ -162,13 +175,28 @@ class Claudia(
             try { agent.run(prompt.trim(), m) }
             catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, "Abgebrochen.") }
             catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName) }
-            finally { _busy.value = false; refreshWorkspace() }
+            finally { _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
         }
+    }
+
+    /** Hintergrundjob fertig: im Verlauf melden und (wenn gewünscht) den Agenten auswerten lassen. */
+    private fun jobDone(j: JobManager.BgJob) {
+        history.add(if (j.state == JobManager.State.FAILED) HistoryEvent.Kind.ERROR else HistoryEvent.Kind.SYSTEM,
+            "Hintergrundjob #${j.id} ${when (j.state) { JobManager.State.DONE -> "fertig"; JobManager.State.CANCELLED -> "abgebrochen"; else -> "fehlgeschlagen" }}: ${j.title} – ${j.summary}")
+        if (!autoFollowUp || j.state == JobManager.State.CANCELLED) return
+        val p = "[Automatische Meldung] Hintergrundjob #${j.id} (${j.title}) ist ${if (j.state == JobManager.State.DONE) "fertig" else "fehlgeschlagen"}: ${j.summary}\n" +
+            "Ergebnisdatei: ${j.resultFile}\nWerte das Ergebnis jetzt so aus, wie der Nutzer es ursprünglich wollte (mit analyze), und antworte ihm knapp."
+        if (_busy.value) followUps += p else send(p)
     }
 
     fun stop() { job?.cancel(); _pending.value?.second?.complete(false) }
 
-    fun answer(allow: Boolean) { _pending.value?.second?.complete(allow) }
+    /** Freigabe beantworten; [forTask] = gleichartige Aktionen bis zum Ende der Aufgabe ohne weitere Rückfrage. */
+    fun answer(allow: Boolean, forTask: Boolean = false) {
+        val p = _pending.value ?: return
+        if (allow && forTask && p.first.grantable) agent.grant(p.first.grants)
+        p.second.complete(allow)
+    }
 
     fun newChat() { if (!_busy.value) { agent.reset(); history.add(HistoryEvent.Kind.SYSTEM, "Neues Gespräch") } }
 
@@ -188,6 +216,15 @@ class Claudia(
             Git-Repositories:
             $g
             Verbundene MCP-Server: $servers (Werkzeuge über mcp_list_tools / mcp_call).
+            Scratch-Ordner für Hilfsdateien: ${scratchDir.path} (lesen/schreiben ohne Rückfrage).
+            Arbeitsweise für Beobachten und Auswerten – keine eigenen Monitor- oder Auswerte-Skripte schreiben:
+            - Etwas über Zeit beobachten (z. B. Funk/Logs 15 Minuten mitlesen): mcp_watch. Es läuft im Hintergrund und meldet
+              sich automatisch, wenn es fertig ist – nicht mit sleep warten und keinen Status melden, den du nicht geprüft hast
+              (Zwischenstand: job_status).
+            - Daten auswerten, zählen, filtern, Statistik: analyze (Python-Snippet, abgeschottet, ohne Rückfrage), z. B. mit der
+              Ergebnisdatei von mcp_watch als input.
+            - Hilfsdateien nur im Scratch-Ordner anlegen, nie im Arbeitsordner des Nutzers.
+            - Bevor du meldest, dass etwas läuft oder funktioniert, prüfe es (Ausgabe, job_status, Exit-Code).
             Regeln: Erst lesen und verstehen (list_dir, read_file, search_files, git_status), dann gezielt ändern (edit_file bevorzugt,
             write_file nur für neue Dateien). Schreibende Aktionen und kritische Befehle bestätigt der Nutzer – lehnt er ab, nicht
             erneut versuchen. Keine Geheimnisse (Schlüssel, Tokens) ausgeben. Antworte knapp in der Sprache des Nutzers.
@@ -255,5 +292,7 @@ class Claudia(
             }))
             .put("mcp_servers", JSONArray(mcp.servers.value.map { s -> JSONObject().put("name", s.name).put("url", s.url).put("status", s.status.name.lowercase()).put("tools", s.tools.size) }))
             .put("open_reviews", _reviews.value.size)
+            .put("jobs", JSONArray(jobs.jobs.value.takeLast(10).map { it.toJson() }))
+            .put("task_grants", JSONArray(agent.grantedForTask().sorted()))
     }
 }

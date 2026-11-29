@@ -30,6 +30,16 @@ class McpRegistry(private val http: Http, private val config: Config) {
 
     fun client(name: String): McpClient? = clients[name]
 
+    /** Ist [tool] auf [server] ein lesendes Werkzeug? null = Server/Werkzeug unbekannt oder nicht verbunden. */
+    fun readOnly(server: String, tool: String): Boolean? =
+        _servers.value.firstOrNull { it.name == server && it.status == Status.CONNECTED }?.tools?.firstOrNull { it.name == tool }?.readOnly
+
+    /** Werkzeug aufrufen → (Text, Fehler?). */
+    suspend fun call(server: String, tool: String, args: JSONObject): Pair<String, Boolean> = withContext(Dispatchers.IO) {
+        val c = clients[server] ?: return@withContext "Unbekannter MCP-Server „$server“" to true
+        try { c.callTool(tool, args) } catch (e: Exception) { (e.message ?: "Fehler") to true }
+    }
+
     private fun candidates(): List<Pair<String, String>> {
         val known = KNOWN.toMutableList()
         config.externalServers().forEach { (n, v) -> known.removeAll { it.first == n }; known += n to v.first }
@@ -91,7 +101,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
             val t = sv?.tools?.firstOrNull { it.name == args.optString("tool") }
             return if (t?.readOnly == true) null
             else ConfirmRequest(name, "MCP-Werkzeug aufrufen: ${args.optString("server")} → ${args.optString("tool")}",
-                (args.optJSONObject("arguments") ?: JSONObject()).toString(2))
+                (args.optJSONObject("arguments") ?: JSONObject()).toString(2), grants = setOf("mcp_call:${args.optString("server")}/${args.optString("tool")}"))
         }
         override suspend fun run(args: JSONObject): ToolOutput = withContext(Dispatchers.IO) {
             val c = clients[args.getString("server")] ?: return@withContext ToolOutput("Unbekannter MCP-Server „${args.getString("server")}“", isError = true)

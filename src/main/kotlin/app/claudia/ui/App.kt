@@ -380,6 +380,16 @@ private fun ConfirmDialog(app: Claudia) {
                 }
             }
         },
-        confirmButton = { Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.blue, contentColor = onColor(if (req.critical) b.red else b.blue))) { Text("Erlauben") } },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = Square) {
+                    Column {
+                        Text("Für diese Aufgabe erlauben")
+                        Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.blue, contentColor = onColor(if (req.critical) b.red else b.blue))) { Text("Erlauben") }
+            }
+        },
         dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text("Ablehnen") } })
 }

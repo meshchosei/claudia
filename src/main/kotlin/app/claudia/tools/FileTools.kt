@@ -7,13 +7,23 @@ import java.io.File
  * Datei-Werkzeuge mit Arbeitsordner-Grenze: lesen im Arbeitsordner frei, außerhalb nur nach Bestätigung;
  * sensible Pfade (SSH/GPG-Schlüssel, Keystores, .env, Token-Dateien) immer nur nach Bestätigung; Schreiben immer.
  */
-class FileGuard(private val workspace: () -> File, private val home: File = File(System.getProperty("user.home"))) {
+class FileGuard(private val workspace: () -> File, private val home: File = File(System.getProperty("user.home")),
+    /** Scratch-Ordner für Hilfsdateien und Zwischenergebnisse: lesen und schreiben ohne Rückfrage. */
+    val scratch: File = Scratch.defaultDir(home)) {
     fun resolve(path: String): File {
         val p = path.trim().let { if (it.startsWith("~/")) File(home, it.drop(2)).path else it }
         val f = File(p).let { if (it.isAbsolute) it else File(workspace(), p) }
         return f.canonicalFile
     }
     fun insideWorkspace(f: File): Boolean = f.canonicalPath.let { it == workspace().canonicalPath || it.startsWith(workspace().canonicalPath + File.separator) }
+    fun insideScratch(f: File): Boolean = scratch.canonicalPath.let { s -> f.canonicalPath.let { it == s || it.startsWith(s + File.separator) } }
+
+    /** Freigabe für schreibenden Zugriff: Scratch frei, Arbeitsordner mit Rückfrage (für die Aufgabe je Ordner freigebbar), sonst kritisch. */
+    fun writeConfirmation(tool: String, f: File, summary: String, detail: String): ConfirmRequest? = when {
+        sensitive(f) || (!insideWorkspace(f) && !insideScratch(f)) -> ConfirmRequest(tool, summary, detail, critical = true)
+        insideScratch(f) -> null
+        else -> ConfirmRequest(tool, summary, detail, grants = setOf("write:" + (f.parentFile?.path ?: workspace().path)))
+    }
 
     fun sensitive(f: File): Boolean {
         val p = f.canonicalPath
@@ -23,6 +33,7 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
     /** Freigabe für lesenden Zugriff (null = frei). */
     fun readConfirmation(tool: String, f: File): ConfirmRequest? = when {
         sensitive(f) -> ConfirmRequest(tool, "Sensible Datei lesen: ${f.path}", "Der Pfad sieht nach Schlüssel, Token oder Zugangsdaten aus.", critical = true)
+        insideScratch(f) -> null
         !insideWorkspace(f) -> ConfirmRequest(tool, "Außerhalb des Arbeitsordners lesen: ${f.path}")
         else -> null
     }
@@ -85,13 +96,12 @@ class SearchFilesTool(private val g: FileGuard) : Tool {
 
 class WriteFileTool(private val g: FileGuard) : Tool {
     override val name = "write_file"
-    override val description = "Schreibt eine Datei vollständig neu (legt sie bei Bedarf an). Immer mit Bestätigung des Nutzers."
+    override val description = "Schreibt eine Datei vollständig neu (legt sie bei Bedarf an). Im Arbeitsordner mit Bestätigung des Nutzers; im Scratch-Ordner (~/.cache/claudia/scratch) ohne Rückfrage."
     override val parameters = params("path" to str("Dateipfad"), "content" to str("Neuer vollständiger Inhalt"), required = listOf("path", "content"))
-    override fun confirmation(args: JSONObject): ConfirmRequest {
+    override fun confirmation(args: JSONObject): ConfirmRequest? {
         val f = g.resolve(args.getString("path")); val content = args.getString("content")
         val old = if (f.isFile) runCatching { f.readText() }.getOrDefault("") else null
-        return ConfirmRequest(name, (if (old == null) "Neue Datei anlegen: " else "Datei überschreiben: ") + f.path,
-            Diffs.summary(old ?: "", content), critical = g.sensitive(f) || !g.insideWorkspace(f))
+        return g.writeConfirmation(name, f, (if (old == null) "Neue Datei anlegen: " else "Datei überschreiben: ") + f.path, Diffs.summary(old ?: "", content))
     }
     override suspend fun run(args: JSONObject): ToolOutput {
         val f = g.resolve(args.getString("path"))
@@ -102,13 +112,12 @@ class WriteFileTool(private val g: FileGuard) : Tool {
 
 class EditFileTool(private val g: FileGuard) : Tool {
     override val name = "edit_file"
-    override val description = "Ersetzt in einer Datei genau eine Fundstelle von old_text durch new_text. Immer mit Bestätigung."
+    override val description = "Ersetzt in einer Datei genau eine Fundstelle von old_text durch new_text. Im Arbeitsordner mit Bestätigung, im Scratch-Ordner ohne."
     override val parameters = params("path" to str("Dateipfad"), "old_text" to str("Exakt zu ersetzender Text (muss genau einmal vorkommen)"),
         "new_text" to str("Neuer Text"), required = listOf("path", "old_text", "new_text"))
-    override fun confirmation(args: JSONObject): ConfirmRequest {
+    override fun confirmation(args: JSONObject): ConfirmRequest? {
         val f = g.resolve(args.getString("path"))
-        return ConfirmRequest(name, "Datei ändern: ${f.path}", Diffs.summary(args.getString("old_text"), args.getString("new_text")),
-            critical = g.sensitive(f) || !g.insideWorkspace(f))
+        return g.writeConfirmation(name, f, "Datei ändern: ${f.path}", Diffs.summary(args.getString("old_text"), args.getString("new_text")))
     }
     override suspend fun run(args: JSONObject): ToolOutput {
         val f = g.resolve(args.getString("path"))

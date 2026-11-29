@@ -27,10 +27,16 @@ class AgentLoop(
     /** Gesprächsverlauf im OpenAI-Format (ohne System-Prompt). */
     val conversation = mutableListOf<JSONObject>()
 
-    fun reset() = conversation.clear()
+    /** Für die laufende Aufgabe (einen Prompt) erteilte Freigaben – werden bei jedem neuen Prompt verworfen. */
+    private val taskGrants = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun grant(keys: Collection<String>) { taskGrants += keys }
+    fun grantedForTask(): Set<String> = taskGrants.toSet()
+
+    fun reset() { conversation.clear(); taskGrants.clear() }
 
     suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}): String {
         history.add(HistoryEvent.Kind.PROMPT, prompt)
+        taskGrants.clear()
         conversation += JSONObject().put("role", "user").put("content", prompt)
         onChange()
         val schemas = if (model.tools) tools.schemas() else JSONArray()
@@ -74,7 +80,9 @@ class AgentLoop(
         val req = try { tool.confirmation(args) } catch (e: Forbidden) {
             return ToolOutput("GESPERRT: ${e.message}", isError = true)
         } catch (e: Exception) { return ToolOutput("Ungültige Argumente: ${e.message}", isError = true) }
-        if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
+        if (req != null && req.grantable && taskGrants.containsAll(req.grants)) {
+            history.add(HistoryEvent.Kind.SYSTEM, "Für diese Aufgabe erlaubt: ${req.summary}", tool = name)
+        } else if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
         return try { tool.run(args) } catch (e: Exception) { ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
     }
 }

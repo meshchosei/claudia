@@ -80,7 +80,7 @@ class SafetyTest {
         val ws = tmp.newFolder("ws"); val g = FileGuard({ ws }, tmp.root)
         File(ws, "b.kt").writeText("val a = 1\nval b = 1\n")
         val w = WriteFileTool(g); val e = EditFileTool(g)
-        val wr = w.confirmation(JSONObject().put("path", "neu.txt").put("content", "x"))
+        val wr = w.confirmation(JSONObject().put("path", "neu.txt").put("content", "x"))!!
         assertTrue(wr.summary.startsWith("Neue Datei anlegen")); assertTrue(wr.detail.contains("+1"))
         assertNotNull(e.confirmation(JSONObject().put("path", "b.kt").put("old_text", "a").put("new_text", "c")))
         assertTrue(e.run(JSONObject().put("path", "b.kt").put("old_text", "= 1").put("new_text", "= 2")).isError)   // 2 Fundstellen

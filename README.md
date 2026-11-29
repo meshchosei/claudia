@@ -22,11 +22,21 @@ Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
 
 ## Werkzeuge des Agenten
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
-`mcp_list_tools`, `mcp_call`.
+`mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`.
+
+- **`mcp_watch`** beobachtet ein lesendes MCP-Werkzeug über Zeit (z. B. meshchosei → `get_logs`, 15 Min alle 30 s) als
+  Hintergrundjob in CLAUDiA, speichert nur neue Einträge als JSONL und meldet sich am Ende automatisch – der Agent wertet dann aus.
+- **`analyze`** führt ein Python-Snippet zur Auswertung aus, abgeschottet per bubblewrap: kein Netz, Home/`/run`/`/tmp`
+  ausgeblendet, Arbeitsordner nur lesend, beschreibbar nur der Scratch-Ordner. Ohne `bwrap` nur nach Bestätigung.
+- **Scratch-Ordner** `~/.cache/claudia/scratch` für Hilfsdateien und Zwischenergebnisse – lesen/schreiben ohne Rückfrage.
+- **„Für diese Aufgabe erlauben“** im Freigabe-Dialog: gleichartige Aktionen (dieselben Befehle, dasselbe MCP-Werkzeug,
+  derselbe Ordner) laufen bis zum nächsten Prompt ohne weitere Rückfrage. Nie für kritische Aktionen, `sudo`, Shells,
+  `rm`, `curl`, Umleitungen in Dateien oder `$(…)`.
 
 | Aktion | Freigabe |
 |---|---|
 | Lesen im Arbeitsordner, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …) | direkt |
+| `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Dateien im Scratch-Ordner | direkt |
 | Lesen außerhalb des Arbeitsordners | Bestätigung |
 | Sensible Pfade (`~/.ssh`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot markiert) |
 | Dateien schreiben/ändern, alle anderen Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
