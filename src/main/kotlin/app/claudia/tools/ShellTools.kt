@@ -1,0 +1,67 @@
+package app.claudia.tools
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Führt Prozesse im Arbeitsordner aus (Zeitlimit, Ausgabe gekürzt). */
+class ProcessRunner(private val workspace: () -> File) {
+    data class Result(val exit: Int, val output: String, val timedOut: Boolean = false)
+
+    suspend fun run(cmd: List<String>, dir: File = workspace(), timeoutSec: Long = 60): Result = withContext(Dispatchers.IO) {
+        val p = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true).apply { environment()["GIT_PAGER"] = "cat"; environment()["PAGER"] = "cat" }.start()
+        p.outputStream.close()
+        val out = StringBuilder()
+        val reader = Thread { runCatching { p.inputStream.bufferedReader().use { r -> val buf = CharArray(8192); while (true) { val n = r.read(buf); if (n < 0) break; if (out.length < 200_000) out.append(buf, 0, n) } } } }
+        reader.start()
+        val done = p.waitFor(timeoutSec, TimeUnit.SECONDS)
+        if (!done) p.destroyForcibly()
+        reader.join(2000)
+        Result(if (done) p.exitValue() else -1, out.toString(), !done)
+    }
+}
+
+class RunShellTool(private val runner: ProcessRunner) : Tool {
+    override val name = "run_shell"
+    override val description = "Führt einen Shell-Befehl (bash -c) im Arbeitsordner aus. Lesende Befehle laufen direkt, alles andere nur nach Bestätigung des Nutzers. Zeitlimit 60 s."
+    override val parameters = params("command" to str("Befehl, z. B. „ls -la“ oder „./gradlew test“"), required = listOf("command"))
+    override fun confirmation(args: JSONObject): ConfirmRequest? {
+        val c = args.getString("command")
+        return when (CommandSafety.classify(c)) {
+            CommandSafety.Level.READ -> null
+            CommandSafety.Level.WRITE -> ConfirmRequest(name, "Befehl ausführen", c)
+            CommandSafety.Level.FORBIDDEN -> throw Forbidden("Gesperrter Befehl (zerstörerisch): $c")
+        }
+    }
+    override suspend fun run(args: JSONObject): ToolOutput {
+        val r = runner.run(listOf("bash", "-c", args.getString("command")))
+        val head = if (r.timedOut) "Abgebrochen nach 60 s" else "Exit-Code ${r.exit}"
+        return ToolOutput(clip("$head\n${r.output}"), isError = r.exit != 0)
+    }
+}
+
+/** Lesende git-Werkzeuge (ohne Rückfrage). */
+class GitTool(private val runner: ProcessRunner, private val workspace: () -> File, override val name: String, private val sub: List<String>, override val description: String) : Tool {
+    override val parameters = params("repo" to str("Repository-Ordner, Standard Arbeitsordner"), "args" to str("Zusätzliche Argumente, z. B. Pfad oder „-n 20“"))
+    override fun confirmation(args: JSONObject): ConfirmRequest? {
+        val extra = args.optString("args", "")
+        if (Regex("""[;&|`$><]""").containsMatchIn(extra)) throw Forbidden("Ungültige Zeichen in args")
+        return null
+    }
+    override suspend fun run(args: JSONObject): ToolOutput {
+        val repo = args.optString("repo", "").takeIf { it.isNotBlank() }?.let { File(it).let { f -> if (f.isAbsolute) f else File(workspace(), it) } } ?: workspace()
+        val extra = args.optString("args", "").split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val r = runner.run(listOf("git", "-C", repo.path) + sub + extra)
+        return ToolOutput(clip(r.output.ifBlank { "(keine Ausgabe)" }), isError = r.exit != 0)
+    }
+
+    companion object {
+        fun all(runner: ProcessRunner, ws: () -> File) = listOf(
+            GitTool(runner, ws, "git_status", listOf("status", "--short", "--branch"), "git status (kurz, mit Branch) eines Repositories."),
+            GitTool(runner, ws, "git_diff", listOf("diff", "--stat", "-p", "--no-color"), "git diff (nicht committete Änderungen); args z. B. „--cached“ oder Pfad."),
+            GitTool(runner, ws, "git_log", listOf("log", "--oneline", "--decorate", "-n", "20"), "Letzte Commits (Standard 20)."),
+        )
+    }
+}

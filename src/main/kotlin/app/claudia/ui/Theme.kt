@@ -1,0 +1,40 @@
+package app.claudia.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Bauhaus-Grundfarben – kräftig, wenige, mit klarer Bedeutung. */
+data class Bauhaus(val red: Color, val blue: Color, val yellow: Color, val ink: Color, val paper: Color, val panel: Color, val line: Color, val muted: Color, val green: Color)
+
+val BauhausLight = Bauhaus(red = Color(0xFFD7262E), blue = Color(0xFF1E4FA3), yellow = Color(0xFFF2B705), ink = Color(0xFF141414),
+    paper = Color(0xFFF6F3EC), panel = Color(0xFFFFFFFF), line = Color(0xFF1B1B1B), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32))
+val BauhausDark = Bauhaus(red = Color(0xFFFF4B4B), blue = Color(0xFF6E9BFF), yellow = Color(0xFFFFC928), ink = Color(0xFFF2EFE8),
+    paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFA9A39A), green = Color(0xFF66BB6A))
+
+val LocalBauhaus = staticCompositionLocalOf { BauhausLight }
+/** Kanten nur leicht gebrochen – Bauhaus ist geometrisch. */
+val Square = RoundedCornerShape(2.dp)
+
+@Composable
+fun ClaudiaTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val b = if (dark) BauhausDark else BauhausLight
+    val scheme = if (dark) darkColorScheme(primary = b.blue, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
+        onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFF262626))
+    else lightColorScheme(primary = b.blue, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
+        onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFFECE7DC))
+    CompositionLocalProvider(LocalBauhaus provides b) { MaterialTheme(colorScheme = scheme, content = content) }
+}
+
+/** „System“: GNOME/GTK-Farbschema abfragen (prefer-dark); sonst hell. */
+fun systemPrefersDark(): Boolean = runCatching {
+    val p = ProcessBuilder("gsettings", "get", "org.gnome.desktop.interface", "color-scheme").redirectErrorStream(true).start()
+    val out = p.inputStream.bufferedReader().readText(); p.waitFor()
+    out.contains("dark", true)
+}.getOrDefault(false)

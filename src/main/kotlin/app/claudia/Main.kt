@@ -1,0 +1,58 @@
+package app.claudia
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.ClaudiaTheme
+import app.claudia.ui.systemPrefersDark
+import java.awt.Dimension
+import java.io.File
+import javax.swing.JFileChooser
+
+fun main(args: Array<String>) {
+    if ("--version" in args) { println("claudia ${AppVersion.NAME}"); return }
+    if ("--selftest" in args) { kotlin.system.exitProcess(SelfTest.run()) }
+    val app = Claudia()
+    app.start()
+    val systemDark = systemPrefersDark()
+    application {
+        Window(onCloseRequest = { app.shutdown(); exitApplication() }, title = "CLAUDiA ${AppVersion.NAME}", icon = painterResource("claudia.png"),
+            state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))) {
+            window.minimumSize = Dimension(1000, 640)
+            var theme by remember { mutableStateOf(app.config.theme) }
+            val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
+            ClaudiaTheme(dark) {
+                ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = {
+                    val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Arbeitsordner wählen" }
+                    if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
+                })
+            }
+        }
+    }
+}
+
+/** `--selftest`: prüft im installierten Paket die nötigen JDK-Module (HTTP-Client, HTTP-Server, HTTPS/EC). */
+object SelfTest {
+    fun run(): Int {
+        val checks = listOf(
+            "java.net.http (LLM-Anbindung)" to { Class.forName("java.net.http.HttpClient"); true },
+            "jdk.httpserver (MCP-Server)" to { Class.forName("com.sun.net.httpserver.HttpServer"); true },
+            "jdk.crypto.ec (HTTPS zu OpenRouter)" to { java.security.Security.getProvider("SunEC") != null },
+            "org.json" to { Class.forName("org.json.JSONObject"); true },
+            "Konfig-Ordner" to { File(System.getProperty("user.home"), ".config").isDirectory },
+        )
+        var fail = 0
+        for ((n, c) in checks) { val ok = runCatching(c).getOrDefault(false); if (!ok) fail++; println((if (ok) "OK   " else "FEHLT ") + n) }
+        return if (fail == 0) 0 else 1
+    }
+}

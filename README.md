@@ -1,0 +1,53 @@
+# CLAUDiA v0.1
+
+Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
+**bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für Claude Code.
+
+## Installation
+```bash
+su -
+dpkg -i claudia_0.1_amd64.deb      # installiert nach /opt/claudia/
+exit
+```
+Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlink `/usr/bin/claudia`).
+Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
+Prüfen: `/opt/claudia/bin/claudia --selftest`.
+
+## Modelle – automatisch erkannt
+1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
+2. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, `~/.bashrc`/`~/.profile`/`~/.zshrc` oder `~/.config/claudia/config.properties`
+   (alternativ in der Karte „Modell-Erkennung“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
+
+Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
+
+## Werkzeuge des Agenten
+`list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
+`mcp_list_tools`, `mcp_call`.
+
+| Aktion | Freigabe |
+|---|---|
+| Lesen im Arbeitsordner, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …) | direkt |
+| Lesen außerhalb des Arbeitsordners | Bestätigung |
+| Sensible Pfade (`~/.ssh`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot markiert) |
+| Dateien schreiben/ändern, alle anderen Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
+| `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
+
+## Claude Code ↔ CLAUDiA
+CLAUDiA startet einen MCP-Server auf `http://127.0.0.1:47920/mcp` (nur lokal, Bearer-Token, fremde Origins abgewiesen).
+In der Karte „Claude Code ↔ CLAUDiA“ kopiert ein Klick den fertigen Befehl:
+```bash
+claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
+```
+Werkzeuge für Claude Code: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review`
+(erscheint in der Karte „Hinweise von Claude Code“ und lässt sich per Klick an CLAUDiA übergeben).
+
+## Externe MCP-Server
+Bekannte lokale Server (meshchōsei auf `127.0.0.1:47913`) werden automatisch geprüft. Weitere in
+`~/.config/claudia/config.properties`: `mcp.<name>.url=…` und `mcp.<name>.token=…`.
+
+## Bauen
+```bash
+./gradlew test          # Unit-Tests
+./gradlew run           # starten
+./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.1_amd64.deb
+```

@@ -1,0 +1,80 @@
+package app.claudia.agent
+
+import app.claudia.llm.ChatBackend
+import app.claudia.llm.LlmModel
+import app.claudia.tools.ConfirmationGate
+import app.claudia.tools.Forbidden
+import app.claudia.tools.ToolOutput
+import app.claudia.tools.ToolRegistry
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Agenten-Schleife: Prompt → Modell → (Werkzeugaufrufe → Ergebnisse → Modell)* → Antwort.
+ * Jeder Werkzeugaufruf geht vorher durch [Tool.confirmation] und ggf. den [ConfirmationGate] (Mensch).
+ * Abgelehnte oder gesperrte Aufrufe bekommt das Modell als Ergebnis zurück, damit es umplanen kann.
+ */
+class AgentLoop(
+    private val llm: ChatBackend,
+    private val tools: ToolRegistry,
+    private val gate: ConfirmationGate,
+    private val history: History,
+    private val systemPrompt: () -> String,
+    private val maxSteps: Int = 16,
+) {
+    /** Gesprächsverlauf im OpenAI-Format (ohne System-Prompt). */
+    val conversation = mutableListOf<JSONObject>()
+
+    fun reset() = conversation.clear()
+
+    suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}): String {
+        history.add(HistoryEvent.Kind.PROMPT, prompt)
+        conversation += JSONObject().put("role", "user").put("content", prompt)
+        onChange()
+        val schemas = if (model.tools) tools.schemas() else JSONArray()
+        repeat(maxSteps) {
+            coroutineContext.ensureActive()
+            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) + conversation
+            val reply = llm.complete(model, msgs, schemas)
+            val assistant = JSONObject().put("role", "assistant").put("content", reply.content ?: "")
+            if (reply.toolCalls.isNotEmpty()) assistant.put("tool_calls", JSONArray(reply.toolCalls.map { c ->
+                JSONObject().put("id", c.id).put("type", "function").put("function", JSONObject().put("name", c.name).put("arguments", c.arguments.toString()))
+            }))
+            conversation += assistant
+            if (reply.toolCalls.isEmpty()) {
+                val text = reply.content?.trim().orEmpty().ifEmpty { "(keine Antwort)" }
+                history.add(HistoryEvent.Kind.ANSWER, text)
+                onChange()
+                return text
+            }
+            reply.content?.takeIf { it.isNotBlank() }?.let { history.add(HistoryEvent.Kind.ANSWER, it) }
+            for (call in reply.toolCalls) {
+                coroutineContext.ensureActive()
+                history.add(HistoryEvent.Kind.TOOL_CALL, call.arguments.toString(), tool = call.name)
+                onChange()
+                val out = execute(call.name, call.arguments)
+                out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, "geändert: $it", tool = call.name, file = it) }
+                history.add(HistoryEvent.Kind.TOOL_RESULT, out.text.take(4000), tool = call.name)
+                conversation += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("name", call.name)
+                    .put("content", (if (out.isError) "FEHLER: " else "") + out.text)
+                onChange()
+            }
+        }
+        val msg = "Abgebrochen: mehr als $maxSteps Schritte ohne abschließende Antwort."
+        history.add(HistoryEvent.Kind.ERROR, msg)
+        onChange()
+        return msg
+    }
+
+    /** Ein Werkzeug ausführen – mit Freigabe-Prüfung. */
+    suspend fun execute(name: String, args: JSONObject): ToolOutput {
+        val tool = tools[name] ?: return ToolOutput("Unbekanntes Werkzeug „$name“. Verfügbar: ${tools.all.joinToString { it.name }}", isError = true)
+        val req = try { tool.confirmation(args) } catch (e: Forbidden) {
+            return ToolOutput("GESPERRT: ${e.message}", isError = true)
+        } catch (e: Exception) { return ToolOutput("Ungültige Argumente: ${e.message}", isError = true) }
+        if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
+        return try { tool.run(args) } catch (e: Exception) { ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
+    }
+}
