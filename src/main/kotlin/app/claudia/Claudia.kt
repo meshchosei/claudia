@@ -9,6 +9,7 @@ import app.claudia.core.JdkHttp
 import app.claudia.core.Redact
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.ChatClient
+import app.claudia.llm.FallbackChat
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.mcp.McpRegistry
@@ -56,6 +57,8 @@ class Claudia(
     llmOverride: ChatBackend? = null,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     mcpPort: Int = McpServer.DEFAULT_PORT,
+    /** Modell-Erkennung (Tests: ohne echtes Home/Umgebung, damit nie ein echter Key gelesen wird). */
+    private val discovery: () -> LlmDiscovery = { LlmDiscovery(http) },
 ) {
     val history = History()
 
@@ -97,7 +100,10 @@ class Claudia(
     private val guard = FileGuard({ _workspace.value })
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner)) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools())
-    private val llm: ChatBackend = llmOverride ?: ChatClient(http) { openRouterKey }
+    private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
+    /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
+    val fallback = FallbackChat(llmOverride ?: ChatClient(http, { openRouterKey }, note), { _models.value }, note)
+    private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
     val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort)
@@ -116,7 +122,7 @@ class Claudia(
     suspend fun discoverModels() {
         _discovering.value = true
         try {
-            val r = withContext(Dispatchers.IO) { LlmDiscovery(http).discover(config["openrouter_api_key"]) }
+            val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"]) }
             openRouterKey = r.openRouterKey
             _models.value = r.models
             _llmNotes.value = r.notes
@@ -125,7 +131,7 @@ class Claudia(
         } finally { _discovering.value = false }
     }
 
-    fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key }
+    fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset() }
 
     /** OpenRouter-Key eintragen (nur nötig, wenn keiner in Umgebung/Shell-Dateien steht) und neu erkennen. */
     fun setOpenRouterKey(key: String) {
@@ -232,6 +238,7 @@ class Claudia(
         return JSONObject()
             .put("version", AppVersion.NAME)
             .put("model", m?.let { JSONObject().put("provider", it.provider.name.lowercase()).put("id", it.id).put("free", it.free).put("tools", it.tools) } ?: JSONObject.NULL)
+            .putOpt("fallback_model", m?.let { fallback.replacementFor(it)?.id })
             .put("available_models", _models.value.size)
             .put("workspace", _workspace.value.path)
             .put("busy", _busy.value)

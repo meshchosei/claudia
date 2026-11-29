@@ -1,5 +1,6 @@
 package app.claudia
 
+import app.claudia.llm.LlmDiscovery
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -36,7 +37,7 @@ class UiAndGateTest {
     private var app: Claudia? = null
     @After fun tearDown() { app?.shutdown() }
 
-    private fun claudia(llm: ChatBackend): Claudia = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(), llm, mcpPort = 0).also {
+    private fun claudia(llm: ChatBackend): Claudia = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(), llm, mcpPort = 0, discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }).also {
         app = it; it.setWorkspace(tmp.newFolder("ws"))
     }
 

@@ -17,7 +17,7 @@ data class Bauhaus(val red: Color, val blue: Color, val yellow: Color, val ink: 
 val BauhausLight = Bauhaus(red = Color(0xFFD7262E), blue = Color(0xFF1E4FA3), yellow = Color(0xFFF2B705), ink = Color(0xFF141414),
     paper = Color(0xFFF6F3EC), panel = Color(0xFFFFFFFF), line = Color(0xFF1B1B1B), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32))
 val BauhausDark = Bauhaus(red = Color(0xFFFF4B4B), blue = Color(0xFF6E9BFF), yellow = Color(0xFFFFC928), ink = Color(0xFFF2EFE8),
-    paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFA9A39A), green = Color(0xFF66BB6A))
+    paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFC9C3B8), green = Color(0xFF66BB6A))
 
 val LocalBauhaus = staticCompositionLocalOf { BauhausLight }
 /** Kanten nur leicht gebrochen – Bauhaus ist geometrisch. */
@@ -51,3 +51,16 @@ fun systemPrefersDark(): Boolean = runCatching {
     val out = p.inputStream.bufferedReader().readText(); p.waitFor()
     out.contains("dark", true)
 }.getOrDefault(false)
+
+/** Eingabefelder: Text, Cursor und Platzhalter ausdrücklich in Theme-Farben (gut sichtbar in Hell und Dunkel). */
+@Composable
+fun fieldColors(): androidx.compose.material3.TextFieldColors {
+    val c = MaterialTheme.colorScheme
+    val b = LocalBauhaus.current
+    return androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedTextColor = c.onSurface, unfocusedTextColor = c.onSurface, disabledTextColor = c.onSurfaceVariant,
+        cursorColor = c.onSurface, focusedBorderColor = b.blue, unfocusedBorderColor = b.line,
+        focusedPlaceholderColor = c.onSurfaceVariant, unfocusedPlaceholderColor = c.onSurfaceVariant,
+        focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
+    )
+}

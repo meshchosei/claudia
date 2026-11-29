@@ -1,5 +1,6 @@
 package app.claudia
 
+import app.claudia.llm.LlmDiscovery
 import app.claudia.agent.HistoryEvent
 import app.claudia.core.Config
 import app.claudia.core.JdkHttp
@@ -28,7 +29,7 @@ class McpTest {
     private val noLlm = object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray) = ChatReply("x", emptyList()) }
 
     @Before fun setUp() {
-        app = Claudia(config = Config(tmp.newFolder("cfg")), http = FakeHttp(), llmOverride = noLlm, mcpPort = 0)
+        app = Claudia(config = Config(tmp.newFolder("cfg")), http = FakeHttp(), llmOverride = noLlm, mcpPort = 0, discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) })
         app.server.start()
     }
     @After fun tearDown() = app.shutdown()

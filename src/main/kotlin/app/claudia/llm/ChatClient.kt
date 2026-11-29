@@ -15,17 +15,34 @@ interface ChatBackend {
     suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply
 }
 
-class LlmException(msg: String) : Exception(msg)
+/** Fehler vom Modell-Server; [status] = HTTP-Status (429 = Rate-Limit), null = keine Verbindung o. Ä. */
+class LlmException(msg: String, val status: Int? = null) : Exception(msg)
 
 /**
  * OpenAI-kompatibles `/chat/completions` mit Tool-Calling (Ollama `/v1`, LM Studio `/v1`, OpenRouter).
  * [openRouterKey] wird nur an openrouter.ai geschickt.
  */
-class ChatClient(private val http: Http, private val openRouterKey: () -> String?) : ChatBackend {
+class ChatClient(private val http: Http, private val openRouterKey: () -> String?, private val notice: (String) -> Unit = {}) : ChatBackend {
+
+    /** Modelle, die Werkzeuge abgelehnt haben – für den Rest der Sitzung ohne `tools`. */
+    private val noTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply {
+        val withTools = model.tools && tools.length() > 0 && model.key !in noTools
+        return try {
+            send(model, messages, if (withTools) tools else null)
+        } catch (e: LlmException) {
+            // „Modell kann keine Werkzeuge“ → dieselbe Anfrage einmal ohne tools wiederholen
+            if (!withTools || !toolsUnsupported(e)) throw e
+            noTools += model.key
+            notice("${model.id} unterstützt keine Werkzeuge – Anfrage ohne Werkzeuge wiederholt.")
+            send(model, messages, null)
+        }
+    }
+
+    private suspend fun send(model: LlmModel, messages: List<JSONObject>, tools: JSONArray?): ChatReply {
         val body = JSONObject().put("model", model.id).put("messages", JSONArray(messages)).put("stream", false)
-        if (model.tools && tools.length() > 0) body.put("tools", tools).put("tool_choice", "auto")
+        if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
         val headers = buildMap {
             if (model.provider == Provider.OPENROUTER) {
                 put("Authorization", "Bearer ${openRouterKey() ?: throw LlmException("Kein OpenRouter-Key")}")
@@ -35,11 +52,16 @@ class ChatClient(private val http: Http, private val openRouterKey: () -> String
         val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             http.post("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = 300_000)
         } ?: throw LlmException("${model.provider.label} nicht erreichbar")
-        if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}")
+        if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
         return parseReply(r.body)
     }
 
     companion object {
+        private val TOOLS_UNSUPPORTED = Regex("""(?i)(no endpoints? found that supports? tool|does not support tools?|tools? (are |is )?not supported|unsupported.{0,20}tool|tool.{0,30}(not supported|unsupported)|function calling.{0,20}not supported)""")
+
+        /** Lehnt der Server Werkzeuge ab (HTTP 400/404/422 bzw. Fehler im Antworttext)? */
+        fun toolsUnsupported(e: LlmException): Boolean = (e.status == null || e.status in 400..422) && TOOLS_UNSUPPORTED.containsMatchIn(e.message ?: "")
+
         fun errorText(body: String): String = runCatching {
             val o = JSONObject(body); o.optJSONObject("error")?.optString("message") ?: o.optString("error", body.take(200))
         }.getOrDefault(body.take(200))
@@ -47,7 +69,7 @@ class ChatClient(private val http: Http, private val openRouterKey: () -> String
         /** `choices[0].message` → Text + tool_calls (arguments als JSON-String oder Objekt). */
         fun parseReply(body: String): ChatReply {
             val o = JSONObject(body)
-            o.optJSONObject("error")?.let { throw LlmException(it.optString("message", "Fehler vom Modell")) }
+            o.optJSONObject("error")?.let { throw LlmException(it.optString("message", "Fehler vom Modell"), it.optInt("code", 0).takeIf { c -> c > 0 }) }
             val msg = o.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
             val calls = msg.optJSONArray("tool_calls")?.let { a ->
                 (0 until a.length()).map { i ->

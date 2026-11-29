@@ -128,6 +128,8 @@ fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> = li
 
 // ------------------------------------------------------------------ Chat
 
+const val INPUT_HINT = "Aufgabe für CLAUDiA … (Strg+Enter sendet)"
+
 @Composable
 private fun ChatPane(app: Claudia, modifier: Modifier) {
     val b = LocalBauhaus.current
@@ -149,16 +151,25 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 Text("Frag CLAUDiA etwas zum Arbeitsordner – z. B. „Was macht dieses Projekt?“ oder „Finde die Ursache des fehlschlagenden Tests“.",
                     color = b.muted, modifier = Modifier.padding(40.dp), fontSize = 14.sp)
             }
-        } else SelectionContainer(Modifier.weight(1f)) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown) { e -> EventCard(e) }
+        } else Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Gewicht an der Box, nicht am SelectionContainer: der reicht es nicht weiter – die Liste nahm sonst die volle
+            // Höhe und schob die Eingabezeile aus dem Fenster (nach der ersten Nachricht kein Eingabefeld mehr)
+            SelectionContainer {
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(shown) { e -> EventCard(e) }
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
-            OutlinedTextField(input, { input = it }, modifier = Modifier.weight(1f).heightIn(min = 56.dp, max = 180.dp)
-                .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
-                placeholder = { Text("Aufgabe für CLAUDiA … (Strg+Enter sendet)") }, shape = Square)
+            // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
+            Box(Modifier.weight(1f)) {
+                OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 180.dp)
+                    .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
+                    shape = Square, colors = fieldColors())
+                if (input.isEmpty()) Text(INPUT_HINT, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+            }
             Spacer(Modifier.width(10.dp))
             if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text("Stopp") }
             else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.blue, contentColor = onColor(b.blue)), modifier = Modifier.height(56.dp)) { Text("Senden") }
@@ -296,7 +307,7 @@ private fun McpServersCard(app: Claudia) {
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text("Token für „$name“") },
-            text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
+            text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
             confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text("Speichern") } },
             dismissButton = { TextButton(onClick = { tokenFor = null }) { Text("Abbrechen") } })
     }
@@ -337,7 +348,7 @@ private fun ModelNotesCard(app: Claudia) {
             Text(if (models.isEmpty()) "Kein Modell gefunden. Ollama oder LM Studio starten – oder einen OpenRouter-Key eintragen (kostenlose Modelle):"
                 else "Optional: OpenRouter-Key für kostenlose Cloud-Modelle:", fontSize = 12.sp, color = b.muted)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, modifier = Modifier.weight(1f), placeholder = { Text("sk-or-v1-…", fontSize = 12.sp) },
+                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f), placeholder = { Text("sk-or-v1-…", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Spacer(Modifier.width(6.dp))
                 OutlinedButton(onClick = { app.setOpenRouterKey(key); key = "" }, enabled = key.trim().startsWith("sk-"), shape = Square) { Text("Übernehmen", fontSize = 12.sp) }
