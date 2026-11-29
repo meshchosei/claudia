@@ -7,7 +7,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Ausweichen bei Rate-Limits: Liefert ein kostenloses OpenRouter-Modell (`:free`) HTTP 429, werden bis zu
  * [maxAlternatives] andere kostenlose Modelle probiert – bevorzugt `openrouter/free`, `google/gemma…`, `nvidia/nemotron…`,
- * `qwen/…`, jeweils Werkzeug-fähige zuerst. Ein funktionierendes Ausweichmodell bleibt für die weiteren Schritte aktiv
+ * `qwen/…`. Werkzeug-fähige Modelle (`supported_parameters` enthält `"tools"`) kommen immer zuerst; Modelle ohne
+ * Tool-Calling nur als letzter Notnagel, wenn nicht genug Werkzeug-fähige übrig sind. Ein funktionierendes Ausweichmodell bleibt für die weiteren Schritte aktiv
  * ([reset] beim Modellwechsel durch den Nutzer). Jeder Schritt wird über [note] im Verlauf vermerkt.
  */
 class FallbackChat(
@@ -53,10 +54,11 @@ class FallbackChat(
         fun rateLimited(e: LlmException) = e.status == 429 || Regex("""(?i)\b429\b|rate.?limit""").containsMatchIn(e.message ?: "")
         fun isFreeOpenRouter(m: LlmModel) = m.provider == Provider.OPENROUTER && m.free
 
-        /** Kostenlose OpenRouter-Modelle außer [exclude], in Bevorzugungs-Reihenfolge. */
+        /** Kostenlose OpenRouter-Modelle außer [exclude]: erst alle Werkzeug-fähigen, dann (Notnagel) die ohne Tools – je nach Bevorzugung. */
         fun alternatives(all: List<LlmModel>, exclude: Set<String>): List<LlmModel> =
             all.filter { isFreeOpenRouter(it) && it.key !in exclude }
-                .sortedWith(compareBy<LlmModel> { m -> PREFERRED.indexOfFirst { it.containsMatchIn(m.id) }.let { if (it < 0) PREFERRED.size else it } }
-                    .thenByDescending { it.tools })
+                .sortedWith(compareByDescending<LlmModel> { it.tools }
+                    .thenBy { m -> PREFERRED.indexOfFirst { it.containsMatchIn(m.id) }.let { if (it < 0) PREFERRED.size else it } }
+                    .thenByDescending { it.coder })
     }
 }

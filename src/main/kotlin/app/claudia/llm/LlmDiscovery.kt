@@ -88,7 +88,8 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
                 val pr = o.optJSONObject("pricing")
                 val free = o.getString("id").endsWith(":free") || (pr != null && pr.optString("prompt") == "0" && pr.optString("completion") == "0")
                 val sp = o.optJSONArray("supported_parameters")
-                val tools = sp == null || (0 until sp.length()).any { sp.optString(it) == "tools" }
+                // Tool-Calling nur, wenn OpenRouter es ausdrücklich meldet (`supported_parameters` enthält "tools")
+                val tools = sp != null && (0 until sp.length()).any { sp.optString(it) == "tools" }
                 LlmModel(Provider.OPENROUTER, o.getString("id"), o.optString("name", o.getString("id")), free = free, tools = tools,
                     contextLength = o.optInt("context_length", 0).takeIf { it > 0 })
             }
