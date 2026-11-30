@@ -179,7 +179,11 @@ private fun TopBar(app: Claudia) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
                 Text("▾", fontSize = 14.sp)
             }
-            DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 560.dp).widthIn(min = 620.dp)) {
+            DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = 620.dp)) {
+              // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste)
+              val menuScroll = rememberScrollState()
+              Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
+               Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
                 ModelGroups(models).forEach { (title, list) ->
                     Text(tr(title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     list.forEach { m ->
@@ -194,6 +198,16 @@ private fun TopBar(app: Claudia) {
                     }
                 }
                 if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { open = false })
+               }
+               Box(Modifier.matchParentSize()) {
+                   // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
+                   NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                       androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(menuScroll),
+                           Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = MODEL_MENU_SCROLLBAR },
+                           style = bauhausScrollbarStyle())
+                   }
+               }
+              }
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -398,12 +412,39 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(scroll),
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().semantics { contentDescription = SIDE_SCROLLBAR },
-                style = androidx.compose.foundation.ScrollbarStyle(minimalHeight = 24.dp, thickness = 4.dp, shape = Square, hoverDurationMillis = 250,
-                    unhoverColor = b.muted.copy(alpha = 0.35f), hoverColor = b.accent))
+                style = bauhausScrollbarStyle())
         }
         SideFooter(theme, onTheme, palette, onPalette, I18n.lang) { app.setLanguage(it) }
     }
 }
+
+/** Dezente Bauhaus-Bildlaufleiste: 4 dp, eckig, blass – beim Überfahren in der Akzentfarbe. */
+@Composable
+fun bauhausScrollbarStyle(): androidx.compose.foundation.ScrollbarStyle {
+    val b = LocalBauhaus.current
+    return androidx.compose.foundation.ScrollbarStyle(minimalHeight = 24.dp, thickness = 4.dp, shape = Square, hoverDurationMillis = 250,
+        unhoverColor = b.muted.copy(alpha = 0.35f), hoverColor = b.accent)
+}
+
+/** Hülle, die bei Intrinsic-Messungen 0 meldet statt den Inhalt zu fragen (für Elemente ohne Intrinsics, z. B. Scrollbars). */
+@Composable
+fun NoIntrinsics(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    androidx.compose.ui.layout.Layout(content, modifier, object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(measurables: List<androidx.compose.ui.layout.Measurable>,
+                                                                     constraints: androidx.compose.ui.unit.Constraints): androidx.compose.ui.layout.MeasureResult {
+            val ps = measurables.map { it.measure(constraints) }
+            return layout(ps.maxOfOrNull { it.width } ?: 0, ps.maxOfOrNull { it.height } ?: 0) { ps.forEach { it.place(0, 0) } }
+        }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
+    })
+
+/** Modell-Dropdown: höchstens so hoch, Inhalt scrollt mit eigener Leiste. */
+val MODEL_MENU_MAX_HEIGHT = 420.dp
+const val MODEL_MENU = "Modellliste"
+const val MODEL_MENU_SCROLLBAR = "Bildlaufleiste Modellliste"
 
 /** Kennungen des scrollbaren Kartenbereichs und seiner Leiste (Tests, Screenreader). */
 const val SIDE_CARDS = "Karten der rechten Leiste"

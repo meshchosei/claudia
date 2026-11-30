@@ -25,6 +25,7 @@ import app.claudia.llm.ChatBackend
 import app.claudia.llm.ChatReply
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
+import app.claudia.llm.Provider
 import app.claudia.ui.Palette
 import app.claudia.ui.BauhausDark
 import app.claudia.ui.CHAT_BANNER
@@ -33,6 +34,10 @@ import app.claudia.agent.HistoryEvent
 import app.claudia.ui.BauhausLight
 import app.claudia.ui.COPYLEFT
 import app.claudia.ui.SIDE_CARDS
+import app.claudia.ui.MODEL_MENU
+import app.claudia.ui.MODEL_MENU_SCROLLBAR
+import app.claudia.ui.MODEL_MENU_MAX_HEIGHT
+import androidx.compose.ui.test.assertIsNotDisplayed
 import app.claudia.ui.SIDE_SCROLLBAR
 import app.claudia.ui.ACTIVE_ALPHA
 import app.claudia.ui.INACTIVE_ALPHA
@@ -200,6 +205,30 @@ class LayoutAccentTest {
         assertEquals(flag0, onNodeWithContentDescription("Sprache: English").getBoundsInRoot())
         assertTrue("Fuß unter dem Kartenbereich", copy0.top >= cards.bottom && copy0.bottom > 800.dp)
         onNodeWithText("Remote-Instanz (IP : Port) hinzufügen", substring = true).assertIsDisplayed()
+    }
+
+    /** Modell-Dropdown: höchstens 420 dp hoch, sichtbare Leiste, alle 40 Modelle erreichbar. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun modelMenuScrollsWithScrollbar() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
+        val c = claudia()
+        val many = (1..40).map { LlmModel(Provider("groq", "Groq", "https://g.example/v1"), "modell-%02d".format(it)) }
+        val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (field.get(c) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = many
+        c.selectModel(many.first())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        onNodeWithText("modell-01  ·", substring = true).performClick()
+        waitForIdle()
+        val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
+        assertTrue("Höhe ${menu.bottom - menu.top}", menu.bottom - menu.top <= MODEL_MENU_MAX_HEIGHT + 1.dp)
+        val bar = onNodeWithContentDescription(MODEL_MENU_SCROLLBAR).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("Leiste rechts", bar.left >= menu.right - 1.dp && bar.bottom - bar.top > 300.dp)
+        onNodeWithText("modell-40").assertIsNotDisplayed()
+        onNodeWithText("modell-40").performScrollTo().assertIsDisplayed()
+        onNodeWithText("modell-01").assertIsNotDisplayed()
+        onNodeWithText("modell-40").performClick()
+        waitForIdle()
+        assertEquals("modell-40", c.model.value!!.id)
     }
 
     /** „Kein LLM gefunden“ steht einmal im Gespräch – nicht bei jeder Suche erneut. */
