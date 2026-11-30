@@ -53,6 +53,15 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
    ist man offline, arbeitet CLAUDiA mit Cache, eigenen Endpunkten, Ollama/LM Studio und lokalen CLIs weiter.
 
+**Erreichbarkeits-Check (3 Strikes → ★):** In der Karte „Modell-Erkennung“ unter ERREICHBARKEIT das Intervall wählen
+(**Aus / 7 / 14 / 30 Tage**, Standard 30) oder **Jetzt prüfen** (mit Fortschrittsbalken). Geprüft wird netzschonend: je
+Anbieter ein `GET /models` mit 300 ms Pause; anonyme Modelle, die dort nicht gelistet sind, bekommen einen minimalen Ping
+(`max_tokens = 1`); CLI-Programme werden auf ihre Programmdatei geprüft. `404`, `410`, Verbindungsfehler, Timeout oder „nicht
+mehr gelistet“ erhöhen `consecutiveFailures` um 1, ein Erfolg setzt auf 0 zurück; `429` und andere vorübergehende Fehler zählen
+nicht – ebenso ein Lauf ganz ohne Netz (kein Cloud-Anbieter antwortet). Ab 3 Fehlversuchen in Folge steht `★` vor dem Namen
+und das Modell wandert im Dropdown ganz nach unten in die Gruppe **NICHT ERREICHBAR (★)**; es wird nicht mehr vorgewählt und
+nicht als Ausweichmodell genutzt. Antwortet es wieder, ist es automatisch zurück. Stand: `~/.config/claudia/model_health.json`.
+
 Das Modell-Dropdown ist nach Fähigkeit und Verfügbarkeit gruppiert: **Lokal** → **Kostenlos mit Key · Tools & Coding** →
 **Anonym · ohne Anmeldung** → **Weitere kostenlose** → kostenpflichtig; je Modell Kennzeichen `Tools`, `Coding`, `Reasoning`,
 `Vision` und Kontext (`128K`, `1M`). Vorwahl ohne Einstellung: lokal → kostenlos mit Key (Coder zuerst) → anonym.

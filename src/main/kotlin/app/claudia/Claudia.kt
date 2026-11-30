@@ -229,7 +229,7 @@ class Claudia(
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
         app.claudia.llm.CliChat({ _workspace.value }))
-    val fallback = FallbackChat(rawLlm, { _models.value }, note, maxAlternatives = 5)
+    val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value } }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
@@ -263,6 +263,7 @@ class Claudia(
         }
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
+        startHealthSchedule()
         peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
         lan.start()
         // Neue LAN-Instanzen melden; Team-Mitglieder sofort koppeln
@@ -319,7 +320,7 @@ class Claudia(
             _models.value = r.models
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
-            _model.value = keep ?: LlmDiscovery.pickDefault(r.models, config.lastModel)
+            _model.value = keep ?: LlmDiscovery.pickDefault(r.models.filter { it.key !in _down.value }, config.lastModel)
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
@@ -436,6 +437,46 @@ class Claudia(
     suspend fun checkConfig(text: String): ConfigChecker.Result {
         val doc = _editing.value ?: return ConfigChecker.Result(listOf(ConfigChecker.Finding(ConfigChecker.Level.ERROR, "Keine Datei geöffnet")))
         return checker.check(doc.kind, doc.file.name, text, _model.value, rawLlm)
+    }
+
+    // ------------------------------------------------------------------ Erreichbarkeits-Check (3 Strikes → ★)
+
+    /** Erreichbarkeit je Modell (`model_health.json`). */
+    val health = app.claudia.llm.ModelHealth(File(config.dir, "model_health.json"))
+    private val _down = MutableStateFlow(health.downKeys())
+    /** Modelle mit ≥ 3 Fehlversuchen in Folge – im Dropdown mit ★ ganz unten. */
+    val down: StateFlow<Set<String>> = _down
+    private val _healthProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    /** Laufender Check: (geprüft, gesamt); null = kein Check. */
+    val healthProgress: StateFlow<Pair<Int, Int>?> = _healthProgress
+    /** Prüfer (Tests: ohne Pause). */
+    var healthChecker = app.claudia.llm.HealthChecker(http, { p -> llmKeys[p.name] })
+
+    /** Alle erkannten Modelle jetzt prüfen (netzschonend); liefert die nicht erreichbaren Schlüssel. */
+    suspend fun checkHealthNow(): Set<String> {
+        if (_healthProgress.value != null) return _down.value
+        val before = _down.value
+        _healthProgress.value = 0 to _models.value.size
+        try {
+            healthChecker.run(_models.value, health) { d, t -> _healthProgress.value = d to t }
+        } finally { _healthProgress.value = null }
+        val now = health.downKeys()
+        _down.value = now
+        (now - before).takeIf { it.isNotEmpty() }?.let { history.add(HistoryEvent.Kind.SYSTEM, tr("★ Nicht erreichbar (3 Fehlversuche in Folge, ausgelistet): {0}", it.joinToString { k -> k.substringAfter(':') })) }
+        (before - now).takeIf { it.isNotEmpty() }?.let { history.add(HistoryEvent.Kind.SYSTEM, tr("Wieder erreichbar und reaktiviert: {0}", it.joinToString { k -> k.substringAfter(':') })) }
+        return now
+    }
+
+    /** Prüf-Intervall (0 = Aus, 7, 14, 30 Tage) dauerhaft setzen. */
+    fun setHealthInterval(days: Int) { config.healthIntervalDays = days }
+
+    /** Hintergrund: stündlich nachsehen, ob der Check fällig ist (erster Blick kurz nach dem Start). */
+    private fun startHealthSchedule() = scope.launch {
+        delay(120_000)
+        while (isActive) {
+            if (health.due(config.healthIntervalDays) && _models.value.isNotEmpty()) runCatching { checkHealthNow() }
+            delay(60 * 60 * 1000L)
+        }
     }
 
     /** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ – dauerhaft gespeichert, danach sofort neu suchen. */

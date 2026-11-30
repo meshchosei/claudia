@@ -45,6 +45,7 @@ import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
 import app.claudia.llm.FreeCatalog
 import app.claudia.agent.MemoryStore
+import app.claudia.llm.ModelHealth
 import app.claudia.i18n.tr
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
@@ -161,6 +162,7 @@ private fun TopBar(app: Claudia) {
     val model by app.model.collectAsState()
     val models by app.models.collectAsState()
     val discovering by app.discovering.collectAsState()
+    val down by app.down.collectAsState()
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Signet: geometrischer C-Ring mit Akzentpunkt
@@ -188,12 +190,13 @@ private fun TopBar(app: Claudia) {
               val menuScroll = rememberScrollState()
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                ModelGroups(models).forEachIndexed { gi, (title, list) ->
+                ModelGroups(models, down).forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
+                                Text(if (m.key in down) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (m.key in down) b.muted else Color.Unspecified, maxLines = 1, softWrap = false)
                                 if (!m.local) Text("  ${tr(m.provider.label)}", fontSize = 11.sp, color = b.muted, maxLines = 1, softWrap = false)
                                 if (!m.tools) Text(tr("  ohne Werkzeuge"), fontSize = 11.sp, color = b.red, maxLines = 1, softWrap = false)
                                 m.badges.forEach { badge -> Badge(badge) }
@@ -229,13 +232,15 @@ const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas
  * Gruppen der Modell-Leiste nach Fähigkeit & Verfügbarkeit: lokal → kostenlos mit Key (Tools & Coding) → anonym ohne
  * Anmeldung → weitere kostenlose → kostenpflichtig. Innerhalb nach [LlmModel.sortByCapability].
  */
-fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
-    val sorted = LlmModel.sortByCapability(models)
+fun ModelGroups(models: List<LlmModel>, down: Set<String> = emptySet()): List<Pair<String, List<LlmModel>>> {
+    val sorted = LlmModel.sortByCapability(models.filter { it.key !in down })
     // CLI-Programme: je Programm eine eigene Gruppe unter seinem Namen aus cli_backends.txt (z. B. „CLAUDE CLI (ABO)“)
     return app.claudia.llm.Tier.values().flatMap { t ->
         val ms = sorted.filter { it.tier == t }
         if (t == app.claudia.llm.Tier.CLI) ms.groupBy { it.provider.label }.map { (label, list) -> label.uppercase() to list } else listOf(t.title to ms)
-    }.filter { it.second.isNotEmpty() }
+    }.filter { it.second.isNotEmpty() } +
+        // ≥ 3 Fehlversuche: ausgelistet ganz unten (bei Wiedererreichbarkeit automatisch zurück)
+        listOf(UNREACHABLE_GROUP to LlmModel.sortByCapability(models.filter { it.key in down })).filter { it.second.isNotEmpty() }
 }
 
 /**
@@ -258,6 +263,9 @@ fun GroupHeader(title: String, color: androidx.compose.ui.graphics.Color) {
 
 /** Kennung der Gruppen-Überschriften im Modell-Dropdown (Tests). */
 const val MODEL_GROUP_HEADER = "Modellgruppe"
+
+/** Titel der Gruppe ausgelisteter Modelle. */
+const val UNREACHABLE_GROUP = "NICHT ERREICHBAR (★)"
 
 /** Herkunft eines Keys lesbar (Umgebung/Shell/Konfiguration). */
 fun sourceLabel(src: String): String = when {
@@ -794,6 +802,8 @@ private fun ModelNotesCard(app: Claudia) {
             Text(tr("Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen."), fontSize = 12.sp, color = b.muted)
         }
         Spacer(Modifier.height(8.dp))
+        HealthRow(app)
+        Spacer(Modifier.height(8.dp))
         FreeLlmApiRow(app)
         Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
@@ -837,6 +847,40 @@ private fun ModelNotesCard(app: Claudia) {
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/** Erreichbarkeits-Check: Intervall (Aus / 7 / 14 / 30 Tage), „Jetzt prüfen“ mit Fortschritt, Stand. */
+@Composable
+private fun HealthRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val progress by app.healthProgress.collectAsState()
+    val down by app.down.collectAsState()
+    var interval by remember { mutableStateOf(app.config.healthIntervalDays) }
+    Text(tr("ERREICHBARKEIT"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ModelHealth.INTERVALS.forEach { d ->
+            val label = if (d == 0) tr("Aus") else tr("{0} T", d)
+            val sel = d == interval
+            Text(label, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) onColor(b.accent) else b.ink,
+                modifier = Modifier.semantics { contentDescription = tr("Prüf-Intervall: {0}", label); selected = sel }.border(1.dp, if (sel) b.accent else b.line)
+                    .background(if (sel) b.accent else Color.Transparent).clickable { interval = d; app.setHealthInterval(d) }.padding(horizontal = 7.dp, vertical = 2.dp))
+        }
+    }
+    val p = progress
+    if (p != null) {
+        androidx.compose.material3.LinearProgressIndicator(progress = { if (p.second == 0) 0f else p.first.toFloat() / p.second }, color = b.accent,
+            trackColor = b.line, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp).semantics { contentDescription = HEALTH_PROGRESS })
+        Text(tr("Prüfe {0}/{1} …", p.first, p.second), fontSize = 11.sp, color = b.muted)
+    } else Text(tr("Jetzt prüfen"), fontSize = 12.sp, color = b.blue,
+        modifier = Modifier.semantics { contentDescription = HEALTH_CHECK_NOW }.clickable { scope.launch { runCatching { app.checkHealthNow() } } }.padding(vertical = 2.dp))
+    val last = app.health.lastRun
+    Text((if (last > 0) tr("Zuletzt: {0}", java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(java.util.Date(last))) else tr("Noch nie geprüft")) +
+        (if (down.isNotEmpty()) tr(" · {0} nicht erreichbar (★)", down.size) else ""), fontSize = 10.sp, color = if (down.isNotEmpty()) b.red else b.muted)
+}
+
+/** Kennungen für Tests. */
+const val HEALTH_CHECK_NOW = "Erreichbarkeit jetzt prüfen"
+const val HEALTH_PROGRESS = "Erreichbarkeits-Fortschritt"
 
 /** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ mit kompaktem, optionalem Token-Feld. */
 @Composable

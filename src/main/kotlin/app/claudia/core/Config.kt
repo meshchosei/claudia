@@ -43,6 +43,11 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     /** Optionales Token des freellmapi-Gateways (`freellmapi-…`); Datei hat Rechte 0600. */
     var freeLlmApiKey: String? get() = this["freellmapi_key"]; set(v) { this["freellmapi_key"] = v?.trim()?.takeIf { it.isNotEmpty() } }
 
+    /** Intervall des Modell-Erreichbarkeits-Checks in Tagen (0 = Aus, 7, 14, 30 = Standard). */
+    var healthIntervalDays: Int
+        get() = this["health_interval_days"]?.toIntOrNull()?.takeIf { it in app.claudia.llm.ModelHealth.INTERVALS } ?: app.claudia.llm.ModelHealth.DEFAULT_INTERVAL
+        set(v) { this["health_interval_days"] = v.toString() }
+
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */
     val mcpToken: String get() = this["mcp_token"]?.takeIf { it.length >= 32 } ?: newToken().also { this["mcp_token"] = it }
 
