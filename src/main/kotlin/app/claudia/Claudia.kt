@@ -374,6 +374,59 @@ class Claudia(
         return emptyList()
     }
 
+    // ------------------------------------------------------------------ Konfig-Editor (großer Layer über dem Gespräch)
+
+    /** Bearbeitbare Konfigurationsdateien. */
+    enum class ConfigKind { CATALOG_SOURCES, CLI_BACKENDS, MEMORY_GLOBAL, MEMORY_PROJECT }
+
+    /** Ein geöffnetes Dokument: [text] = geladener Stand. */
+    data class ConfigDoc(val kind: ConfigKind, val title: String, val file: File, val text: String, val hint: String)
+
+    private val _editing = MutableStateFlow<ConfigDoc?>(null)
+    /** Gerade im Editor-Layer geöffnete Datei (null = keiner offen). */
+    val editing: StateFlow<ConfigDoc?> = _editing
+
+    fun configFile(kind: ConfigKind): File = when (kind) {
+        ConfigKind.CATALOG_SOURCES -> catalog.sources.file
+        ConfigKind.CLI_BACKENDS -> cliBackends.file
+        ConfigKind.MEMORY_GLOBAL -> memory.file(MemoryStore.Scope.GLOBAL)
+        ConfigKind.MEMORY_PROJECT -> memory.file(MemoryStore.Scope.PROJECT)
+    }
+
+    /** Datei im Editor-Layer öffnen. */
+    fun openConfig(kind: ConfigKind) {
+        val (title, text, hint) = when (kind) {
+            ConfigKind.CATALOG_SOURCES -> Triple("KATALOG-QUELLEN", catalogSourcesText(),
+                tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."))
+            ConfigKind.CLI_BACKENDS -> Triple("CLI-BACKENDS", cliBackendsText(),
+                tr("Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen."))
+            ConfigKind.MEMORY_GLOBAL -> Triple("GEDÄCHTNIS · GLOBAL", memory.text(MemoryStore.Scope.GLOBAL),
+                tr("Ein Fakt je Zeile „- …“, höchstens {0} Stichpunkte à {1} Zeichen. Gilt für alle Projekte.", MemoryStore.MAX_FACTS, MemoryStore.MAX_LEN))
+            ConfigKind.MEMORY_PROJECT -> Triple("GEDÄCHTNIS · PROJEKT", memory.text(MemoryStore.Scope.PROJECT),
+                tr("Ein Fakt je Zeile „- …“, höchstens {0} Stichpunkte à {1} Zeichen. Gilt nur für diesen Arbeitsordner.", MemoryStore.MAX_FACTS, MemoryStore.MAX_LEN))
+        }
+        _editing.value = ConfigDoc(kind, title, configFile(kind), text, hint)
+    }
+
+    /** Speichern, Einstellung sofort neu laden und Layer schließen; liefert Fehler (leer = gespeichert, Layer zu). */
+    fun saveConfig(text: String): List<String> {
+        val doc = _editing.value ?: return listOf("Keine Datei geöffnet")
+        val errors = when (doc.kind) {
+            ConfigKind.CATALOG_SOURCES -> saveCatalogSources(text)
+            ConfigKind.CLI_BACKENDS -> saveCliBackends(text)
+            ConfigKind.MEMORY_GLOBAL -> memory.saveText(MemoryStore.Scope.GLOBAL, text)
+            ConfigKind.MEMORY_PROJECT -> memory.saveText(MemoryStore.Scope.PROJECT, text)
+        }
+        if (errors.isEmpty()) {
+            if (doc.kind == ConfigKind.MEMORY_GLOBAL || doc.kind == ConfigKind.MEMORY_PROJECT)
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Gedächtnis gespeichert: {0}", doc.file.path.replace(System.getProperty("user.home"), "~")))
+            _editing.value = null
+        }
+        return errors
+    }
+
+    fun closeConfig() { _editing.value = null }
+
     /** CLI-Backends (`cli_backends.txt`) als Text. */
     fun cliBackendsText(): String = cliBackends.text()
 

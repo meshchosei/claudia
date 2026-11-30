@@ -43,7 +43,7 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    „Modell-Erkennung“ → ANBIETER (gespeichert als `provider.<slug>.key` in `config.properties`, 0600). Dort auch:
    Anbieter an/aus und **Eigener Endpunkt** (OpenAI-kompatible URL + optional Key + Modell).
    **Katalog-Quellen** stehen frei editierbar in `~/.config/claudia/catalog_sources.txt` (bzw. Karte „Modell-Erkennung“ →
-   „Katalog-Quellen“): eine Quelle je Zeile `status <url>` (JSON im `status.json`-Format) oder `readme <url>` (Markdown),
+   „Katalog-Quellen bearbeiten“ im großen Editor): eine Quelle je Zeile `status <url>` (JSON im `status.json`-Format) oder `readme <url>` (Markdown),
    `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
    ist man offline, arbeitet CLAUDiA mit Cache, eigenen Endpunkten, Ollama/LM Studio und lokalen CLIs weiter.
 
@@ -56,7 +56,7 @@ CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die W
 
 ### Lokale CLI-Programme (Claude CLI, Codex, Gemini, eigene Skripte)
 Lokale CLI-Programme lassen sich als Modelle nutzen – frei konfigurierbar in `~/.config/claudia/cli_backends.txt` (wird beim
-Start als Vorlage angelegt; auch in der Karte „Modell-Erkennung“ → „CLI-Backends“ bearbeitbar, Änderungen greifen sofort):
+Start als Vorlage angelegt; auch über Karte „Modell-Erkennung“ → „CLI-Backends bearbeiten“ im großen Editor, Änderungen greifen sofort):
 ```text
 Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} {prompt}
 # Codex CLI | gpt-5-codex | codex exec -m {model} {prompt}
@@ -72,6 +72,14 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
   MCP-Servern und Berechtigungen (bei Claude: `acceptEdits` erlaubt Dateiänderungen im Arbeitsordner). CLAUDiAs Werkzeuge und
   Freigabe-Dialoge gelten dafür nicht; CLAUDiA meldet das beim Umschalten. Kein automatisches Ausweichen auf andere Modelle,
   `query_model` nutzt CLI-Modelle nicht.
+
+## Konfig-Editor
+Konfigurationsdateien öffnen sich aus der Seitenleiste nicht in kleinen Feldern, sondern als **großer Editor über dem
+Gespräch**: Katalog-Quellen und CLI-Backends (Karte „Modell-Erkennung“) sowie das globale und das Projekt-Gedächtnis (Karte
+„Gedächtnis“). Ruhiger Papier- bzw. Dunkel-Hintergrund, Monospace mit Zeilennummern und Bildlaufleisten; in der Kopfzeile
+**Rückgängig**, **Wiederholen**, **Kopieren** (Auswahl oder alles), **Einfügen** (System-Zwischenablage), **Abbrechen** und
+**Speichern** (prüft die Datei, lädt die Einstellung sofort neu und schließt den Editor). Tasten: `Strg+Z`, `Strg+Y`,
+`Strg+S`, `Esc`.
 
 ## Werkzeuge des Agenten
 Kleine lokale Modelle (z. B. `qwen2.5-coder:7b` über Ollama) liefern Werkzeugaufrufe oft als Text statt als `tool_calls`.
@@ -123,7 +131,7 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
 1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
    je höchstens 40 kurze Stichpunkte (älteste fallen weg, Geheimnisse geschwärzt). Beides steht kompakt im System-Prompt.
    Der Agent pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
-   Die Dateien lassen sich auch von Hand bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
+   Beide Dateien lassen sich über die Karte „Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
 2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
    vollständig (ältere Werkzeug-Ergebnisse darin als Einzeiler); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
    einer Zusammenfassung von höchstens 5 Zeilen verdichtet.

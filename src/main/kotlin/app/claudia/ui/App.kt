@@ -44,6 +44,7 @@ import app.claudia.Claudia
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
 import app.claudia.llm.FreeCatalog
+import app.claudia.agent.MemoryStore
 import app.claudia.i18n.tr
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
@@ -65,6 +66,8 @@ import java.util.Date
 /** Zwischenablage (Tests ersetzen [sink]); true = übernommen. */
 object Clip {
     var sink: (String) -> Boolean = { text -> runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }.isSuccess }
+    /** Text aus der System-Zwischenablage (null = leer/kein Text). */
+    var source: () -> String? = { runCatching { Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String }.getOrNull() }
 }
 fun copy(text: String): Boolean = Clip.sink(text)
 
@@ -136,7 +139,12 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         TopBar(app)
         Box(Modifier.fillMaxWidth().height(3.dp).background(b.line))
         Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ChatPane(app, Modifier.weight(1f).fillMaxHeight())
+            // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
+            val editing by app.editing.collectAsState()
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                ChatPane(app, Modifier.fillMaxSize())
+                editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }
+            }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
             SidePane(app, pickFolder, theme, onTheme, palette, onPalette, Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight())
         }
@@ -426,6 +434,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
                 ReviewsCard(app)
                 WorkspaceCard(app, pickFolder)
                 McpServersCard(app)
+                MemoryCard(app)
                 IncomingMcpCard(app)
                 ModelNotesCard(app)
                 InstancesCard(app)
@@ -777,12 +786,6 @@ private fun ModelNotesCard(app: Claudia) {
     var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
-    var sourcesOpen by remember { mutableStateOf(false) }
-    var sourcesText by remember { mutableStateOf("") }
-    var sourcesErr by remember { mutableStateOf<List<String>>(emptyList()) }
-    var cliOpen by remember { mutableStateOf(false) }
-    var cliText by remember { mutableStateOf("") }
-    var cliErr by remember { mutableStateOf<List<String>>(emptyList()) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
     Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
@@ -824,18 +827,8 @@ private fun ModelNotesCard(app: Claudia) {
             modifier = Modifier.clickable { custom = !custom })
         if (custom) CustomEndpointForm(app) { custom = false }
         Spacer(Modifier.height(4.dp))
-        Text(if (sourcesOpen) tr("▲ Katalog-Quellen") else tr("▼ Katalog-Quellen (URLs bearbeiten)"), fontSize = 12.sp, color = b.blue,
-            modifier = Modifier.clickable { sourcesOpen = !sourcesOpen; if (sourcesOpen) { sourcesText = app.catalogSourcesText(); sourcesErr = emptyList() } })
-        if (sourcesOpen) ConfigTextEditor(tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."),
-            CATALOG_SOURCES_FIELD, tr("Quellen speichern & neu laden"), sourcesText, { sourcesText = it }, sourcesErr) {
-            sourcesErr = app.saveCatalogSources(sourcesText); if (sourcesErr.isEmpty()) sourcesOpen = false
-        }
-        Text(if (cliOpen) tr("▲ CLI-Backends") else tr("▼ CLI-Backends (lokale Programme bearbeiten)"), fontSize = 12.sp, color = b.blue,
-            modifier = Modifier.clickable { cliOpen = !cliOpen; if (cliOpen) { cliText = app.cliBackendsText(); cliErr = emptyList() } })
-        if (cliOpen) ConfigTextEditor(tr("Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen."),
-            CLI_BACKENDS_FIELD, tr("Speichern & neu erkennen"), cliText, { cliText = it }, cliErr) {
-            cliErr = app.saveCliBackends(cliText); if (cliErr.isEmpty()) cliOpen = false
-        }
+        EditLink(tr("✎ Katalog-Quellen bearbeiten")) { app.openConfig(Claudia.ConfigKind.CATALOG_SOURCES) }
+        EditLink(tr("✎ CLI-Backends bearbeiten (lokale Programme)")) { app.openConfig(Claudia.ConfigKind.CLI_BACKENDS) }
         Spacer(Modifier.height(6.dp))
         Text(tr("Katalog: awesome-freellm-apis") + (app.catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: tr(" · eingebaut")) +
             tr(". Bearbeitbar in {0}; Keys in config.properties (nur für dich lesbar).", app.catalog.file.path.replace(System.getProperty("user.home"), "~")),
@@ -843,25 +836,29 @@ private fun ModelNotesCard(app: Claudia) {
     }
 }
 
-/** Kompakter Editor für eine Konfigurationsdatei (`catalog_sources.txt`, `cli_backends.txt`): Hinweis, Textfeld, Fehler, Speichern. */
+/** Link in einer Karte, der eine Konfigurationsdatei im großen Editor-Layer öffnet. */
 @Composable
-private fun ConfigTextEditor(hint: String, id: String, saveLabel: String, text: String, onText: (String) -> Unit, errors: List<String>, onSave: () -> Unit) {
-    val b = LocalBauhaus.current
-    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(hint, fontSize = 10.sp, color = b.muted)
-        OutlinedTextField(text, onText, shape = Square, colors = fieldColors(), minLines = 4, maxLines = 10,
-            textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = id })
-        errors.forEach { Text(it, fontSize = 11.sp, color = b.red) }
-        OutlinedButton(onClick = onSave, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(saveLabel, fontSize = 12.sp) }
-    }
+fun EditLink(label: String, onClick: () -> Unit) {
+    Text(label, fontSize = 12.sp, color = LocalBauhaus.current.blue, modifier = Modifier.semantics { contentDescription = label }.clickable(onClick = onClick).padding(vertical = 2.dp))
 }
 
-/** Kennung des Editors für die CLI-Backends (Tests). */
-const val CLI_BACKENDS_FIELD = "CLI-Backends"
-
-/** Kennung des Editors für die Katalog-Quellen (Tests). */
-const val CATALOG_SOURCES_FIELD = "Katalog-Quellen"
+/** Gedächtnis: Anzahl gemerkter Fakten (global/Projekt) und Archiv; Dateien öffnen sich im Editor-Layer. */
+@Composable
+private fun MemoryCard(app: Claudia) {
+    val b = LocalBauhaus.current
+    val ws by app.workspace.collectAsState()
+    val events by app.history.events.collectAsState()
+    val editing by app.editing.collectAsState()
+    // nach Gedächtnis-Änderungen (Werkzeug, Editor, Ordnerwechsel) neu zählen
+    val g = remember(events.size, editing, ws) { app.memory.facts(MemoryStore.Scope.GLOBAL).size }
+    val p = remember(events.size, editing, ws) { app.memory.facts(MemoryStore.Scope.PROJECT).size }
+    val sessions = remember(events.size, editing) { app.archive.sessions().size }
+    Card("GEDÄCHTNIS", b.blue) {
+        EditLink(tr("✎ Global: {0}/{1} Fakten", g, MemoryStore.MAX_FACTS)) { app.openConfig(Claudia.ConfigKind.MEMORY_GLOBAL) }
+        EditLink(tr("✎ Projekt: {0}/{1} Fakten", p, MemoryStore.MAX_FACTS)) { app.openConfig(Claudia.ConfigKind.MEMORY_PROJECT) }
+        Text(tr("Archiv: {0} Sitzungen (search_history)", sessions), fontSize = 11.sp, color = b.muted)
+    }
+}
 
 /** Formular „Eigener Endpunkt“: OpenAI-kompatible URL, optional Key, Modell. */
 @Composable

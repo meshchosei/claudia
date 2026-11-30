@@ -169,9 +169,9 @@ class CliRunnerTest {
 
     @Test fun editingBackendsInClaudiaTakesEffectWithoutRestart() = runBlocking {
         val bin = tmp.newFolder("bin"); mockCli(bin, "mein-llm")
-        val cfg = Config(tmp.newFolder("cfg"))
+        val cfg = Config(tmp.newFolder("cfg")); val home = tmp.newFolder("home")
         val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
-            discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = mapOf("PATH" to bin.path), cliText = { File(cfg.dir, "cli_backends.txt").readText() }) })
+            discovery = { LlmDiscovery(FakeHttp(), home, env = mapOf("PATH" to bin.path), cliText = { File(cfg.dir, "cli_backends.txt").readText() }) })
             .also { apps += it }
         c.start()
         assertTrue(File(cfg.dir, "cli_backends.txt").readText().startsWith("# CLAUDiA – lokale CLI-Backends"))   // Vorlage beim Start

@@ -49,6 +49,21 @@ class MemoryStore(private val globalFile: File, private val workspace: () -> Fil
         return removed
     }
 
+    /** Datei als Text für den Editor (leer = noch nichts gemerkt → kurze Vorlage). */
+    fun text(scope: Scope): String = runCatching { file(scope).readText() }.getOrNull()
+        ?: ((if (scope == Scope.GLOBAL) "# CLAUDiA – globales Gedächtnis" else "# CLAUDiA – Projekt-Gedächtnis") + "\n\n")
+
+    /** Von Hand bearbeiteten Text prüfen (höchstens [MAX_FACTS] Stichpunkte à [MAX_LEN] Zeichen) und speichern; liefert Fehler. */
+    @Synchronized fun saveText(scope: Scope, text: String): List<String> {
+        val bullets = text.lines().withIndex().filter { it.value.trim().startsWith("- ") }
+        val errors = mutableListOf<String>()
+        if (bullets.size > MAX_FACTS) errors += "Zu viele Stichpunkte: ${bullets.size} (höchstens $MAX_FACTS)"
+        bullets.filter { it.value.trim().length - 2 > MAX_LEN }.forEach { errors += "Zeile ${it.index + 1}: länger als $MAX_LEN Zeichen" }
+        if (errors.isNotEmpty()) return errors
+        val f = file(scope); f.parentFile?.mkdirs(); f.writeText(text.trimEnd() + "\n")
+        return emptyList()
+    }
+
     /** Block für den System-Prompt (leer, wenn nichts gemerkt ist). */
     fun promptBlock(): String {
         val g = facts(Scope.GLOBAL); val p = facts(Scope.PROJECT)

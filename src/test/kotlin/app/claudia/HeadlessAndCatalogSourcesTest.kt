@@ -120,7 +120,8 @@ class HeadlessAndCatalogSourcesTest {
     }
 
     @Test fun claudiaSavesSourcesAndReportsErrors() {
-        val app = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(), mcpPort = 0, discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) },
+        val home = tmp.newFolder("home")      // vorab: Erkennung läuft nach dem Speichern im Hintergrund weiter
+        val app = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(), mcpPort = 0, discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) },
             scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder()).also { apps += it }
         assertTrue(app.catalogSourcesText().contains("readme"))
         assertEquals(1, app.saveCatalogSources("kaputt").size)
