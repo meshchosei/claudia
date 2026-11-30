@@ -37,7 +37,6 @@ import app.claudia.ui.SIDE_CARDS
 import app.claudia.ui.MODEL_MENU
 import app.claudia.ui.groupAccent
 import app.claudia.ui.MODEL_GROUP_HEADER
-import app.claudia.llm.Tier
 import app.claudia.llm.ClaudeCli
 import androidx.compose.ui.graphics.toAwtImage
 import app.claudia.ui.MODEL_MENU_SCROLLBAR
@@ -236,11 +235,14 @@ class LayoutAccentTest {
         assertEquals("modell-40", c.model.value!!.id)
     }
 
-    /** Gruppen-Überschriften im Modell-Dropdown: farbiger Bauhaus-Balken je Gruppe (Grün, Blau, Ocker, Rot, Neutral), volle Breite. */
+    /** Gruppen-Überschriften im Modell-Dropdown: farbiger Bauhaus-Balken je Gruppe (zyklisch aus der Palette), volle Breite. */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun modelGroupHeadersHaveBauhausBars() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val b = BauhausLight
-        assertEquals(listOf(b.green, b.blue, b.yellow, b.red, b.muted, b.muted), Tier.values().map { groupAccent(it, b) })
+        // zyklisch aus der aktiven Palette, unabhängig vom Gruppennamen
+        assertEquals(listOf(b.red, b.blue, b.yellow, b.red, b.blue, b.yellow), (0..5).map { groupAccent(it, b) })
+        val nordic = Palette.NORDIC.applyTo(b, dark = false)
+        assertEquals(listOf(Palette.NORDIC.primary, Palette.NORDIC.secondary, Palette.NORDIC.tertiary, Palette.NORDIC.primary), (0..3).map { groupAccent(it, nordic) })
         val c = claudia()
         val ms = listOf(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"), ClaudeCli.models(java.io.File("/usr/bin/claude")).first(),
             LlmModel(Provider("groq", "Groq", "https://g.example/v1"), "llama-3.3-70b"),

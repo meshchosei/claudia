@@ -184,8 +184,8 @@ private fun TopBar(app: Claudia) {
               val menuScroll = rememberScrollState()
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                ModelGroups(models).forEach { (title, list) ->
-                    GroupHeader(tr(title), groupAccent(list.first().tier, b))
+                ModelGroups(models).forEachIndexed { gi, (title, list) ->
+                    GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,16 +231,10 @@ fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
 }
 
 /**
- * Farbe des Bauhaus-Balkens einer Modellgruppe: Grün = lokal, Blau = Claude CLI (Abo), Gelb/Ocker = kostenlos mit Key,
- * Rot = anonym ohne Anmeldung, Neutral = weitere kostenlose und kostenpflichtige.
+ * Farbe des Bauhaus-Balkens der [index]-ten Modellgruppe – unabhängig vom Gruppennamen zyklisch aus den Farben der aktiven
+ * Palette (Primär/Rot → Sekundär/Blau → Tertiär/Gelb → …), sodass benachbarte Blöcke immer verschieden gefärbt sind.
  */
-fun groupAccent(tier: app.claudia.llm.Tier, b: Bauhaus): androidx.compose.ui.graphics.Color = when (tier) {
-    app.claudia.llm.Tier.LOCAL -> b.green
-    app.claudia.llm.Tier.CLAUDE_CLI -> b.blue
-    app.claudia.llm.Tier.KEY_TOOLS -> b.yellow
-    app.claudia.llm.Tier.ANONYMOUS -> b.red
-    app.claudia.llm.Tier.FREE_OTHER, app.claudia.llm.Tier.PAID -> b.muted
-}
+fun groupAccent(index: Int, b: Bauhaus): androidx.compose.ui.graphics.Color = listOf(b.red, b.blue, b.yellow)[Math.floorMod(index, 3)]
 
 /** Gruppen-Überschrift im Modell-Dropdown: dezent hinterlegter Farbstreifen über die volle Breite + kräftiger Balken links. */
 @Composable
