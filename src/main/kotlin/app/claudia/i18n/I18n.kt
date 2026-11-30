@@ -1,0 +1,239 @@
+package app.claudia.i18n
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+
+/** Oberflächensprachen. */
+enum class Lang(val code: String, val label: String) {
+    DE("de", "Deutsch"), EN("en", "English");
+
+    companion object {
+        fun of(code: String?): Lang? = values().firstOrNull { it.code.equals(code?.trim(), true) }
+        /** Gespeicherte Wahl, sonst Systemsprache (Deutsch bei `de`, sonst Englisch). */
+        fun resolve(saved: String?, system: Locale = Locale.getDefault()): Lang = of(saved) ?: if (system.language == "de") DE else EN
+    }
+}
+
+/**
+ * Übersetzung: deutsche Texte sind die Schlüssel, [EN] enthält die englische Fassung. Platzhalter `{0}`, `{1}` …
+ * [lang] ist ein Compose-Zustand – ein Wechsel zeichnet die Oberfläche sofort neu.
+ */
+object I18n {
+    var lang: Lang by mutableStateOf(Lang.DE)
+
+    fun tr(de: String, vararg args: Any?): String {
+        val s = if (lang == Lang.EN) EN[de] ?: de else de
+        return if (args.isEmpty()) s else args.foldIndexed(s) { i, acc, a -> acc.replace("{$i}", a.toString()) }
+    }
+
+    val EN: Map<String, String> = mapOf(
+        // Kopfzeile & Modelle
+        "Suche Modelle …" to "Searching models …",
+        "Ollama (lokal)" to "Ollama (local)",
+        "LM Studio (lokal)" to "LM Studio (local)",
+        "Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen" to "No model found – start Ollama/LM Studio or enter a key",
+        " · anonym" to " · anonymous",
+        " · kostenlos" to " · free",
+        "  ohne Werkzeuge" to "  no tools",
+        "Keine Modelle erkannt" to "No models detected",
+        "Suche …" to "Searching …",
+        "↻ Modelle" to "↻ Models",
+        "LOKAL" to "LOCAL",
+        "KOSTENLOS MIT KEY · TOOLS & CODING" to "FREE WITH KEY · TOOLS & CODING",
+        "ANONYM · OHNE ANMELDUNG" to "ANONYMOUS · NO SIGN-UP",
+        "WEITERE KOSTENLOSE" to "MORE FREE MODELS",
+        "OPENROUTER · STANDARD (kostenpflichtig)" to "OPENROUTER · STANDARD (paid)",
+        // Gespräch
+        "GESPRÄCH" to "CONVERSATION",
+        "Persönlicher KI-Coding- & System-Agent – frag etwas zum Arbeitsordner (Strg+Enter sendet)." to
+            "Personal AI coding & system agent – ask something about the workspace (Ctrl+Enter sends).",
+        "Aufgabe für CLAUDiA … (Strg+Enter sendet)" to "Task for CLAUDiA … (Ctrl+Enter sends)",
+        "Senden" to "Send",
+        "Stopp" to "Stop",
+        "Alles kopieren" to "Copy all",
+        "Verlauf löschen" to "Clear history",
+        "Nachricht kopieren" to "Copy message",
+        "Kopiert" to "Copied",
+        "DU" to "YOU",
+        "WERKZEUG · {0}" to "TOOL · {0}",
+        "ERGEBNIS · {0}" to "RESULT · {0}",
+        "DATEI GEÄNDERT" to "FILE CHANGED",
+        "FEHLER" to "ERROR",
+        "HINWEIS VON CLAUDE CODE" to "NOTE FROM CLAUDE CODE",
+        "Hinweis von Claude Code: " to "Note from Claude Code: ",
+        // Fußbereich
+        "Design: {0}" to "Theme: {0}",
+        "System" to "System",
+        "Hell" to "Light",
+        "Dunkel" to "Dark",
+        "Palette {0}" to "Palette {0}",
+        "Sprache: {0}" to "Language: {0}",
+        "Einklappen: " to "Collapse: ",
+        "Ausklappen: " to "Expand: ",
+        // Karten
+        "HINWEISE VON CLAUDE CODE" to "NOTES FROM CLAUDE CODE",
+        "An CLAUDiA geben" to "Hand to CLAUDiA",
+        "Erledigt" to "Done",
+        "Hinweis von Claude Code{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen." to "Note from Claude Code{0}:\n{1}\n\nPlease review and apply if appropriate.",
+        " zu {0}" to " on {0}",
+        "ARBEITSORDNER & GIT" to "WORKSPACE & GIT",
+        "Ordner wechseln …" to "Change folder …",
+        "Kein Git-Repository gefunden." to "No Git repository found.",
+        "{0} geänderte Datei(en)" to "{0} changed file(s)",
+        "sauber" to "clean",
+        "MCP-SERVER (EXTERN)" to "MCP SERVERS (EXTERNAL)",
+        "Keine bekannten MCP-Server." to "No known MCP servers.",
+        "verbunden · {0} Werkzeuge" to "connected · {0} tools",
+        "Token nötig" to "token required",
+        "nicht erreichbar" to "unreachable",
+        "Token aus meshchōsei übernehmen" to "Import token from meshchōsei",
+        "Token eingeben" to "Enter token",
+        "Token für „{0}“" to "Token for “{0}”",
+        "Speichern" to "Save",
+        "Abbrechen" to "Cancel",
+        "CLAUDE CODE ↔ CLAUDiA" to "CLAUDE CODE ↔ CLAUDiA",
+        "MCP-Server aus (Port {0} belegt?)" to "MCP server off (port {0} in use?)",
+        "Werkzeuge: {0}" to "Tools: {0}",
+        "claude mcp add kopieren" to "Copy claude mcp add",
+        ".mcp.json kopieren" to "Copy .mcp.json",
+        "Befehl" to "Command",
+        "{0} in die Zwischenablage kopiert (enthält das Token)." to "{0} copied to the clipboard (contains the token).",
+        "MODELL-ERKENNUNG" to "MODEL DISCOVERY",
+        "Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen." to
+            "No model found. Start Ollama or LM Studio – or enter a free key below.",
+        "ANBIETER" to "PROVIDERS",
+        "Anbieter {0}" to "Provider {0}",
+        "anonym" to "anonymous",
+        "Key aus: {0}" to "Key from: {0}",
+        "Variable: {0}" to "Variable: {0}",
+        "Key holen: {0}" to "Get key: {0}",
+        "Löschen" to "Delete",
+        "▲ Eigener Endpunkt" to "▲ Custom endpoint",
+        "▼ Eigener Endpunkt (URL + Key + Modell)" to "▼ Custom endpoint (URL + key + model)",
+        "Katalog: awesome-freellm-apis" to "Catalog: awesome-freellm-apis",
+        " · Stand {0}" to " · as of {0}",
+        " · eingebaut" to " · built-in",
+        ". Bearbeitbar in {0}; Keys in config.properties (nur für dich lesbar)." to ". Editable in {0}; keys in config.properties (readable only by you).",
+        "Name (optional)" to "Name (optional)",
+        "Key (leer = ohne)" to "Key (empty = none)",
+        "Modell-ID" to "Model ID",
+        "Hinzufügen" to "Add",
+        // Instanzen & Netz
+        "CLAUDiA-INSTANZEN" to "CLAUDIA INSTANCES",
+        "Diese: {0} · Port {1}" to "This one: {0} · port {1}",
+        "Keine Schwester-Instanz. Eine weitere CLAUDiA nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello." to
+            "No sister instance. Another CLAUDiA automatically takes the next free port ({0}) and appears here via claudia_hello.",
+        "Port {0} · {1}" to "port {0} · {1}",
+        "frei" to "ready",
+        "beschäftigt" to "busy",
+        "kein Modell" to "no model",
+        "lokal" to "local",
+        "LAN" to "LAN",
+        "Remote" to "remote",
+        "CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben." to "CLAUDiA can hand subtasks to free sisters with delegate_task.",
+        "Im LAN erreichbar" to "Reachable in the LAN",
+        "Nur lokal (127.0.0.1)" to "Local only (127.0.0.1)",
+        "LAN-Adresse: {0}" to "LAN address: {0}",
+        "Eigenen Token kopieren" to "Copy own token",
+        "Token kopiert." to "Token copied.",
+        "Team-Secret" to "Team secret",
+        "Team-Secret (gleich auf allen Rechnern, mind. 8 Zeichen)" to "Team secret (same on all machines, min. 8 characters)",
+        "Team-Secret gesetzt" to "Team secret set",
+        "Entfernen" to "Remove",
+        "Im LAN gefunden" to "Found in the LAN",
+        "Team ✓" to "team ✓",
+        "Token dieser Instanz" to "Token of this instance",
+        "Koppeln" to "Pair",
+        "Remote-Instanz (IP : Port) hinzufügen" to "Add remote instance (IP : port)",
+        "IP-Adresse oder Domain" to "IP address or domain",
+        "Port" to "Port",
+        "Bearer-Token" to "Bearer token",
+        "Testen" to "Test",
+        "OK: {0} · {1} · {2}" to "OK: {0} · {1} · {2}",
+        "Fehler: {0}" to "Error: {0}",
+        "Unverschlüsselt (HTTP): übers Internet nur per VPN/SSH-Tunnel oder als https://-Adresse hinter einem TLS-Proxy." to
+            "Unencrypted (HTTP): over the internet only via VPN/SSH tunnel or as an https:// address behind a TLS proxy.",
+        // Freigabe-Dialog
+        "⚠ Kritische Aktion bestätigen" to "⚠ Confirm critical action",
+        "Aktion bestätigen" to "Confirm action",
+        "Werkzeug: {0}" to "Tool: {0}",
+        "Für diese Aufgabe erlauben" to "Allow for this task",
+        "Erlauben" to "Allow",
+        "Ablehnen" to "Deny",
+        "Befehle: {0}" to "Commands: {0}",
+        "MCP: {0}" to "MCP: {0}",
+        "Dateien in: {0}" to "Files in: {0}",
+        "Befehl ausführen" to "Run command",
+        "Sensible Datei lesen: {0}" to "Read sensitive file: {0}",
+        "Der Pfad sieht nach Schlüssel, Token oder Zugangsdaten aus." to "The path looks like a key, token or credentials.",
+        "Außerhalb des Arbeitsordners lesen: {0}" to "Read outside the workspace: {0}",
+        "MCP-Werkzeug aufrufen: {0} → {1}" to "Call MCP tool: {0} → {1}",
+        "Python-Auswertung ohne Sandbox ausführen (bubblewrap fehlt – „sudo apt install bubblewrap“)" to
+            "Run Python analysis without sandbox (bubblewrap missing – “sudo apt install bubblewrap”)",
+        "Neue Datei anlegen: {0}" to "Create new file: {0}",
+        "Datei überschreiben: {0}" to "Overwrite file: {0}",
+        "Datei ändern: {0}" to "Edit file: {0}",
+        // Start-Hinweis
+        "Willkommen bei CLAUDiA {0}" to "Welcome to CLAUDiA {0}",
+        "Verstanden – CLAUDiA starten" to "Understood – start CLAUDiA",
+        "Beenden" to "Quit",
+        "Nutzung auf eigene Verantwortung. CLAUDiA ist ein experimenteller KI-Agent: KI-Ausgaben können falsch sein – bitte kritisch prüfen. " +
+            "System- und Shell-Befehle sowie Dateiänderungen nur nach eigener Prüfung freigeben. Keine Gewährleistung." to
+            "Use at your own risk. CLAUDiA is an experimental AI agent: AI output can be wrong – please review it critically. " +
+            "Only approve system and shell commands and file changes after checking them yourself. No warranty.",
+        "Arbeitsordner wählen" to "Choose workspace",
+        // Systemhinweise im Gespräch
+        "Arbeitsordner: {0}" to "Workspace: {0}",
+        "Neues Gespräch" to "New conversation",
+        "Abgebrochen." to "Cancelled.",
+        "Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen." to "No model available – start Ollama/LM Studio or enter a key.",
+        "Kein LLM gefunden – Ollama oder LM Studio starten oder einen kostenlosen Key eintragen (rechte Leiste: MODELL-ERKENNUNG)." to
+            "No LLM found – start Ollama or LM Studio or enter a free key (right sidebar: MODEL DISCOVERY).",
+        "Modell bereit: {0} ({1} erkannt)" to "Model ready: {0} ({1} detected)",
+        "Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter" to "Free LLM catalog updated: {0} usable providers",
+        "MCP-Server nicht gestartet (Ports {0} belegt?): {1}" to "MCP server not started (ports {0} in use?): {1}",
+        "MCP-Server auf Port {0} (Port {1} belegt – weitere CLAUDiA-Instanz läuft)" to "MCP server on port {0} (port {1} in use – another CLAUDiA instance is running)",
+        "MCP-Server „{0}“ braucht ein Token (rechte Leiste: MCP-SERVER)." to "MCP server “{0}” needs a token (right sidebar: MCP SERVERS).",
+        "Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt" to "Custom endpoint “{0}” ({1}, model {2}) added",
+        "Schwester-Instanz {0} verbunden ({1})" to "Sister instance {0} connected ({1})",
+        "Schwester-Instanz {0} nicht mehr erreichbar" to "Sister instance {0} no longer reachable",
+        "Teilauftrag {0} von Schwester-Instanz {1} übernommen" to "Took over subtask {0} from sister instance {1}",
+        "Für diese Aufgabe erlaubt: {0}" to "Allowed for this task: {0}",
+        "geändert: {0}" to "changed: {0}",
+        "Hintergrundjob #{0} {1}: {2} – {3}" to "Background job #{0} {1}: {2} – {3}",
+        "fertig" to "finished",
+        "fehlgeschlagen" to "failed",
+        "abgebrochen" to "cancelled",
+        "HTTP 429 (Rate-Limit) bei {0} – versuche {1}" to "HTTP 429 (rate limit) on {0} – trying {1}",
+        "Fehler bei {0} – versuche {1}" to "Error on {0} – trying {1}",
+        "Weiter mit {0} (statt {1})." to "Continuing with {0} (instead of {1}).",
+        "Alle kostenlosen Modelle im Rate-Limit – warte {0} s und versuche {1} erneut." to "All free models rate-limited – waiting {0} s and retrying {1}.",
+        "{0} unterstützt keine Werkzeuge – Anfrage ohne Werkzeuge wiederholt." to "{0} does not support tools – request repeated without tools.",
+        "LAN-Modus an: erreichbar unter {0} (Bearer-Token nötig)" to "LAN mode on: reachable at {0} (bearer token required)",
+        "LAN-Modus aus: MCP-Server nur noch lokal (127.0.0.1)" to "LAN mode off: MCP server local only (127.0.0.1)",
+        "CLAUDiA im LAN gefunden: {0} ({1}){2}" to "CLAUDiA found in the LAN: {0} ({1}){2}",
+        " – gleiches Team, automatisch gekoppelt" to " – same team, paired automatically",
+        "Remote-Instanz {0} hinzugefügt" to "Remote instance {0} added",
+        "Remote-Instanz {0} entfernt" to "Remote instance {0} removed",
+        // Modell-Erkennung (Hinweise)
+        "Ollama: {0} Modell(e)" to "Ollama: {0} model(s)",
+        "Ollama nicht erreichbar" to "Ollama unreachable",
+        "LM Studio: {0} Modell(e)" to "LM Studio: {0} model(s)",
+        "LM Studio nicht erreichbar" to "LM Studio unreachable",
+        "OpenRouter: {0} kostenlose + {1} Standard-Modelle" to "OpenRouter: {0} free + {1} standard models",
+        "OpenRouter nicht erreichbar" to "OpenRouter unreachable",
+        "{0} ({1}): nicht erreichbar" to "{0} ({1}): unreachable",
+        "{0} ({1}): {2} Modell(e)" to "{0} ({1}): {2} model(s)",
+        "Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen" to
+            "Without key: {0} more free providers – enter a key under PROVIDERS or set an environment variable",
+        "Umgebung {0}" to "environment {0}",
+        "Konfiguration" to "configuration",
+        "Shell {0}" to "shell {0}",
+        "gefunden" to "found",
+    )
+}
+
+/** Kurzform für die Oberfläche. */
+fun tr(de: String, vararg args: Any?): String = I18n.tr(de, *args)

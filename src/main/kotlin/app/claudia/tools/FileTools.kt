@@ -1,5 +1,6 @@
 package app.claudia.tools
 
+import app.claudia.i18n.tr
 import org.json.JSONObject
 import java.io.File
 
@@ -32,9 +33,9 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
 
     /** Freigabe für lesenden Zugriff (null = frei). */
     fun readConfirmation(tool: String, f: File): ConfirmRequest? = when {
-        sensitive(f) -> ConfirmRequest(tool, "Sensible Datei lesen: ${f.path}", "Der Pfad sieht nach Schlüssel, Token oder Zugangsdaten aus.", critical = true)
+        sensitive(f) -> ConfirmRequest(tool, tr("Sensible Datei lesen: {0}", f.path), tr("Der Pfad sieht nach Schlüssel, Token oder Zugangsdaten aus."), critical = true)
         insideScratch(f) -> null
-        !insideWorkspace(f) -> ConfirmRequest(tool, "Außerhalb des Arbeitsordners lesen: ${f.path}")
+        !insideWorkspace(f) -> ConfirmRequest(tool, tr("Außerhalb des Arbeitsordners lesen: {0}", f.path))
         else -> null
     }
 
@@ -101,7 +102,7 @@ class WriteFileTool(private val g: FileGuard) : Tool {
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val f = g.resolve(args.getString("path")); val content = args.getString("content")
         val old = if (f.isFile) runCatching { f.readText() }.getOrDefault("") else null
-        return g.writeConfirmation(name, f, (if (old == null) "Neue Datei anlegen: " else "Datei überschreiben: ") + f.path, Diffs.summary(old ?: "", content))
+        return g.writeConfirmation(name, f, if (old == null) tr("Neue Datei anlegen: {0}", f.path) else tr("Datei überschreiben: {0}", f.path), Diffs.summary(old ?: "", content))
     }
     override suspend fun run(args: JSONObject): ToolOutput {
         val f = g.resolve(args.getString("path"))
@@ -117,7 +118,7 @@ class EditFileTool(private val g: FileGuard) : Tool {
         "new_text" to str("Neuer Text"), required = listOf("path", "old_text", "new_text"))
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val f = g.resolve(args.getString("path"))
-        return g.writeConfirmation(name, f, "Datei ändern: ${f.path}", Diffs.summary(args.getString("old_text"), args.getString("new_text")))
+        return g.writeConfirmation(name, f, tr("Datei ändern: {0}", f.path), Diffs.summary(args.getString("old_text"), args.getString("new_text")))
     }
     override suspend fun run(args: JSONObject): ToolOutput {
         val f = g.resolve(args.getString("path"))

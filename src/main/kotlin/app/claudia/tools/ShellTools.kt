@@ -1,5 +1,6 @@
 package app.claudia.tools
 
+import app.claudia.i18n.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -31,7 +32,7 @@ class RunShellTool(private val runner: ProcessRunner) : Tool {
         val c = args.getString("command")
         return when (CommandSafety.classify(c)) {
             CommandSafety.Level.READ -> null
-            CommandSafety.Level.WRITE -> ConfirmRequest(name, "Befehl ausführen", c, grants = CommandSafety.grantKeys(c)?.map { "run_shell:$it" }?.toSet() ?: emptySet())
+            CommandSafety.Level.WRITE -> ConfirmRequest(name, tr("Befehl ausführen"), c, grants = CommandSafety.grantKeys(c)?.map { "run_shell:$it" }?.toSet() ?: emptySet())
             CommandSafety.Level.FORBIDDEN -> throw Forbidden("Gesperrter Befehl (zerstörerisch): $c")
         }
     }

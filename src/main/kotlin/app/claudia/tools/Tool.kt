@@ -1,5 +1,6 @@
 package app.claudia.tools
 
+import app.claudia.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,7 +14,7 @@ data class ConfirmRequest(val tool: String, val summary: String, val detail: Str
     val grantable: Boolean get() = !critical && grants.isNotEmpty()
     /** Lesbare Beschreibung der Aufgaben-Freigabe, z. B. „Befehle: cd, python3“. */
     fun grantLabel(): String = grants.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') }).entries.joinToString(" · ") { (k, v) ->
-        when (k) { "run_shell" -> "Befehle: ${v.joinToString()}"; "mcp_call" -> "MCP: ${v.joinToString()}"; "write" -> "Dateien in: ${v.joinToString()}"; else -> "$k ${v.joinToString()}".trim() }
+        when (k) { "run_shell" -> tr("Befehle: {0}", v.joinToString()); "mcp_call" -> tr("MCP: {0}", v.joinToString()); "write" -> tr("Dateien in: {0}", v.joinToString()); else -> "$k ${v.joinToString()}".trim() }
     }
 }
 

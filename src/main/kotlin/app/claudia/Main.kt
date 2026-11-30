@@ -13,6 +13,8 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.claudia.ui.Palette
+import app.claudia.i18n.tr
+import app.claudia.i18n.Lang
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.StartDisclaimer
@@ -27,6 +29,8 @@ fun main(args: Array<String>) {
     if ("--selftest" in args) { kotlin.system.exitProcess(SelfTest.run()) }
     Banner.print(Banner.startText())
     val app = Claudia()
+    // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken
+    app.setLanguage(Lang.resolve(app.config.language))
     app.start()
     val systemDark = systemPrefersDark()
     application {
@@ -41,7 +45,7 @@ fun main(args: Array<String>) {
                 if (showDisclaimer) StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; showDisclaimer = false },
                     onQuit = { app.shutdown(); exitApplication() })
                 ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = {
-                    val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Arbeitsordner wählen" }
+                    val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
                     if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
                 }, palette = palette, onPalette = { palette = it; app.config.palette = it.name })
             }

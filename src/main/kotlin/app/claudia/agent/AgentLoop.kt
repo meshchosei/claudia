@@ -1,5 +1,6 @@
 package app.claudia.agent
 
+import app.claudia.i18n.tr
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.LlmModel
 import app.claudia.tools.ConfirmationGate
@@ -61,7 +62,7 @@ class AgentLoop(
                 history.add(HistoryEvent.Kind.TOOL_CALL, call.arguments.toString(), tool = call.name)
                 onChange()
                 val out = execute(call.name, call.arguments)
-                out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, "geändert: $it", tool = call.name, file = it) }
+                out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, tr("geändert: {0}", it), tool = call.name, file = it) }
                 history.add(HistoryEvent.Kind.TOOL_RESULT, out.text.take(4000), tool = call.name)
                 conversation += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("name", call.name)
                     .put("content", (if (out.isError) "FEHLER: " else "") + out.text)
@@ -81,7 +82,7 @@ class AgentLoop(
             return ToolOutput("GESPERRT: ${e.message}", isError = true)
         } catch (e: Exception) { return ToolOutput("Ungültige Argumente: ${e.message}", isError = true) }
         if (req != null && req.grantable && taskGrants.containsAll(req.grants)) {
-            history.add(HistoryEvent.Kind.SYSTEM, "Für diese Aufgabe erlaubt: ${req.summary}", tool = name)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Für diese Aufgabe erlaubt: {0}", req.summary), tool = name)
         } else if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
         return try { tool.run(args) } catch (e: Exception) { ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
     }

@@ -19,26 +19,43 @@ class ServedTool(val name: String, val description: String, val inputSchema: JSO
  */
 class McpServer(private val token: () -> String, private val tools: () -> List<ServedTool>, val port: Int = DEFAULT_PORT,
                 /** Ausweich-Ports, falls [port] belegt ist (weitere CLAUDiA-Instanz). Standard: 47920..47929; Port 0 = beliebig (Tests). */
-                val candidates: List<Int> = if (port == 0) listOf(0) else (port until port + RANGE_SIZE).toList()) {
+                val candidates: List<Int> = if (port == 0) listOf(0) else (port until port + RANGE_SIZE).toList(),
+                /** true = auf allen Schnittstellen (LAN-Modus, 0.0.0.0), sonst nur 127.0.0.1. */
+                private val lan: () -> Boolean = { false },
+                /** Weitere gültige Bearer-Tokens (z. B. Team-Token aus dem LAN-Team-Secret). */
+                private val extraTokens: () -> List<String> = { emptyList() },
+                private val now: () -> Long = System::currentTimeMillis) {
     private var server: HttpServer? = null
     val actualPort: Int get() = server?.address?.port ?: port
     val running: Boolean get() = server != null
     val url: String get() = "http://127.0.0.1:$actualPort/mcp"
+    /** Lauscht der Server gerade auf allen Schnittstellen? */
+    @Volatile var boundLan: Boolean = false; private set
 
     /** Ersten freien Port aus [candidates] belegen; alle belegt → java.net.BindException. */
     fun start() {
         if (server != null) return
         var last: Exception? = null
         val s = candidates.firstNotNullOfOrNull { p ->
-            try { HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), p), 16) } catch (e: java.io.IOException) { last = e; null }
+            try { HttpServer.create(if (lan()) InetSocketAddress(p) else InetSocketAddress(InetAddress.getLoopbackAddress(), p), 16) } catch (e: java.io.IOException) { last = e; null }
         } ?: throw java.net.BindException("Alle Ports ${candidates.first()}..${candidates.last()} belegt" + (last?.message?.let { " ($it)" } ?: ""))
         s.createContext("/mcp") { ex -> runCatching { handle(ex) }.onFailure { runCatching { send(ex, 500, JSONObject().put("error", "intern").toString()) } } }
         s.executor = Executors.newFixedThreadPool(4) { r -> Thread(r, "claudia-mcp").apply { isDaemon = true } }
         s.start()
         server = s
+        boundLan = lan()
     }
 
     fun stop() { server?.stop(0); server = null }
+
+    /** Neu starten (z. B. nach Wechsel lokal ↔ LAN); bevorzugt wieder auf demselben Port. */
+    @Synchronized fun restart() { stop(); start() }
+
+    /** Fehlversuche je Absender (gegen Token-Raten, wichtig im LAN-Modus). */
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<Long>>()
+
+    private fun blocked(addr: String): Boolean = failures[addr]?.let { q -> synchronized(q) { q.removeIf { now() - it > FAIL_WINDOW_MS }; q.size >= MAX_FAILURES } } ?: false
+    private fun fail(addr: String) { val q = failures.getOrPut(addr) { ArrayDeque() }; synchronized(q) { q.addLast(now()) } }
 
     private fun send(ex: HttpExchange, status: Int, body: String) {
         val b = body.toByteArray()
@@ -50,7 +67,11 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
     private fun handle(ex: HttpExchange) {
         val origin = ex.requestHeaders.getFirst("Origin")
         if (origin != null && !Regex("""^https?://(127\.0\.0\.1|localhost|\[::1])(:\d+)?$""").matches(origin)) return send(ex, 403, """{"error":"origin"}""")
-        if (!authorized(ex.requestHeaders.getFirst("Authorization"), token())) {
+        val from = ex.remoteAddress?.address?.hostAddress ?: "?"
+        if (blocked(from)) return send(ex, 429, """{"error":"too many failed attempts"}""")
+        val header = ex.requestHeaders.getFirst("Authorization")
+        if (!authorized(header, token()) && extraTokens().none { authorized(header, it) }) {
+            fail(from)
             ex.responseHeaders.add("WWW-Authenticate", "Bearer realm=\"claudia\"")
             return send(ex, 401, """{"error":"unauthorized"}""")
         }
@@ -102,6 +123,9 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         const val DEFAULT_PORT = 47920
         /** Ports 47920..47929: bis zu zehn gleichzeitige CLAUDiA-Instanzen. */
         const val RANGE_SIZE = 10
+        /** Nach so vielen falschen Tokens in [FAIL_WINDOW_MS] wird ein Absender vorübergehend abgewiesen. */
+        const val MAX_FAILURES = 20
+        const val FAIL_WINDOW_MS = 10 * 60_000L
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val INSTRUCTIONS = "CLAUDiA ist ein lokaler KI-Coding- & System-Agent. get_claudia_status zeigt Modell, Arbeitsordner, Git-Stand und " +
             "verbundene MCP-Server; get_claudia_history die letzten Prompts, Werkzeugaufrufe, Dateiänderungen und Antworten. Mit " +
@@ -109,6 +133,7 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
             "claudia_hello ist der Handshake zwischen CLAUDiA-Instanzen; delegate_task/delegate_result übergeben einen Teilauftrag und holen das Ergebnis ab."
 
         fun authorized(header: String?, expected: String): Boolean {
+            if (expected.length < 16) return false
             val given = header?.trim()?.takeIf { it.startsWith("Bearer ", true) }?.substring(7)?.trim() ?: return false
             return MessageDigest.isEqual(given.toByteArray(), expected.toByteArray())
         }

@@ -1,5 +1,6 @@
 package app.claudia.mcp
 
+import app.claudia.i18n.tr
 import app.claudia.core.Config
 import app.claudia.core.Http
 import app.claudia.tools.ConfirmRequest
@@ -100,7 +101,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
             val sv = _servers.value.firstOrNull { it.name == args.optString("server") }
             val t = sv?.tools?.firstOrNull { it.name == args.optString("tool") }
             return if (t?.readOnly == true) null
-            else ConfirmRequest(name, "MCP-Werkzeug aufrufen: ${args.optString("server")} → ${args.optString("tool")}",
+            else ConfirmRequest(name, tr("MCP-Werkzeug aufrufen: {0} → {1}", args.optString("server"), args.optString("tool")),
                 (args.optJSONObject("arguments") ?: JSONObject()).toString(2), grants = setOf("mcp_call:${args.optString("server")}/${args.optString("tool")}"))
         }
         override suspend fun run(args: JSONObject): ToolOutput = withContext(Dispatchers.IO) {

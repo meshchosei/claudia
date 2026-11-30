@@ -1,6 +1,7 @@
 package app.claudia.peer
 
 import app.claudia.core.Http
+import app.claudia.i18n.tr
 import app.claudia.mcp.McpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,18 +72,28 @@ class InstanceRegistry(
     }
 }
 
+/** Wie eine Schwester-Instanz erreicht wird. */
+enum class PeerKind { LOCAL, LAN, REMOTE }
+
+/** Ein Ziel für den Handshake: MCP-URL, Bearer-Token, Art; [expectedId] = bekannte Instanz-ID (lokal/LAN), sonst egal. */
+data class PeerTarget(val url: String, val token: String, val kind: PeerKind, val expectedId: String? = null, val label: String? = null)
+
 /** Eine per `claudia_hello` erkannte Schwester-Instanz. */
-data class Peer(val id: String, val port: Int, val model: String?, val workspace: String?, val status: String, val version: String?, val lastSeenMs: Long) {
+data class Peer(val id: String, val port: Int, val model: String?, val workspace: String?, val status: String, val version: String?, val lastSeenMs: Long,
+                val url: String = "http://127.0.0.1:$port/mcp", val kind: PeerKind = PeerKind.LOCAL, val label: String? = null) {
     val ready: Boolean get() = status == STATUS_READY
-    val url: String get() = "http://127.0.0.1:$port/mcp"
+    /** Host aus der URL (für Anzeige). */
+    val host: String get() = runCatching { java.net.URI(url).host?.removeSurrounding("[", "]") }.getOrNull() ?: "?"
+    fun kindLabel(): String = when (kind) { PeerKind.LOCAL -> tr("lokal"); PeerKind.LAN -> tr("LAN"); PeerKind.REMOTE -> tr("Remote") }
 }
 
 const val STATUS_READY = "ready"
 const val STATUS_BUSY = "busy"
 
 /**
- * Schwester-Instanzen per MCP-Handshake: für jeden Eintrag in [registry] `claudia_hello` aufrufen (mit den eigenen Daten,
- * damit auch die Gegenseite uns sofort kennt). Nicht antwortende Instanzen fallen aus der Liste.
+ * Schwester-Instanzen per MCP-Handshake: für jeden Eintrag in [registry] (lokal) und jedes Ziel aus [extra] (LAN mit
+ * Team-Token, Remote-Instanzen mit Token) `claudia_hello` aufrufen – mit den eigenen Daten, damit auch die Gegenseite uns
+ * sofort kennt. Nicht antwortende Instanzen fallen aus der Liste.
  */
 class PeerNetwork(
     val registry: InstanceRegistry,
@@ -90,39 +101,58 @@ class PeerNetwork(
     /** Eigene Hello-Daten: instance_id, port, model, workspace, status. */
     private val selfInfo: () -> JSONObject,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Weitere Ziele (LAN, Remote). */
+    private val extra: () -> List<PeerTarget> = { emptyList() },
 ) {
     private val _peers = MutableStateFlow<List<Peer>>(emptyList())
     val peers: StateFlow<List<Peer>> = _peers
+    /** URL → Client (Token je Ziel). */
     private val clients = java.util.concurrent.ConcurrentHashMap<String, McpClient>()
 
-    private fun client(e: InstanceEntry): McpClient =
-        clients.compute(e.id) { _, c -> if (c != null && c.url == e.url) c else McpClient(http, "claudia-${e.id}", e.url) { e.token } }!!
+    private fun client(t: PeerTarget): McpClient = clients.getOrPut(t.url) { McpClient(http, "claudia", t.url) { t.token } }
 
-    private fun clientFor(id: String): McpClient? = clients[id] ?: registry.others().firstOrNull { it.id == id }?.let { client(it) }
+    fun targets(): List<PeerTarget> = (registry.others().map { PeerTarget(it.url, it.token, PeerKind.LOCAL, it.id) } + extra()).distinctBy { it.url }
 
-    /** Alle bekannten Instanzen begrüßen → neue Peer-Liste. */
+    /** Ein Ziel begrüßen → Peer (oder Fehler mit Klartext). Für „Testen“ in der Oberfläche. */
+    fun hello(t: PeerTarget): Peer {
+        val c = McpClient(http, "claudia", t.url) { t.token }
+        val (text, err) = c.callTool("claudia_hello", selfInfo())
+        if (err) error(runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: text)
+        val p = parseHello(JSONObject(text), now()) ?: error("keine gültige claudia_hello-Antwort")
+        if (t.expectedId != null && p.id != t.expectedId) error("andere Instanz (${p.id} statt ${t.expectedId})")
+        clients[t.url] = c
+        return p.copy(url = t.url, kind = t.kind, label = t.label)
+    }
+
+    /** Alle bekannten Instanzen begrüßen → neue Peer-Liste (je Instanz-ID ein Eintrag; lokal vor LAN vor Remote). */
     suspend fun refresh(): List<Peer> = withContext(Dispatchers.IO) {
-        val list = registry.others().mapNotNull { e ->
-            runCatching {
-                val (text, err) = client(e).callTool("claudia_hello", selfInfo())
-                if (err) null else parseHello(JSONObject(text), now())?.takeIf { it.id == e.id }
-            }.getOrNull()
-        }
-        clients.keys.retainAll(list.map { it.id }.toSet())
+        val list = targets().mapNotNull { t -> runCatching { hello(t) }.getOrNull() }
+            .filter { it.id != registry.selfId }
+            .sortedBy { it.kind.ordinal }.distinctBy { it.id }
+        clients.keys.retainAll(list.map { it.url }.toSet())
         _peers.value = list
         list
     }
 
-    /** Gegenseite hat uns begrüßt: sofort eintragen bzw. aktualisieren (ohne auf den nächsten Durchlauf zu warten). */
+    /** Gegenseite hat uns begrüßt: bekannte Instanz sofort eintragen bzw. aktualisieren (ohne auf den nächsten Durchlauf zu warten). */
     fun noteHello(args: JSONObject) {
         val p = parseHello(args, now()) ?: return
         if (p.id == registry.selfId) return
-        _peers.value = (_peers.value.filter { it.id != p.id } + p).sortedBy { it.port }
+        val known = _peers.value.firstOrNull { it.id == p.id }
+        val updated = when {
+            known != null -> p.copy(url = known.url, kind = known.kind, label = known.label)
+            registry.others().any { it.id == p.id } -> p
+            else -> return            // unbekannter Absender (LAN/Remote): erst nach eigenem Handshake mit Token
+        }
+        _peers.value = (_peers.value.filter { it.id != p.id } + updated).sortedBy { it.kind.ordinal }
     }
 
     /** Ein Werkzeug einer Schwester-Instanz aufrufen → JSON-Ergebnis; Fehler als Exception mit Klartext. */
     suspend fun call(id: String, tool: String, args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        val c = clientFor(id) ?: error("Instanz „$id“ nicht (mehr) erreichbar")
+        val url = _peers.value.firstOrNull { it.id == id }?.url
+        val c = url?.let { clients[it] }
+            ?: targets().firstOrNull { it.expectedId == id }?.let { client(it) }
+            ?: error("Instanz „$id“ nicht (mehr) erreichbar")
         val (text, err) = c.callTool(tool, args)
         val o = runCatching { JSONObject(text) }.getOrElse { JSONObject().put("text", text) }
         if (err) error(o.optString("error", text))

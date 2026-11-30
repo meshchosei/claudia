@@ -1,5 +1,6 @@
 package app.claudia.llm
 
+import app.claudia.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -41,21 +42,21 @@ class FallbackChat(
             val hints = mutableListOf<Pair<LlmModel, Long>>()
             retryAfterSeconds(e)?.let { hints += first to it }
             for (c in candidates) {
-                note("${if (rateLimited(last)) "HTTP 429 (Rate-Limit)" else "Fehler"} bei ${failed.id} – versuche ${c.id}")
+                note(if (rateLimited(last)) tr("HTTP 429 (Rate-Limit) bei {0} – versuche {1}", failed.id, c.id) else tr("Fehler bei {0} – versuche {1}", failed.id, c.id))
                 try {
                     val r = inner.complete(c, messages, tools)
                     sticky[model.key] = c
-                    note("Weiter mit ${c.id} (statt ${model.id}).")
+                    note(tr("Weiter mit {0} (statt {1}).", c.id, model.id))
                     return r
                 } catch (x: LlmException) { last = x; failed = c; if (rateLimited(x)) retryAfterSeconds(x)?.let { hints += c to it } }
             }
             // Alle limitiert: kürzeste genannte Wartezeit abwarten (z. B. anonyme Kontingente) und dieses Modell noch einmal versuchen
             hints.filter { it.second <= maxWaitS }.minByOrNull { it.second }?.let { (m, s) ->
-                note("Alle kostenlosen Modelle im Rate-Limit – warte $s s und versuche ${m.id} erneut.")
+                note(tr("Alle kostenlosen Modelle im Rate-Limit – warte {0} s und versuche {1} erneut.", s, m.id))
                 sleep(s * 1000)
                 try {
                     val r = inner.complete(m, messages, tools)
-                    if (m.key != model.key) { sticky[model.key] = m; note("Weiter mit ${m.id} (statt ${model.id}).") }
+                    if (m.key != model.key) { sticky[model.key] = m; note(tr("Weiter mit {0} (statt {1}).", m.id, model.id)) }
                     return r
                 } catch (x: LlmException) { last = x }
             }

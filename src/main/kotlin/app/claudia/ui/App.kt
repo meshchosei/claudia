@@ -44,6 +44,14 @@ import app.claudia.Claudia
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
 import app.claudia.llm.FreeCatalog
+import app.claudia.i18n.tr
+import app.claudia.i18n.I18n
+import app.claudia.i18n.Lang
+import app.claudia.peer.PeerKind
+import app.claudia.peer.STATUS_READY
+import app.claudia.peer.Team
+import app.claudia.peer.RemoteInstance
+import app.claudia.peer.LanInstance
 import app.claudia.llm.Provider
 import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
@@ -83,8 +91,8 @@ fun Tip(text: String, content: @Composable () -> Unit) = androidx.compose.founda
 /** Kleines klickbares Icon (ohne Rahmen) mit Tooltip und Beschreibung für Tests/Screenreader. */
 @Composable
 fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, enabled: Boolean = true, size: androidx.compose.ui.unit.Dp = 16.dp,
-              alpha: Float = 1f, selected: Boolean? = null, onClick: () -> Unit) = Tip(label) {
-    Box(Modifier.semantics { contentDescription = label; if (selected != null) this.selected = selected }
+              alpha: Float = 1f, selected: Boolean? = null, id: String = label, onClick: () -> Unit) = Tip(label) {
+    Box(Modifier.semantics { contentDescription = id; if (selected != null) this.selected = selected }
         .clickable(enabled = enabled, onClick = onClick).padding(4.dp)) {
         Icon(icon, contentDescription = null, tint = tint.copy(alpha = if (enabled) alpha else 0.3f), modifier = Modifier.size(size))
     }
@@ -165,31 +173,31 @@ private fun TopBar(app: Claudia) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
-                Text(model?.let { "${it.id}  ·  ${it.provider.label}${when { it.local -> ""; it.anonymous -> " · anonym"; it.free -> " · kostenlos"; else -> "" }}" +
+                Text(model?.let { "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
                     it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
-                    ?: if (discovering) "Suche Modelle …" else "Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen",
+                    ?: if (discovering) tr("Suche Modelle …") else tr("Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
                 Text("▾", fontSize = 14.sp)
             }
             DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 560.dp).widthIn(min = 620.dp)) {
                 ModelGroups(models).forEach { (title, list) ->
-                    Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    Text(tr(title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
-                                if (!m.local) Text("  ${m.provider.label}", fontSize = 11.sp, color = b.muted, maxLines = 1, softWrap = false)
-                                if (!m.tools) Text("  ohne Werkzeuge", fontSize = 11.sp, color = b.red, maxLines = 1, softWrap = false)
+                                if (!m.local) Text("  ${tr(m.provider.label)}", fontSize = 11.sp, color = b.muted, maxLines = 1, softWrap = false)
+                                if (!m.tools) Text(tr("  ohne Werkzeuge"), fontSize = 11.sp, color = b.red, maxLines = 1, softWrap = false)
                                 m.badges.forEach { badge -> Badge(badge) }
                             }
                         }, onClick = { app.selectModel(m); open = false })
                     }
                 }
-                if (models.isEmpty()) DropdownMenuItem(text = { Text("Keine Modelle erkannt") }, onClick = { open = false })
+                if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { open = false })
             }
         }
         Spacer(Modifier.width(8.dp))
-        TextButton(onClick = { scope.launch { app.discoverModels() } }, enabled = !discovering) { Text(if (discovering) "Suche …" else "↻ Modelle") }
+        TextButton(onClick = { scope.launch { app.discoverModels() } }, enabled = !discovering) { Text(if (discovering) tr("Suche …") else tr("↻ Modelle")) }
     }
 }
 
@@ -206,6 +214,13 @@ const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas
 fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
     val sorted = LlmModel.sortByCapability(models)
     return app.claudia.llm.Tier.values().map { t -> t.title to sorted.filter { it.tier == t } }.filter { it.second.isNotEmpty() }
+}
+
+/** Herkunft eines Keys lesbar (Umgebung/Shell/Konfiguration). */
+fun sourceLabel(src: String): String = when {
+    src.startsWith("Umgebung ") -> tr("Umgebung {0}", src.removePrefix("Umgebung "))
+    src.startsWith("Shell ") -> tr("Shell {0}", src.removePrefix("Shell "))
+    else -> tr(src)
 }
 
 /** Kleines Kennzeichen (Tools, Coding, Reasoning, Vision, Kontext) im Modell-Dropdown. */
@@ -244,11 +259,11 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     Column(modifier.border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         val fg = onColor(b.accent)
         Row(Modifier.fillMaxWidth().background(b.accent).padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GESPRÄCH", color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
-            if (copied.on) Text("✓ $COPIED", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
+            Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+            if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                COPY_ALL, fg, enabled = shown.isNotEmpty()) { copyAll() }
-            SmallIcon(Icons.Filled.DeleteSweep, CLEAR_CHAT, fg, enabled = !busy) { app.newChat() }
+                tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
+            SmallIcon(Icons.Filled.DeleteSweep, tr(CLEAR_CHAT), fg, enabled = !busy) { app.newChat() }
         }
         if (!started) {
             // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
@@ -258,7 +273,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                         softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.semantics { contentDescription = CHAT_BANNER })
                     Spacer(Modifier.height(14.dp))
-                    Text(CHAT_SUBLINE, color = b.muted, fontSize = 13.sp)
+                    Text(tr(CHAT_SUBLINE), color = b.muted, fontSize = 13.sp)
                     shown.takeLast(3).forEach { e ->
                         Spacer(Modifier.height(4.dp))
                         Text(calmLine(e), color = if (e.kind == HistoryEvent.Kind.ERROR) b.red else b.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,12 +300,12 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 180.dp)
                     .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
                     shape = Square, colors = fieldColors())
-                if (input.isEmpty()) Text(INPUT_HINT, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                if (input.isEmpty()) Text(tr(INPUT_HINT), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
             }
             Spacer(Modifier.width(10.dp))
-            if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text("Stopp") }
-            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text("Senden") }
+            if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text(tr("Stopp")) }
+            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text(tr("Senden")) }
         }
     }
 }
@@ -302,18 +317,18 @@ const val COPIED = "Kopiert"
 
 /** Bezeichnung einer Nachricht (Kopf der Karte und Kopiertext). */
 fun eventLabel(e: HistoryEvent): String = when (e.kind) {
-    HistoryEvent.Kind.PROMPT -> "DU"
+    HistoryEvent.Kind.PROMPT -> tr("DU")
     HistoryEvent.Kind.ANSWER -> "CLAUDiA"
-    HistoryEvent.Kind.TOOL_CALL -> "WERKZEUG · ${e.tool}"
-    HistoryEvent.Kind.TOOL_RESULT -> "ERGEBNIS · ${e.tool}"
-    HistoryEvent.Kind.FILE_CHANGE -> "DATEI GEÄNDERT"
-    HistoryEvent.Kind.ERROR -> "FEHLER"
-    HistoryEvent.Kind.REVIEW -> "HINWEIS VON CLAUDE CODE"
+    HistoryEvent.Kind.TOOL_CALL -> tr("WERKZEUG · {0}", e.tool)
+    HistoryEvent.Kind.TOOL_RESULT -> tr("ERGEBNIS · {0}", e.tool)
+    HistoryEvent.Kind.FILE_CHANGE -> tr("DATEI GEÄNDERT")
+    HistoryEvent.Kind.ERROR -> tr("FEHLER")
+    HistoryEvent.Kind.REVIEW -> tr("HINWEIS VON CLAUDE CODE")
     else -> "SYSTEM"
 }
 
 /** Ruhige Systemzeile: erste Zeile, Hinweise mit Herkunft. */
-fun calmLine(e: HistoryEvent): String = (if (e.kind == HistoryEvent.Kind.REVIEW) "Hinweis von Claude Code: " else "") + e.text.lineSequence().first()
+fun calmLine(e: HistoryEvent): String = (if (e.kind == HistoryEvent.Kind.REVIEW) tr("Hinweis von Claude Code: ") else "") + e.text.lineSequence().first()
 
 /** Ganzes Gespräch als Text (für „Alles kopieren“). */
 fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n") { e ->
@@ -330,15 +345,15 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
         return
     }
     val mine = rememberFlash()
-    val (edge, label) = when (e.kind) {
-        HistoryEvent.Kind.PROMPT -> b.accent to "DU"
-        HistoryEvent.Kind.ANSWER -> b.ink to "CLAUDiA"
-        HistoryEvent.Kind.TOOL_CALL -> b.yellow to "WERKZEUG · ${e.tool}"
-        HistoryEvent.Kind.TOOL_RESULT -> b.yellow to "ERGEBNIS · ${e.tool}"
-        HistoryEvent.Kind.FILE_CHANGE -> b.green to "DATEI GEÄNDERT"
-        HistoryEvent.Kind.ERROR -> b.red to "FEHLER"
-        else -> b.muted to "SYSTEM"
+    val edge = when (e.kind) {
+        HistoryEvent.Kind.PROMPT -> b.accent
+        HistoryEvent.Kind.ANSWER -> b.ink
+        HistoryEvent.Kind.TOOL_CALL, HistoryEvent.Kind.TOOL_RESULT -> b.yellow
+        HistoryEvent.Kind.FILE_CHANGE -> b.green
+        HistoryEvent.Kind.ERROR -> b.red
+        else -> b.muted
     }
+    val label = eventLabel(e)
     val mono = e.kind == HistoryEvent.Kind.TOOL_CALL || e.kind == HistoryEvent.Kind.TOOL_RESULT
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -347,11 +362,11 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label + "  " + SimpleDateFormat("HH:mm:ss").format(Date(e.timeMs)), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = b.muted, letterSpacing = 0.8.sp)
                 Spacer(Modifier.weight(1f))
-                if (mine.on) Text(COPIED, fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
+                if (mine.on) Text(tr(COPIED), fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
                 // Kopieren-Icon je Nachricht: wechselt 1,5 s auf ein Häkchen
                 androidx.compose.foundation.text.selection.DisableSelection {
                     SmallIcon(if (mine.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                        "$COPY_ONE ${e.seq}", if (mine.on) b.green else b.muted, size = 13.dp) { if (copy(e.text)) { mine.fire(); onCopied() } }
+                        tr(COPY_ONE), if (mine.on) b.green else b.muted, size = 13.dp, id = "${tr(COPY_ONE)} ${e.seq}") { if (copy(e.text)) { mine.fire(); onCopied() } }
                 }
             }
             val text = if (mono && !expanded && e.text.length > 600) e.text.take(600) + " …" else e.text
@@ -375,7 +390,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
             ModelNotesCard(app)
             InstancesCard(app)
         }
-        SideFooter(theme, onTheme, palette, onPalette)
+        SideFooter(theme, onTheme, palette, onPalette, I18n.lang) { app.setLanguage(it) }
     }
 }
 
@@ -390,21 +405,58 @@ val THEME_OPTIONS = listOf(
     Triple("DARK", "Dunkel", androidx.compose.material.icons.Icons.Filled.DarkMode),
 )
 
+/** Abstand zwischen Design-Icons und Flaggen. */
+val LANG_GAP = 18.dp
+
+/** Flagge ohne Rahmen: Deutschland (Schwarz-Rot-Gold) bzw. Vereinigtes Königreich (vereinfacht). */
+@Composable
+fun Flag(l: Lang, modifier: Modifier) = androidx.compose.foundation.Canvas(modifier) {
+    val w = size.width; val h = size.height
+    when (l) {
+        Lang.DE -> listOf(Color(0xFF000000), Color(0xFFDD0000), Color(0xFFFFCE00)).forEachIndexed { i, c ->
+            drawRect(c, topLeft = androidx.compose.ui.geometry.Offset(0f, h * i / 3f), size = androidx.compose.ui.geometry.Size(w, h / 3f + 0.5f))
+        }
+        Lang.EN -> {
+            val blue = Color(0xFF012169); val red = Color(0xFFC8102E)
+            drawRect(blue)
+            val o = androidx.compose.ui.geometry.Offset.Zero
+            val br = androidx.compose.ui.geometry.Offset(w, h)
+            val tr2 = androidx.compose.ui.geometry.Offset(w, 0f); val bl = androidx.compose.ui.geometry.Offset(0f, h)
+            drawLine(Color.White, o, br, strokeWidth = h * 0.2f); drawLine(Color.White, tr2, bl, strokeWidth = h * 0.2f)
+            drawLine(red, o, br, strokeWidth = h * 0.07f); drawLine(red, tr2, bl, strokeWidth = h * 0.07f)
+            drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(w * 0.4f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.2f, h))
+            drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.35f), size = androidx.compose.ui.geometry.Size(w, h * 0.3f))
+            drawRect(red, topLeft = androidx.compose.ui.geometry.Offset(w * 0.44f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.12f, h))
+            drawRect(red, topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.41f), size = androidx.compose.ui.geometry.Size(w, h * 0.18f))
+        }
+    }
+}
+
 /** Deckkraft im Fußbereich: aktive Wahl voll, inaktive abgeblasst. */
 const val ACTIVE_ALPHA = 1f
 const val INACTIVE_ALPHA = 0.35f
 
 /** Fußbereich der rechten Spalte, minimalistisch und mittig: drei Design-Icons, vier Paletten-Balken, Copyleft – ohne Text, ohne Rahmen. */
 @Composable
-private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit) {
+private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit, lang: Lang = I18n.lang, onLang: (Lang) -> Unit = { I18n.lang = it }) {
     val b = LocalBauhaus.current
     val dark = b.paper.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             THEME_OPTIONS.forEach { (k, l, icon) ->
                 val sel = theme == k
-                SmallIcon(icon, "Design: $l", MaterialTheme.colorScheme.onBackground, size = 14.dp,
+                SmallIcon(icon, tr("Design: {0}", tr(l)), MaterialTheme.colorScheme.onBackground, size = 14.dp,
                     alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel) { onTheme(k) }
+            }
+            // Sprache: zwei kleine Flaggen rechts daneben, etwas abgesetzt
+            Spacer(Modifier.width(LANG_GAP))
+            Lang.values().forEach { l ->
+                val sel = l == lang
+                Tip(l.label) {
+                    Box(Modifier.semantics { contentDescription = "Sprache: ${l.label}"; selected = sel }.clickable { onLang(l) }.padding(4.dp)) {
+                        Flag(l, Modifier.size(width = 18.dp, height = 12.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
+                    }
+                }
             }
         }
         Spacer(Modifier.height(2.dp))
@@ -413,7 +465,7 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
                 val sel = p == palette
                 val shown = p.applyTo(if (dark) BauhausDark else BauhausLight, dark)
                 // Je Palette drei Farbstreifen; aktive voll deckend, inaktive abgeblasst, ohne Rahmen
-                Tip("Palette ${p.label}") {
+                Tip(tr("Palette {0}", p.label)) {
                     Row(Modifier.semantics { contentDescription = "Palette ${p.label}"; selected = sel }
                         .clickable { onPalette(p) }.padding(vertical = 3.dp).size(width = 36.dp, height = 8.dp)
                         .alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA)) {
@@ -440,10 +492,10 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
     LaunchedEffect(alert, alertKey) { if (alert) open = true }
     Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(color).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
+            Text(tr(key) + title.removePrefix(key), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
             trailing?.invoke()
             Text(if (open) "▲" else "▼", fontSize = 11.sp, color = onColor(color),
-                modifier = Modifier.semantics { contentDescription = (if (open) "Einklappen: " else "Ausklappen: ") + key }
+                modifier = Modifier.semantics { contentDescription = (if (open) tr("Einklappen: ") else tr("Ausklappen: ")) + tr(key) }
                     .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
                     .padding(start = 6.dp))
         }
@@ -466,8 +518,8 @@ private fun ReviewsCard(app: Claudia) {
                         fontSize = 10.sp, color = b.muted, fontWeight = FontWeight.Bold)
                     SelectionContainer { Text(r.text, fontSize = 13.sp) }
                     Row {
-                        TextButton(onClick = { app.send("Hinweis von Claude Code${r.file?.let { " zu $it" } ?: ""}:\n${r.text}\n\nBitte prüfen und ggf. umsetzen.") }) { Text("An CLAUDiA geben", fontSize = 12.sp) }
-                        TextButton(onClick = { app.dismissReview(r) }) { Text("Erledigt", fontSize = 12.sp) }
+                        TextButton(onClick = { app.send(tr("Hinweis von Claude Code{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen.", r.file?.let { tr(" zu {0}", it) } ?: "", r.text)) }) { Text(tr("An CLAUDiA geben"), fontSize = 12.sp) }
+                        TextButton(onClick = { app.dismissReview(r) }) { Text(tr("Erledigt"), fontSize = 12.sp) }
                     }
                 }
             }
@@ -486,8 +538,8 @@ private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
         Text("↻", color = onColor(b.blue), modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text("Ordner wechseln …", fontSize = 12.sp) }
-        if (git.isEmpty()) Text("Kein Git-Repository gefunden.", fontSize = 12.sp, color = b.muted)
+        TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
+        if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
         git.forEach { g ->
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -496,7 +548,7 @@ private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
                 Text(g.root.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("  ⎇ ${g.branch}" + (g.ahead?.takeIf { it > 0 }?.let { " ↑$it" } ?: "") + (g.behind?.takeIf { it > 0 }?.let { " ↓$it" } ?: ""), fontSize = 12.sp, color = b.muted)
             }
-            Text(if (g.dirty) "${g.changed.size} geänderte Datei(en)" else "sauber", fontSize = 11.sp, color = b.muted)
+            Text(if (g.dirty) tr("{0} geänderte Datei(en)", g.changed.size) else tr("sauber"), fontSize = 11.sp, color = b.muted)
             g.commits.take(3).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -512,29 +564,29 @@ private fun McpServersCard(app: Claudia) {
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
         Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
     }, alert = needsToken > 0, alertKey = needsToken) {
-        if (servers.isEmpty()) Text("Keine bekannten MCP-Server.", fontSize = 12.sp, color = b.muted)
+        if (servers.isEmpty()) Text(tr("Keine bekannten MCP-Server."), fontSize = 12.sp, color = b.muted)
         servers.forEach { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(when (s.status) { McpRegistry.Status.CONNECTED -> b.green; McpRegistry.Status.NEEDS_TOKEN -> b.yellow; else -> b.muted }))
                 Spacer(Modifier.width(6.dp))
                 Text(s.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> "verbunden · ${s.tools.size} Werkzeuge"; McpRegistry.Status.NEEDS_TOKEN -> "Token nötig"; else -> "nicht erreichbar" },
+                Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> tr("verbunden · {0} Werkzeuge", s.tools.size); McpRegistry.Status.NEEDS_TOKEN -> tr("Token nötig"); else -> tr("nicht erreichbar") },
                     fontSize = 12.sp, color = b.muted)
             }
             Text(s.url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted)
             if (s.status == McpRegistry.Status.NEEDS_TOKEN) Row {
-                if (s.name == "meshchosei") TextButton(onClick = { if (app.mcp.importMeshchoseiToken()) scope.launch { app.mcp.refresh() } }) { Text("Token aus meshchōsei übernehmen", fontSize = 12.sp) }
-                TextButton(onClick = { tokenFor = s.name }) { Text("Token eingeben", fontSize = 12.sp) }
+                if (s.name == "meshchosei") TextButton(onClick = { if (app.mcp.importMeshchoseiToken()) scope.launch { app.mcp.refresh() } }) { Text(tr("Token aus meshchōsei übernehmen"), fontSize = 12.sp) }
+                TextButton(onClick = { tokenFor = s.name }) { Text(tr("Token eingeben"), fontSize = 12.sp) }
             }
             Spacer(Modifier.height(4.dp))
         }
     }
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text("Token für „$name“") },
+        AlertDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
             text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
-            confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text("Speichern") } },
-            dismissButton = { TextButton(onClick = { tokenFor = null }) { Text("Abbrechen") } })
+            confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text(tr("Speichern")) } },
+            dismissButton = { TextButton(onClick = { tokenFor = null }) { Text(tr("Abbrechen")) } })
     }
 }
 
@@ -547,18 +599,18 @@ private fun BridgeCard(app: Claudia) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (running) b.green else b.red))
             Spacer(Modifier.width(6.dp))
-            Text(if (running) app.server.url else "MCP-Server aus (Port ${app.server.port} belegt?)", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(if (running) app.server.url else tr("MCP-Server aus (Port {0} belegt?)", app.server.port), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
-        Text("Werkzeuge: get_claudia_status, get_claudia_history, post_claudia_review, claudia_hello, delegate_task", fontSize = 11.sp, color = b.muted)
+        Text(tr("Werkzeuge: {0}", "get_claudia_status, get_claudia_history, post_claudia_review, claudia_hello, delegate_task"), fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
         // Schmale Spalte: Knöpfe untereinander, volle Breite
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { copy(McpServer.claudeCodeCommand(app.server.url, app.config.mcpToken)); copied = "Befehl" }, shape = Square, enabled = running,
-                modifier = Modifier.fillMaxWidth()) { Text("claude mcp add kopieren", fontSize = 12.sp, maxLines = 1) }
+            OutlinedButton(onClick = { copy(McpServer.claudeCodeCommand(app.server.url, app.config.mcpToken)); copied = tr("Befehl") }, shape = Square, enabled = running,
+                modifier = Modifier.fillMaxWidth()) { Text(tr("claude mcp add kopieren"), fontSize = 12.sp, maxLines = 1) }
             OutlinedButton(onClick = { copy(McpServer.mcpJson(app.server.url, app.config.mcpToken)); copied = ".mcp.json" }, shape = Square, enabled = running,
-                modifier = Modifier.fillMaxWidth()) { Text(".mcp.json kopieren", fontSize = 12.sp, maxLines = 1) }
+                modifier = Modifier.fillMaxWidth()) { Text(tr(".mcp.json kopieren"), fontSize = 12.sp, maxLines = 1) }
         }
-        copied?.let { Text("$it in die Zwischenablage kopiert (enthält das Token).", fontSize = 11.sp, color = b.green) }
+        copied?.let { Text(tr("{0} in die Zwischenablage kopiert (enthält das Token).", it), fontSize = 11.sp, color = b.green) }
     }
 }
 
@@ -580,44 +632,44 @@ private fun ModelNotesCard(app: Claudia) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
         if (models.isEmpty()) {
             Spacer(Modifier.height(6.dp))
-            Text("Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen.", fontSize = 12.sp, color = b.muted)
+            Text(tr("Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen."), fontSize = 12.sp, color = b.muted)
         }
         Spacer(Modifier.height(8.dp))
-        Text("ANBIETER", fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
+        Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
         providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
             .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() }).forEach { p ->
             val src = sources[p.slug]
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 // An/aus: gefülltes Quadrat = aktiv
-                Box(Modifier.semantics { contentDescription = "Anbieter ${p.name}"; selected = p.enabled }.clickable { app.setProviderEnabled(p.slug, !p.enabled) }
+                Box(Modifier.semantics { contentDescription = tr("Anbieter {0}", p.name); selected = p.enabled }.clickable { app.setProviderEnabled(p.slug, !p.enabled) }
                     .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (p.enabled) (if (src != null || p.anonymous) b.green else b.muted) else Color.Transparent))
                 Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     .alpha(if (p.enabled) 1f else INACTIVE_ALPHA))
-                Text(when { src != null -> "Key ✓"; p.anonymous -> "anonym"; else -> "Key" }, fontSize = 11.sp,
+                Text(when { src != null -> "Key ✓"; p.anonymous -> tr("anonym"); else -> "Key" }, fontSize = 11.sp,
                     color = if (src != null) b.green else b.blue,
                     modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
             }
             if (keyFor == p.slug) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(src?.let { "Key aus: $it" } ?: ("Variable: " + (FreeCatalog.KEY_ENV[p.slug] ?: p.keyEnv.take(1)).joinToString(" / ")), fontSize = 10.sp, color = b.muted)
-                p.apiKeyUrl?.let { u -> Text("Key holen: $u", fontSize = 10.sp, color = b.blue, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(src?.let { tr("Key aus: {0}", sourceLabel(it)) } ?: tr("Variable: {0}", (FreeCatalog.KEY_ENV[p.slug] ?: p.keyEnv.take(1)).joinToString(" / ")), fontSize = 10.sp, color = b.muted)
+                p.apiKeyUrl?.let { u -> Text(tr("Key holen: {0}", u), fontSize = 10.sp, color = b.blue, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { copy(u) }) }
                 OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("API-Key", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { app.setProviderKey(p.slug, key); key = ""; keyFor = null }, enabled = key.isNotBlank(), shape = Square,
-                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Speichern", fontSize = 12.sp) }
-                    if (src == "Konfiguration") TextButton(onClick = { app.setProviderKey(p.slug, ""); keyFor = null }) { Text("Löschen", fontSize = 12.sp) }
+                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Speichern"), fontSize = 12.sp) }
+                    if (src == "Konfiguration") TextButton(onClick = { app.setProviderKey(p.slug, ""); keyFor = null }) { Text(tr("Löschen"), fontSize = 12.sp) }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(if (custom) "▲ Eigener Endpunkt" else "▼ Eigener Endpunkt (URL + Key + Modell)", fontSize = 12.sp, color = b.blue,
+        Text(if (custom) tr("▲ Eigener Endpunkt") else tr("▼ Eigener Endpunkt (URL + Key + Modell)"), fontSize = 12.sp, color = b.blue,
             modifier = Modifier.clickable { custom = !custom })
         if (custom) CustomEndpointForm(app) { custom = false }
         Spacer(Modifier.height(6.dp))
-        Text("Katalog: awesome-freellm-apis" + (app.catalog.updatedAt?.let { " · Stand $it" } ?: " · eingebaut") +
-            ". Bearbeitbar in ${app.catalog.file.path.replace(System.getProperty("user.home"), "~")}; Keys in config.properties (nur für dich lesbar).",
+        Text(tr("Katalog: awesome-freellm-apis") + (app.catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: tr(" · eingebaut")) +
+            tr(". Bearbeitbar in {0}; Keys in config.properties (nur für dich lesbar).", app.catalog.file.path.replace(System.getProperty("user.home"), "~")),
             fontSize = 10.sp, color = b.muted)
     }
 }
@@ -636,42 +688,166 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
             OutlinedTextField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
-        field(name, { name = it }, "Name (optional)")
+        field(name, { name = it }, tr("Name (optional)"))
         field(url, { url = it }, "https://…/v1")
-        field(key, { key = it }, "Key (leer = ohne)", secret = true)
-        field(model, { model = it }, "Modell-ID")
+        field(key, { key = it }, tr("Key (leer = ohne)"), secret = true)
+        field(model, { model = it }, tr("Modell-ID"))
         error?.let { Text(it, fontSize = 11.sp, color = b.red) }
         OutlinedButton(onClick = {
             runCatching { app.addCustomEndpoint(name, url, key, model) }.onSuccess { onDone() }.onFailure { error = it.message }
-        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()) { Text("Hinzufügen", fontSize = 12.sp) }
+        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()) { Text(tr("Hinzufügen"), fontSize = 12.sp) }
     }
 }
 
-/** Schwester-Instanzen (per `claudia_hello` erkannt) und diese Instanz. */
+/** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Instanz hinzufügen“. */
 @Composable
 private fun InstancesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val peers by app.peers.peers.collectAsState()
+    val found by app.lan.found.collectAsState()
+    val remotes by app.remotes.list.collectAsState()
     val scope = rememberCoroutineScope()
+    var lanOn by remember { mutableStateOf(app.server.boundLan) }
+    var secret by remember { mutableStateOf("") }
+    var hasSecret by remember { mutableStateOf(app.team() != null) }
+    var copied by remember { mutableStateOf(false) }
+    var addOpen by remember { mutableStateOf(false) }
     Card("CLAUDiA-INSTANZEN (${peers.size + 1})", b.green, key = "CLAUDiA-INSTANZEN", trailing = {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
-        Text("Diese: ${app.instances.selfId} · Port ${app.server.actualPort}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        if (peers.isEmpty()) Text("Keine Schwester-Instanz. Eine weitere CLAUDiA nimmt automatisch den nächsten freien Port " +
-            "(${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}) und meldet sich hier per claudia_hello.", fontSize = 11.sp, color = b.muted)
+        Text(tr("Diese: {0} · Port {1}", app.instances.selfId, app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (peers.isEmpty()) Text(tr("Keine Schwester-Instanz. Eine weitere CLAUDiA nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
+            "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
         peers.forEach { p ->
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(if (p.ready) b.green else b.yellow))
                 Spacer(Modifier.width(6.dp))
-                Text(p.id, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                Text("  Port ${p.port} · ${if (p.ready) "frei" else "beschäftigt"}", fontSize = 12.sp, color = b.muted)
+                Text(p.label ?: p.id, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                Text("  " + p.kindLabel() + " · " + tr("Port {0} · {1}", p.port, if (p.ready) tr("frei") else tr("beschäftigt")), fontSize = 11.sp, color = b.muted, maxLines = 1)
             }
-            Text(p.model ?: "kein Modell", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            p.workspace?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(p.model ?: tr("kein Modell"), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            p.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            remotes.firstOrNull { it.url == p.url }?.let { r ->
+                Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.removeRemote(r) })
+            }
+        }
+        // gespeicherte, aber gerade nicht erreichbare Remote-Instanzen
+        remotes.filter { r -> peers.none { it.url == r.url } }.forEach { r ->
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(b.muted))
+                Spacer(Modifier.width(6.dp))
+                Text(r.name, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("nicht erreichbar"), fontSize = 11.sp, color = b.muted)
+                Text(" ✕", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = tr("Entfernen") + " " + r.url }.clickable { app.removeRemote(r) })
+            }
         }
         Spacer(Modifier.height(4.dp))
-        Text("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben.", fontSize = 10.sp, color = b.muted)
+        Text(tr("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben."), fontSize = 10.sp, color = b.muted)
+
+        // ---- LAN
+        Spacer(Modifier.height(8.dp))
+        Text(tr("LAN"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = tr("Im LAN erreichbar"); selected = lanOn }
+            .clickable { lanOn = !lanOn; app.setLanMode(lanOn) }) {
+            Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (lanOn) b.green else Color.Transparent))
+            Text(if (lanOn) tr("Im LAN erreichbar") else tr("Nur lokal (127.0.0.1)"), fontSize = 12.sp)
+        }
+        if (lanOn) app.lanUrl()?.let { Text(tr("LAN-Adresse: {0}", it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted) }
+        Text(if (copied) tr("Token kopiert.") else tr("Eigenen Token kopieren"), fontSize = 11.sp, color = if (copied) b.green else b.blue,
+            modifier = Modifier.clickable { copied = copy(app.config.mcpToken) })
+        if (hasSecret) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Team-Secret gesetzt") + " ✓", fontSize = 11.sp, color = b.green, modifier = Modifier.weight(1f))
+            Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.setTeamSecret(null); hasSecret = false })
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
+                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Team-Secret"), fontSize = 12.sp) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            TextButton(onClick = { app.setTeamSecret(secret); secret = ""; hasSecret = true }, enabled = secret.length >= Team.MIN_LEN) { Text(tr("Speichern"), fontSize = 12.sp) }
+        }
+        // Im LAN gefunden, aber (noch) nicht gekoppelt: Token einmalig eingeben
+        val unpaired = found.filter { f -> peers.none { it.id == f.id } }
+        if (unpaired.isNotEmpty()) Text(tr("Im LAN gefunden"), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        unpaired.forEach { f -> LanPairRow(app, f) }
+
+        // ---- Remote
+        Spacer(Modifier.height(6.dp))
+        Text((if (addOpen) "▲ " else "▼ ") + tr("Remote-Instanz (IP : Port) hinzufügen"), fontSize = 12.sp, color = b.blue, modifier = Modifier.clickable { addOpen = !addOpen })
+        if (addOpen) RemoteForm(app) { addOpen = false }
+    }
+}
+
+/** Gefundene LAN-Instanz: Status und Feld für ihren Token (einmalig, wird als Remote-Instanz gespeichert). */
+@Composable
+private fun LanPairRow(app: Claudia, f: LanInstance) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    Column(Modifier.padding(top = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(if (f.announce.status == STATUS_READY) b.green else b.yellow))
+            Spacer(Modifier.width(6.dp))
+            Text("${f.announce.host} · ${f.address}:${f.announce.port}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text((f.announce.model ?: tr("kein Modell")) + if (f.sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
+        if (!f.sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(token, { token = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Token dieser Instanz") + " " + f.id },
+                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Token dieser Instanz"), fontSize = 11.sp) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            TextButton(onClick = {
+                val r = runCatching { RemoteInstance.of(f.address, f.announce.port, token, f.announce.host) }
+                r.onFailure { msg = tr("Fehler: {0}", it.message) to false }
+                r.onSuccess { ri -> scope.launch {
+                    app.testRemote(ri).onSuccess { app.addRemote(ri); token = "" }.onFailure { msg = tr("Fehler: {0}", it.message) to false }
+                } }
+            }, enabled = token.length >= 16) { Text(tr("Koppeln"), fontSize = 12.sp) }
+        }
+        msg?.let { (m, ok) -> Text(m, fontSize = 10.sp, color = if (ok) b.green else b.red) }
+    }
+}
+
+/** „Remote-Instanz (IP : Port) hinzufügen“: Adresse/Domain, Port, Bearer-Token; Testen + Hinzufügen. */
+@Composable
+private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf(McpServer.DEFAULT_PORT.toString()) }
+    var token by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun build() = runCatching { RemoteInstance.of(host, port.trim().toIntOrNull() ?: -1, token) }
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false, mod: Modifier = Modifier.fillMaxWidth()) =
+            OutlinedTextField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = mod.semantics { contentDescription = hint },
+                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
+                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            field(host, { host = it }, tr("IP-Adresse oder Domain"), mod = Modifier.weight(1f))
+            field(port, { port = it.filter(Char::isDigit).take(5) }, tr("Port"), mod = Modifier.width(72.dp))
+        }
+        field(token, { token = it }, tr("Bearer-Token"), secret = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = {
+                build().onFailure { msg = tr("Fehler: {0}", it.message) to false }.onSuccess { r ->
+                    busy = true
+                    scope.launch {
+                        app.testRemote(r).onSuccess { p -> msg = tr("OK: {0} · {1} · {2}", p.id, p.model ?: tr("kein Modell"), if (p.ready) tr("frei") else tr("beschäftigt")) to true }
+                            .onFailure { msg = tr("Fehler: {0}", it.message) to false }
+                        busy = false
+                    }
+                }
+            }, enabled = !busy && host.isNotBlank() && token.isNotBlank(), shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Testen"), fontSize = 12.sp) }
+            OutlinedButton(onClick = { build().onFailure { msg = tr("Fehler: {0}", it.message) to false }.onSuccess { app.addRemote(it); onDone() } },
+                enabled = !busy && host.isNotBlank() && token.isNotBlank(), shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Hinzufügen"), fontSize = 12.sp) }
+        }
+        msg?.let { (m, ok) -> Text(m, fontSize = 11.sp, color = if (ok) b.green else b.red) }
+        if (!host.trim().startsWith("https://")) Text(tr("Unverschlüsselt (HTTP): übers Internet nur per VPN/SSH-Tunnel oder als https://-Adresse hinter einem TLS-Proxy."),
+            fontSize = 10.sp, color = b.muted)
     }
 }
 
@@ -683,11 +859,11 @@ private fun ConfirmDialog(app: Claudia) {
     val p by app.pending.collectAsState()
     val (req, _) = p ?: return
     AlertDialog(onDismissRequest = {}, shape = Square,
-        title = { Text(if (req.critical) "⚠ Kritische Aktion bestätigen" else "Aktion bestätigen", color = if (req.critical) b.red else MaterialTheme.colorScheme.onSurface) },
+        title = { Text(if (req.critical) tr("⚠ Kritische Aktion bestätigen") else tr("Aktion bestätigen"), color = if (req.critical) b.red else MaterialTheme.colorScheme.onSurface) },
         text = {
             Column {
-                Text(req.summary, fontWeight = FontWeight.Bold)
-                Text("Werkzeug: ${req.tool}", fontSize = 12.sp, color = b.muted)
+                Text(tr(req.summary), fontWeight = FontWeight.Bold)
+                Text(tr("Werkzeug: {0}", req.tool), fontSize = 12.sp, color = b.muted)
                 if (req.detail.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     SelectionContainer {
@@ -701,14 +877,14 @@ private fun ConfirmDialog(app: Claudia) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = Square) {
                     Column {
-                        Text("Für diese Aufgabe erlauben")
+                        Text(tr("Für diese Aufgabe erlauben"))
                         Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent))) { Text("Erlauben") }
+                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent))) { Text(tr("Erlauben")) }
             }
         },
-        dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text("Ablehnen") } })
+        dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text(tr("Ablehnen")) } })
 }
 
 // ------------------------------------------------------------------ Start-Hinweis (erster Start je Version)
@@ -720,7 +896,7 @@ const val DISCLAIMER_ACCEPT = "Verstanden – CLAUDiA starten"
 fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
     val b = LocalBauhaus.current
     AlertDialog(onDismissRequest = {}, shape = Square,
-        title = { Text("Willkommen bei CLAUDiA ${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Bold) },
+        title = { Text(tr("Willkommen bei CLAUDiA {0}", app.claudia.AppVersion.NAME), fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen
@@ -730,13 +906,13 @@ fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
                         softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(app.claudia.Banner.DISCLAIMER, fontSize = 13.sp)
+                Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp)
             }
         },
         confirmButton = {
             Button(onClick = onAccept, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent))) {
-                Text(DISCLAIMER_ACCEPT)
+                Text(tr(DISCLAIMER_ACCEPT))
             }
         },
-        dismissButton = { OutlinedButton(onClick = onQuit, shape = Square) { Text("Beenden") } })
+        dismissButton = { OutlinedButton(onClick = onQuit, shape = Square) { Text(tr("Beenden")) } })
 }

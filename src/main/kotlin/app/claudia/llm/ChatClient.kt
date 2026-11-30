@@ -1,5 +1,6 @@
 package app.claudia.llm
 
+import app.claudia.i18n.tr
 import app.claudia.core.Http
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +36,7 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
             // „Modell kann keine Werkzeuge“ → dieselbe Anfrage einmal ohne tools wiederholen
             if (!withTools || !toolsUnsupported(e)) throw e
             noTools += model.key
-            notice("${model.id} unterstützt keine Werkzeuge – Anfrage ohne Werkzeuge wiederholt.")
+            notice(tr("{0} unterstützt keine Werkzeuge – Anfrage ohne Werkzeuge wiederholt.", model.id))
             send(model, messages, null)
         }
     }

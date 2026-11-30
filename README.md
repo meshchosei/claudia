@@ -85,6 +85,28 @@ Werkzeuge für Claude Code: `get_claudia_status`, `get_claudia_history` (Geheimn
 Bekannte lokale Server (meshchōsei auf `127.0.0.1:47913`) werden automatisch geprüft. Weitere in
 `~/.config/claudia/config.properties`: `mcp.<name>.url=…` und `mcp.<name>.token=…`.
 
+## Mehrere Instanzen, LAN & Internet
+- **Auf einem Rechner:** Jede weitere CLAUDiA nimmt automatisch den nächsten freien Port `127.0.0.1:47920..47929` und trägt
+  Port + Token in `~/.config/claudia/instances/` ein (0600, tote Einträge per PID-Prüfung entfernt). Instanzen begrüßen
+  sich per MCP-Handshake `claudia_hello` und übergeben einander Teilaufträge mit `delegate_task` / `delegate_result`.
+- **LAN-Modus** (Karte „CLAUDiA-INSTANZEN“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
+  sonst nur auf `127.0.0.1`. Zugriff immer nur mit Bearer-Token; nach 20 falschen Tokens in 10 Minuten wird ein Absender
+  vorübergehend abgewiesen.
+- **UDP-LAN-Discovery** auf Port `47930`: Instanzen im LAN-Modus kündigen sich alle 10 s per Broadcast an – nur
+  Instanz-ID, Hostname, MCP-Port, Modell und Status (`ready`/`busy`), **nie** ein Token oder Secret.
+- **Team-Secret** (gleiches Passwort auf allen Rechnern, mind. 8 Zeichen): Daraus wird per HMAC-SHA256 ein Team-Token
+  abgeleitet, das alle Team-Mitglieder akzeptieren; jede Ankündigung trägt einen HMAC-Nachweis. Gleiches Team → automatische
+  Kopplung. Ohne Team-Secret erscheint eine gefundene Instanz mit einem Feld für ihren Token (einmalig, wird gespeichert).
+- **Remote-Instanz (IP : Port) hinzufügen:** exakte IP-Adresse/Domain, Port und Bearer-Token; „Testen“ prüft per
+  `claudia_hello`, gespeichert in `~/.config/claudia/remotes.json` (0600) und danach für `delegate_task` nutzbar.
+  Statt Host geht auch eine `https://…`-Adresse (z. B. hinter einem TLS-Proxy).
+- **Achtung:** Die Verbindung ist einfaches HTTP. Tokens gehen im LAN unverschlüsselt über das Netz; über das Internet nur
+  per VPN/SSH-Tunnel oder hinter einem TLS-Proxy (`https://`) koppeln, nie den Port ungeschützt freigeben.
+
+## Sprache
+Deutsch und Englisch, umschaltbar über die beiden Flaggen unten in der rechten Leiste (neben System / Hell / Dunkel).
+Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch); jede Wahl wird gespeichert (`language`).
+
 ## Bauen
 ```bash
 ./gradlew test          # Unit-Tests

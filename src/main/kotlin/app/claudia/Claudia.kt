@@ -1,5 +1,6 @@
 package app.claudia
 
+import app.claudia.i18n.tr
 import app.claudia.agent.AgentLoop
 import app.claudia.agent.History
 import app.claudia.agent.HistoryEvent
@@ -133,7 +134,69 @@ class Claudia(
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
     // ---- Mehrere Instanzen: Verzeichnis, Handshake, Arbeitsteilung
     val instances = InstanceRegistry(instancesDir, alive = instanceAlive)
-    val peers = PeerNetwork(instances, http, ::helloJson)
+    val peers = PeerNetwork(instances, http, ::helloJson, extra = ::extraTargets)
+
+    // ---- LAN & Internet: Team-Secret, UDP-Discovery, Remote-Instanzen
+    @Volatile private var teamCache: Pair<String, app.claudia.peer.Team>? = null
+    /** Team aus dem gespeicherten Team-Secret (null = keins oder zu kurz). */
+    fun team(): app.claudia.peer.Team? {
+        val sec = config.teamSecret?.takeIf { it.length >= app.claudia.peer.Team.MIN_LEN } ?: return null
+        teamCache?.takeIf { it.first == sec }?.let { return it.second }
+        return app.claudia.peer.Team(sec).also { teamCache = sec to it }
+    }
+    val remotes = app.claudia.peer.RemoteStore(File(config.dir, "remotes.json"))
+    val lan = app.claudia.peer.LanDiscovery(instances.selfId, ::lanAnnounce, ::team)
+
+    /** Eigene Ankündigung – nur im LAN-Modus bei laufendem Server (sonst wäre die Instanz von außen gar nicht erreichbar). */
+    private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (!server.running || !server.boundLan) null else
+        app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
+            if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis())
+
+    /** Weitere Handshake-Ziele: Team-Mitglieder im LAN (Team-Token) und gespeicherte Remote-Instanzen (eigener Token). */
+    private fun extraTargets(): List<app.claudia.peer.PeerTarget> {
+        val local = instances.others().map { it.id }.toSet()
+        val t = team()
+        val lanTeam = if (t == null) emptyList() else lan.found.value.filter { it.sameTeam && it.id !in local }
+            .map { app.claudia.peer.PeerTarget(it.url, t.token, app.claudia.peer.PeerKind.LAN, it.id, it.announce.host) }
+        return lanTeam + remotes.list.value.map { app.claudia.peer.PeerTarget(it.url, it.token, app.claudia.peer.PeerKind.REMOTE, label = it.name) }
+    }
+
+    /** LAN-Modus umschalten: Server neu binden (0.0.0.0 bzw. 127.0.0.1) und Instanz-Eintrag aktualisieren. */
+    fun setLanMode(on: Boolean) {
+        config.lanMode = on
+        runCatching { server.restart(); instances.register(server.actualPort, config.mcpToken) }
+            .onFailure { history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message)) }
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("LAN-Modus an: erreichbar unter {0} (Bearer-Token nötig)", lanUrl() ?: "0.0.0.0:${server.actualPort}")
+            else tr("LAN-Modus aus: MCP-Server nur noch lokal (127.0.0.1)"))
+        if (on) runCatching { lan.send() }
+    }
+
+    /** MCP-Adresse dieser Instanz im LAN (für Anzeige/Kopplung), null wenn nicht im LAN-Modus. */
+    fun lanUrl(): String? = if (!server.boundLan) null else app.claudia.peer.LanDiscovery.lanAddress()?.let { "http://$it:${server.actualPort}/mcp" }
+
+    fun setTeamSecret(secret: String?) {
+        config.teamSecret = secret?.trim()
+        teamCache = null
+        scope.launch { runCatching { lan.send(); peers.refresh() } }
+    }
+
+    /** Remote-Instanz dauerhaft hinzufügen (vorher am besten [testRemote]). */
+    fun addRemote(r: app.claudia.peer.RemoteInstance) {
+        remotes.add(r)
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Instanz {0} hinzugefügt", r.url))
+        scope.launch { runCatching { peers.refresh() } }
+    }
+
+    fun removeRemote(r: app.claudia.peer.RemoteInstance) {
+        remotes.remove(r.url)
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Instanz {0} entfernt", r.url))
+        scope.launch { runCatching { peers.refresh() } }
+    }
+
+    /** Handshake mit einer (noch nicht gespeicherten) Remote-Instanz → Peer oder Fehler. */
+    suspend fun testRemote(r: app.claudia.peer.RemoteInstance): Result<Peer> = withContext(Dispatchers.IO) {
+        runCatching { peers.hello(app.claudia.peer.PeerTarget(r.url, r.token, app.claudia.peer.PeerKind.REMOTE, label = r.name)) }
+    }
     /** Läuft gerade ein von einer Schwester-Instanz übernommener Teilauftrag? (dann nicht weiterdelegieren) */
     @Volatile private var runningDelegated = false
     private val delegatedTasks = java.util.concurrent.ConcurrentHashMap<String, DelegatedTask>()
@@ -148,7 +211,7 @@ class Claudia(
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
-    val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort)
+    val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort, lan = { config.lanMode }, extraTokens = { listOfNotNull(team()?.token) })
 
     // ------------------------------------------------------------------ Start & Erkennung
 
@@ -158,8 +221,8 @@ class Claudia(
         peers.peers.collect { list ->
             val now = list.associateBy { it.id }
             (now.keys - known.keys).forEach { id -> val p = now.getValue(id)
-                history.add(HistoryEvent.Kind.SYSTEM, "Schwester-Instanz $id verbunden (Port ${p.port}" + (p.model?.let { ", $it" } ?: "") + ")") }
-            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, "Schwester-Instanz $id nicht mehr erreichbar") }
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Schwester-Instanz {0} verbunden ({1})", id, "${p.kindLabel()} ${p.host}:${p.port}" + (p.model?.let { ", $it" } ?: ""))) }
+            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, tr("Schwester-Instanz {0} nicht mehr erreichbar", id)) }
             known = now
         }
     }
@@ -170,14 +233,26 @@ class Claudia(
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
             // Live-Katalog im Hintergrund; neue/geänderte Anbieter → erneut erkennen
             if (withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
-                history.add(HistoryEvent.Kind.SYSTEM, "Free-LLM-Katalog aktualisiert: ${catalog.list().count { it.usable }} nutzbare Anbieter" +
-                    (catalog.updatedAt?.let { " (Stand $it)" } ?: ""))
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter", catalog.list().count { it.usable }) +
+                    (catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: ""))
                 discoverModels()
             }
         }
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
         peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
+        lan.start()
+        // Neue LAN-Instanzen melden; Team-Mitglieder sofort koppeln
+        lanJob = scope.launch {
+            var known = emptySet<String>()
+            lan.found.collect { list ->
+                val fresh = list.filter { it.id !in known && instances.others().none { o -> o.id == it.id } }
+                fresh.forEach { history.add(HistoryEvent.Kind.SYSTEM, tr("CLAUDiA im LAN gefunden: {0} ({1}){2}", it.announce.host, it.address,
+                    if (it.sameTeam) tr(" – gleiches Team, automatisch gekoppelt") else "")) }
+                known = list.map { it.id }.toSet()
+                if (fresh.any { it.sameTeam }) runCatching { peers.refresh() }
+            }
+        }
     }
 
     /**
@@ -186,22 +261,24 @@ class Claudia(
      */
     fun startServer(): Boolean {
         runCatching { server.start() }.onFailure {
-            history.add(HistoryEvent.Kind.ERROR, "MCP-Server nicht gestartet (Ports ${server.candidates.first()}..${server.candidates.last()} belegt?): ${it.message}")
+            history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message))
             return false
         }
         runCatching { instances.register(server.actualPort, config.mcpToken) }
         if (server.port != 0 && server.actualPort != server.port)
-            history.add(HistoryEvent.Kind.SYSTEM, "MCP-Server auf Port ${server.actualPort} (Port ${server.port} belegt – weitere CLAUDiA-Instanz läuft)")
+            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server auf Port {0} (Port {1} belegt – weitere CLAUDiA-Instanz läuft)", server.actualPort, server.port))
         return true
     }
 
-    fun shutdown() { job?.cancel(); peerJob?.cancel(); peerNotes.cancel(); runCatching { instances.unregister() }; server.stop() }
+    private var lanJob: Job? = null
+
+    fun shutdown() { job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel(); lan.stop(); runCatching { instances.unregister() }; server.stop() }
 
     /** Externe MCP-Server prüfen; neu nötige Tokens als ruhige Systemzeile im Gespräch melden. */
     suspend fun refreshMcp() {
         val before = mcp.servers.value.filter { it.status == McpRegistry.Status.NEEDS_TOKEN }.map { it.name }.toSet()
         mcp.refresh().filter { it.status == McpRegistry.Status.NEEDS_TOKEN && it.name !in before }.forEach {
-            history.add(HistoryEvent.Kind.SYSTEM, "MCP-Server „${it.name}“ braucht ein Token (rechte Leiste: MCP-SERVER).")
+            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server „{0}“ braucht ein Token (rechte Leiste: MCP-SERVER).", it.name))
         }
     }
 
@@ -223,10 +300,10 @@ class Claudia(
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
-                history.add(HistoryEvent.Kind.SYSTEM, "Kein LLM gefunden – Ollama oder LM Studio starten oder einen OpenRouter-Key eintragen (rechte Leiste: MODELL-ERKENNUNG).")
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Kein LLM gefunden – Ollama oder LM Studio starten oder einen kostenlosen Key eintragen (rechte Leiste: MODELL-ERKENNUNG)."))
             } else if (r.models.isNotEmpty() && noModelNoted) {
                 noModelNoted = false
-                history.add(HistoryEvent.Kind.SYSTEM, "Modell bereit: ${_model.value?.id} (${r.models.size} erkannt)")
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Modell bereit: {0} ({1} erkannt)", _model.value?.id, r.models.size))
             }
         } finally { _discovering.value = false }
     }
@@ -248,13 +325,16 @@ class Claudia(
         scope.launch { discoverModels() }
     }
 
+    /** Oberflächensprache wechseln und dauerhaft speichern. */
+    fun setLanguage(l: app.claudia.i18n.Lang) { app.claudia.i18n.I18n.lang = l; config.language = l.code }
+
     fun setProviderEnabled(slug: String, enabled: Boolean) { catalog.setEnabled(slug, enabled); scope.launch { discoverModels() } }
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell). */
     fun addCustomEndpoint(name: String, url: String, key: String, model: String) {
         val p = catalog.addCustom(name, url, model, anonymous = key.isBlank())
         if (key.isNotBlank()) config["provider.${p.slug}.key"] = key.trim()
-        history.add(HistoryEvent.Kind.SYSTEM, "Eigener Endpunkt „${p.name}“ (${p.baseUrl}, Modell ${model.trim()}) hinzugefügt")
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl, model.trim()))
         scope.launch { discoverModels() }
     }
 
@@ -262,7 +342,7 @@ class Claudia(
         _workspace.value = dir.canonicalFile
         config.workspace = dir.canonicalPath
         agent.reset()
-        history.add(HistoryEvent.Kind.SYSTEM, "Arbeitsordner: ${dir.canonicalPath}")
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsordner: {0}", dir.canonicalPath))
         scope.launch { refreshWorkspace() }
     }
 
@@ -280,13 +360,13 @@ class Claudia(
      * [delegated] = Teilauftrag einer Schwester-Instanz (wird nicht weiterdelegiert).
      */
     @Synchronized fun send(prompt: String, delegated: Boolean = false, onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
-        val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, "Kein Modell verfügbar – Ollama/LM Studio starten oder OPENROUTER_API_KEY setzen."); return false }
+        val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
         if (_busy.value || prompt.isBlank()) return false
         _busy.value = true
         runningDelegated = delegated
         job = scope.launch {
             try { val a = agent.run(prompt.trim(), m); onResult?.invoke(a, null) }
-            catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, "Abgebrochen."); onResult?.invoke(null, "abgebrochen") }
+            catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); onResult?.invoke(null, "abgebrochen") }
             catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); onResult?.invoke(null, e.message ?: e.javaClass.simpleName) }
             finally { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
         }
@@ -311,7 +391,7 @@ class Claudia(
             delegatedTasks.remove(id)
             error(if (_model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
         }
-        history.add(HistoryEvent.Kind.SYSTEM, "Teilauftrag $id von Schwester-Instanz $from übernommen")
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Schwester-Instanz {1} übernommen", id, from))
         return t
     }
 
@@ -328,7 +408,7 @@ class Claudia(
     /** Hintergrundjob fertig: im Verlauf melden und (wenn gewünscht) den Agenten auswerten lassen. */
     private fun jobDone(j: JobManager.BgJob) {
         history.add(if (j.state == JobManager.State.FAILED) HistoryEvent.Kind.ERROR else HistoryEvent.Kind.SYSTEM,
-            "Hintergrundjob #${j.id} ${when (j.state) { JobManager.State.DONE -> "fertig"; JobManager.State.CANCELLED -> "abgebrochen"; else -> "fehlgeschlagen" }}: ${j.title} – ${j.summary}")
+            tr("Hintergrundjob #{0} {1}: {2} – {3}", j.id, tr(when (j.state) { JobManager.State.DONE -> "fertig"; JobManager.State.CANCELLED -> "abgebrochen"; else -> "fehlgeschlagen" }), j.title, j.summary))
         if (!autoFollowUp || j.state == JobManager.State.CANCELLED) return
         val p = "[Automatische Meldung] Hintergrundjob #${j.id} (${j.title}) ist ${if (j.state == JobManager.State.DONE) "fertig" else "fehlgeschlagen"}: ${j.summary}\n" +
             "Ergebnisdatei: ${j.resultFile}\nWerte das Ergebnis jetzt so aus, wie der Nutzer es ursprünglich wollte (mit analyze), und antworte ihm knapp."
@@ -348,7 +428,7 @@ class Claudia(
     private val _chatFrom = MutableStateFlow(0L)
     val chatFrom: StateFlow<Long> = _chatFrom
 
-    fun newChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, "Neues Gespräch") } }
+    fun newChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
 
     fun systemPrompt(): String {
         val ws = _workspace.value
@@ -478,6 +558,7 @@ class Claudia(
             .put("mcp_servers", JSONArray(mcp.servers.value.map { s -> JSONObject().put("name", s.name).put("url", s.url).put("status", s.status.name.lowercase()).put("tools", s.tools.size) }))
             .put("open_reviews", _reviews.value.size)
             .put("instance_id", instances.selfId)
+            .put("lan_mode", server.boundLan)
             .put("sister_instances", JSONArray(peers.peers.value.map { p -> JSONObject().put("id", p.id).put("port", p.port).put("status", p.status).putOpt("model", p.model).putOpt("workspace", p.workspace) }))
             .put("jobs", JSONArray(jobs.jobs.value.takeLast(10).map { it.toJson() }))
             .put("task_grants", JSONArray(agent.grantedForTask().sorted()))

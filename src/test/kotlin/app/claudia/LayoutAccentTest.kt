@@ -112,7 +112,7 @@ class LayoutAccentTest {
         val mid = colLeft + SIDE_PANE_WIDTH / 2
         fun center(l: Dp, r: Dp) = (l + r) / 2
         fun near(a: Dp, b: Dp) = abs((a - b).value) < 3f
-        assertTrue("Umschalter mittig", near(center(onNodeWithContentDescription("Design: System").getBoundsInRoot().left, onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot().right), mid))
+        assertTrue("Umschalter + Flaggen mittig", near(center(onNodeWithContentDescription("Design: System").getBoundsInRoot().left, onNodeWithContentDescription("Sprache: English").getBoundsInRoot().right), mid))
         assertTrue("Copyleft mittig", near(center(copy.left, copy.right), mid))
         assertTrue("Balken mittig", near(center(bars.first().left, bars.last().right), mid))
         // Von oben nach unten: Umschalter → Balken → Copyleft, ganz unten in der Spalte, kompakt (Abstände ≤ 8 dp)

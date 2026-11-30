@@ -1,5 +1,6 @@
 package app.claudia.tools
 
+import app.claudia.i18n.tr
 import org.json.JSONObject
 import java.io.File
 
@@ -30,7 +31,7 @@ class AnalyzeTool(
 
     override fun confirmation(args: JSONObject): ConfirmRequest? =
         if (sandboxed) null
-        else ConfirmRequest(name, "Python-Auswertung ohne Sandbox ausführen (bubblewrap fehlt – „sudo apt install bubblewrap“)", args.getString("code"), grants = setOf("analyze:ohne Sandbox"))
+        else ConfirmRequest(name, tr("Python-Auswertung ohne Sandbox ausführen (bubblewrap fehlt – „sudo apt install bubblewrap“)"), args.getString("code"), grants = setOf("analyze:ohne Sandbox"))
 
     override suspend fun run(args: JSONObject): ToolOutput {
         val dir = Scratch.ensure(scratch()).canonicalFile

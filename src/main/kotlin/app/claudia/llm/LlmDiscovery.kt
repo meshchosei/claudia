@@ -1,5 +1,6 @@
 package app.claudia.llm
 
+import app.claudia.i18n.tr
 import app.claudia.core.Http
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,22 +49,22 @@ class LlmDiscovery(
                 if (found == null && !p.anonymous) return@mapNotNull null
                 Triple(p, found, pool.submit<List<LlmModel>?> { providerModels(p, found?.first) })
             }
-            local[0].get()?.let { models += it; notes += "Ollama: ${it.size} Modell(e)" } ?: notes.add("Ollama nicht erreichbar")
-            local[1].get()?.let { models += it; notes += "LM Studio: ${it.size} Modell(e)" } ?: notes.add("LM Studio nicht erreichbar")
+            local[0].get()?.let { models += it; notes += tr("Ollama: {0} Modell(e)", it.size) } ?: notes.add(tr("Ollama nicht erreichbar"))
+            local[1].get()?.let { models += it; notes += tr("LM Studio: {0} Modell(e)", it.size) } ?: notes.add(tr("LM Studio nicht erreichbar"))
             if (orKey != null) {
                 keys[Provider.OPENROUTER.name] = orKey; sources["openrouter"] = "gefunden"
-                orJob!!.get()?.let { models += it; notes += "OpenRouter: ${it.count { m -> m.free }} kostenlose + ${it.count { m -> !m.free }} Standard-Modelle" }
-                    ?: notes.add("OpenRouter nicht erreichbar")
+                orJob!!.get()?.let { models += it; notes += tr("OpenRouter: {0} kostenlose + {1} Standard-Modelle", it.count { m -> m.free }, it.count { m -> !m.free }) }
+                    ?: notes.add(tr("OpenRouter nicht erreichbar"))
             }
             for ((p, found, job) in others) {
                 val list = runCatching { job.get() }.getOrNull()
                 if (found != null) { keys[p.slug] = found.first; sources[p.slug] = found.second }
-                val how = if (found == null) "anonym" else found.second
-                if (list.isNullOrEmpty()) notes += "${p.name} ($how): nicht erreichbar"
-                else { models += list; notes += "${p.name} ($how): ${list.size} Modell(e)" }
+                val how = if (found == null) tr("anonym") else app.claudia.llm.LlmDiscovery.sourceText(found.second)
+                if (list.isNullOrEmpty()) notes += tr("{0} ({1}): nicht erreichbar", p.name, how)
+                else { models += list; notes += tr("{0} ({1}): {2} Modell(e)", p.name, how, list.size) }
             }
             val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
-            if (missing.isNotEmpty()) notes += "Ohne Key: ${missing.size} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen"
+            if (missing.isNotEmpty()) notes += tr("Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen", missing.size)
         } finally { pool.shutdownNow() }
         return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources)
     }
@@ -133,6 +134,13 @@ class LlmDiscovery(
         /** Letzte Zuweisung gewinnt (wie in der Shell); auskommentierte Zeilen zählen nicht. */
         fun keyFromShellRc(text: String, name: String = "OPENROUTER_API_KEY"): String? =
             export(name).findAll(text).lastOrNull()?.groupValues?.get(2)?.takeIf { !it.startsWith("$") }
+
+        /** Herkunft eines Keys in der Oberflächensprache. */
+        fun sourceText(src: String): String = when {
+            src.startsWith("Umgebung ") -> tr("Umgebung {0}", src.removePrefix("Umgebung "))
+            src.startsWith("Shell ") -> tr("Shell {0}", src.removePrefix("Shell "))
+            else -> tr(src)
+        }
 
         /** Keine Chat-Modelle (Sprache, Bilder, Einbettungen, Moderation …). */
         private val NON_CHAT = Regex("""(?i)whisper|tts|embed|bge-|rerank|diffusion|flux|guard|moderation|translate|summari[sz]e|ocr|image|video|audio|voxtral|speech|transcri""")
