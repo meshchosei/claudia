@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ import app.claudia.ui.CHAT_SUBLINE
 import app.claudia.agent.HistoryEvent
 import app.claudia.ui.BauhausLight
 import app.claudia.ui.COPYLEFT
+import app.claudia.ui.SIDE_CARDS
+import app.claudia.ui.SIDE_SCROLLBAR
 import app.claudia.ui.ACTIVE_ALPHA
 import app.claudia.ui.INACTIVE_ALPHA
 import app.claudia.ui.CLEAR_CHAT
@@ -170,6 +173,33 @@ class LayoutAccentTest {
         // wichtige Meldungen zusätzlich als ruhige Systemzeile im Gespräch
         onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
         onNodeWithText("Hinweis von Claude Code: Zweiter Hinweis.", substring = true).assertExists()
+    }
+
+    /** Kartenbereich scrollt mit eigener Leiste; der Fuß (Design, Flaggen, Paletten, Copyleft) bleibt unten fest. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun sideCardsScrollWithScrollbarFooterStaysFixed() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
+        val c = claudia()
+        assertTrue(c.startServer())
+        kotlinx.coroutines.runBlocking { c.discoverModels() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        listOf("ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA", "CLAUDiA-INSTANZEN").forEach {
+            onNodeWithContentDescription("Ausklappen: $it").performScrollTo().performClick(); waitForIdle()
+        }
+        val cards = onNodeWithContentDescription(SIDE_CARDS).getBoundsInRoot()
+        val bar = onNodeWithContentDescription(SIDE_SCROLLBAR).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("Leiste rechts neben den Karten: $bar / $cards", bar.left >= cards.right - 1.dp && bar.right <= 1360.dp - 14.dp + 1.dp)
+        assertTrue("Leiste so hoch wie der Kartenbereich", bar.bottom - bar.top > 500.dp)
+        val copy0 = onNodeWithText(COPYLEFT).getBoundsInRoot()
+        val flag0 = onNodeWithContentDescription("Sprache: English").getBoundsInRoot()
+        onNodeWithText("Remote-Instanz (IP : Port) hinzufügen", substring = true).performScrollTo()
+        waitForIdle()
+        val head = onNodeWithText("ARBEITSORDNER & GIT").getBoundsInRoot()
+        assertTrue("Karten weggescrollt: ${head.top}", head.top < cards.top)
+        assertEquals("Fuß bleibt fest", copy0, onNodeWithText(COPYLEFT).getBoundsInRoot())
+        assertEquals(flag0, onNodeWithContentDescription("Sprache: English").getBoundsInRoot())
+        assertTrue("Fuß unter dem Kartenbereich", copy0.top >= cards.bottom && copy0.bottom > 800.dp)
+        onNodeWithText("Remote-Instanz (IP : Port) hinzufügen", substring = true).assertIsDisplayed()
     }
 
     /** „Kein LLM gefunden“ steht einmal im Gespräch – nicht bei jeder Suche erneut. */

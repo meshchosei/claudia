@@ -381,18 +381,35 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
 @Composable
 private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
                      modifier: Modifier) {
+    val b = LocalBauhaus.current
+    val scroll = rememberScrollState()
     Column(modifier) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ReviewsCard(app)
-            WorkspaceCard(app, pickFolder)
-            McpServersCard(app)
-            BridgeCard(app)
-            ModelNotesCard(app)
-            InstancesCard(app)
+        // Nur der Kartenbereich scrollt (mit schmaler Bauhaus-Leiste rechts); der Fuß darunter bleibt fest unten mittig
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().padding(end = SIDE_SCROLLBAR_GAP).verticalScroll(scroll).semantics { contentDescription = SIDE_CARDS },
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ReviewsCard(app)
+                WorkspaceCard(app, pickFolder)
+                McpServersCard(app)
+                BridgeCard(app)
+                ModelNotesCard(app)
+                InstancesCard(app)
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                androidx.compose.foundation.rememberScrollbarAdapter(scroll),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().semantics { contentDescription = SIDE_SCROLLBAR },
+                style = androidx.compose.foundation.ScrollbarStyle(minimalHeight = 24.dp, thickness = 4.dp, shape = Square, hoverDurationMillis = 250,
+                    unhoverColor = b.muted.copy(alpha = 0.35f), hoverColor = b.accent))
         }
         SideFooter(theme, onTheme, palette, onPalette, I18n.lang) { app.setLanguage(it) }
     }
 }
+
+/** Kennungen des scrollbaren Kartenbereichs und seiner Leiste (Tests, Screenreader). */
+const val SIDE_CARDS = "Karten der rechten Leiste"
+const val SIDE_SCROLLBAR = "Bildlaufleiste rechte Leiste"
+/** Platz zwischen Karten und Bildlaufleiste. */
+val SIDE_SCROLLBAR_GAP = 8.dp
 
 /** Breite der rechten Spalte. */
 val SIDE_PANE_WIDTH = 248.dp
