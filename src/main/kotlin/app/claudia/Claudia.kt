@@ -317,6 +317,9 @@ class Claudia(
             val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"]) { slug -> config["provider.$slug.key"] } }
             llmKeys = r.keys
             _keySources.value = r.keySources
+            // Für Anbieter mit (neuem) Key zählen frühere „Anmeldung nötig“-Ausfälle nicht mehr
+            if (r.models.filter { !it.anonymous && it.provider.name in r.keys }.map { it.provider.name }.distinct()
+                    .map { health.resetAuthFailures(it) }.any { it }) _down.value = health.downKeys()
             _models.value = r.models
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
@@ -355,6 +358,7 @@ class Claudia(
     fun setProviderKey(slug: String, key: String) {
         config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
         if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
+        if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
         scope.launch { discoverModels() }
     }
 

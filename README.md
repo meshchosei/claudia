@@ -64,14 +64,16 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 Anbieter ein `GET /models` mit 300 ms Pause; anonyme Modelle, die dort nicht gelistet sind, bekommen einen minimalen Ping
 (`max_tokens = 1`); CLI-Programme werden auf ihre Programmdatei geprüft. `404`, `410`, Verbindungsfehler, Timeout oder „nicht
 mehr gelistet“ erhöhen `consecutiveFailures` um 1, ein Erfolg setzt auf 0 zurück; `429` und andere vorübergehende Fehler zählen
-nicht – ebenso ein Lauf ganz ohne Netz (kein Cloud-Anbieter antwortet). Ab 3 Fehlversuchen in Folge steht `★` vor dem Namen
+nicht – ebenso ein Lauf ganz ohne Netz (kein Cloud-Anbieter antwortet). Ausnahme „anonyme“ Modelle (ohne Key): Sie bekommen
+immer den Mini-Ping, und `401`/`403` („sign in required“, z. B. Kilo Code) zählt bei ihnen als Ausfall; trägt man später einen
+Key für den Anbieter ein, wird dieser Zähler zurückgesetzt. Ab 3 Fehlversuchen in Folge steht `★` vor dem Namen
 und das Modell wandert im Dropdown ganz nach unten in die Gruppe **NICHT ERREICHBAR (★)**; es wird nicht mehr vorgewählt und
 nicht als Ausweichmodell genutzt. Antwortet es wieder, ist es automatisch zurück. Stand: `~/.config/claudia/model_health.json`.
 
 Das Modell-Dropdown ist nach Fähigkeit und Verfügbarkeit gruppiert: **Lokal** → **Kostenlos mit Key · Tools & Coding** →
 **Anonym · ohne Anmeldung** → **Weitere kostenlose** → kostenpflichtig; je Modell Kennzeichen `Tools`, `Coding`, `Reasoning`,
 `Vision` und Kontext (`128K`, `1M`). Vorwahl ohne Einstellung: lokal → kostenlos mit Key (Coder zuerst) → anonym.
-Bei HTTP 429 weicht CLAUDiA auf das nächste kostenlose, möglichst Tool-fähige Modell aus – anbieterübergreifend
+Bei HTTP 429 – und bei HTTP 401/403 eines „anonymen“ Modells, das doch eine Anmeldung verlangt – weicht CLAUDiA sofort auf das nächste kostenlose, möglichst Tool-fähige Modell aus – anbieterübergreifend
 (z. B. OpenRouter → Groq → OVHcloud anonym). Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wartet
 CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
 

@@ -33,16 +33,21 @@ class FallbackChat(
         try {
             return inner.complete(first, messages, tools)
         } catch (e: LlmException) {
-            if (!rateLimited(e) || !eligible(first)) throw e
+            if (!(rateLimited(e) || authRequired(e, first)) || !eligible(first)) throw e
             val tried = mutableSetOf(first.key, model.key)
             val candidates = alternatives(models(), tried, failed = first).take(maxAlternatives)
-            if (candidates.isEmpty()) throw LlmException("${first.id}: Rate-Limit (HTTP 429) – kein anderes kostenloses Modell verfügbar.", 429)
+            if (candidates.isEmpty()) throw LlmException(if (rateLimited(e)) "${first.id}: Rate-Limit (HTTP 429) – kein anderes kostenloses Modell verfügbar."
+                else "${first.id}: verlangt eine Anmeldung (HTTP ${e.status}) – kein anderes kostenloses Modell verfügbar.", e.status ?: 429)
             var last: LlmException = e
             var failed = first
             val hints = mutableListOf<Pair<LlmModel, Long>>()
             retryAfterSeconds(e)?.let { hints += first to it }
             for (c in candidates) {
-                note(if (rateLimited(last)) tr("HTTP 429 (Rate-Limit) bei {0} – versuche {1}", failed.id, c.id) else tr("Fehler bei {0} – versuche {1}", failed.id, c.id))
+                note(when {
+                    rateLimited(last) -> tr("HTTP 429 (Rate-Limit) bei {0} – versuche {1}", failed.id, c.id)
+                    authRequired(last, failed) -> tr("HTTP {0} bei {1}: Anmeldung nötig (kein anonymer Zugang) – versuche {2}", last.status, failed.id, c.id)
+                    else -> tr("Fehler bei {0} – versuche {1}", failed.id, c.id)
+                })
                 try {
                     val r = inner.complete(c, messages, tools)
                     sticky[model.key] = c
@@ -60,7 +65,7 @@ class FallbackChat(
                     return r
                 } catch (x: LlmException) { last = x }
             }
-            throw LlmException("Rate-Limit bei ${first.id} und ${candidates.size} kostenlosen Ausweichmodellen (${candidates.joinToString { it.id }}). " +
+            throw LlmException((if (rateLimited(e)) "Rate-Limit" else "Anmeldung nötig (HTTP ${e.status})") + " bei ${first.id} und ${candidates.size} kostenlosen Ausweichmodellen (${candidates.joinToString { it.id }}). " +
                 "Später erneut versuchen oder ein lokales Modell nutzen. Letzter Fehler: ${last.message}", last.status ?: 429)
         }
     }
@@ -74,6 +79,9 @@ class FallbackChat(
         fun retryAfterSeconds(e: LlmException): Long? = RETRY.find(e.message ?: "")?.let { m ->
             (m.groupValues[1].ifEmpty { m.groupValues[2] }).toDoubleOrNull()?.let { Math.ceil(it).toLong().coerceAtLeast(1) }
         }
+
+        /** Anonymes Modell (ohne Key) verlangt doch eine Anmeldung – z. B. „HTTP 401 You need to sign in to use this model“. */
+        fun authRequired(e: LlmException, m: LlmModel) = m.anonymous && (e.status == 401 || e.status == 403)
 
         fun rateLimited(e: LlmException) = e.status == 429 || Regex("""(?i)\b429\b|rate.?limit""").containsMatchIn(e.message ?: "")
         fun isFreeOpenRouter(m: LlmModel) = m.provider == Provider.OPENROUTER && m.free

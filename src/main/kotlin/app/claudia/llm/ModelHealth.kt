@@ -53,6 +53,14 @@ class ModelHealth(val file: File, private val now: () -> Long = System::currentT
 
     @Synchronized fun finishRun() { lastRun = now(); save() }
 
+    /** Zähler eines Anbieters zurücksetzen, deren Ausfälle nur an fehlender Anmeldung lagen (Key jetzt vorhanden). */
+    @Synchronized fun resetAuthFailures(providerName: String): Boolean {
+        val hit = entries.filter { (k, e) -> k.startsWith("$providerName:") && e.consecutiveFailures > 0 && e.lastStatus?.startsWith(AUTH_STATUS) == true }.keys
+        hit.forEach { entries[it] = entries.getValue(it).copy(consecutiveFailures = 0, lastStatus = "Key eingetragen") }
+        if (hit.isNotEmpty()) save()
+        return hit.isNotEmpty()
+    }
+
     /** Fällig nach [intervalDays] Tagen (0 = Aus); noch nie geprüft = fällig. */
     fun due(intervalDays: Int): Boolean = intervalDays > 0 && (lastRun == 0L || now() - lastRun >= intervalDays * DAY_MS)
 
@@ -63,9 +71,16 @@ class ModelHealth(val file: File, private val now: () -> Long = System::currentT
         val INTERVALS = listOf(0, 7, 14, 30)
         const val DEFAULT_INTERVAL = 30
 
-        /** HTTP-Ergebnis → Bewertung: nur 404/410/keine Verbindung zählen als Ausfall, 429 & Co. nie. */
-        fun classify(status: Int?): Outcome = when (status) {
+        /** Status-Text für „anonym, verlangt aber Anmeldung“ – wird zurückgesetzt, sobald ein Key für den Anbieter da ist. */
+        const val AUTH_STATUS = "Anmeldung nötig"
+
+        /**
+         * HTTP-Ergebnis → Bewertung: 404/410/keine Verbindung zählen als Ausfall, bei [anonymous] Modellen (ohne Key) auch
+         * 401/403 („sign in required“); 429 & Co. nie.
+         */
+        fun classify(status: Int?, anonymous: Boolean = false): Outcome = when (status) {
             null, 404, 410 -> Outcome.DEAD
+            401, 403 -> if (anonymous) Outcome.DEAD else Outcome.NEUTRAL
             in 200..299 -> Outcome.OK
             else -> Outcome.NEUTRAL
         }
@@ -104,18 +119,20 @@ class HealthChecker(private val http: Http, private val keyFor: (Provider) -> St
             val (status, ids) = lists[p.name] ?: (null to null)
             val listed = ids?.let { m.id in it || m.id.removePrefix("models/") in it }
             when {
-                listed == true -> health.record(m.key, ModelHealth.Outcome.OK, "gelistet")
-                // anonyme Modelle ohne Eintrag in /models: minimaler Ping
-                status == 200 && m.anonymous -> {
+                // anonyme Modelle (ohne Key): minimaler Ping – eine öffentliche /models-Liste heißt nicht, dass Chat ohne Anmeldung geht
+                (status == 200 || status == 401 || status == 403) && m.anonymous -> {
                     pause()
                     val body = JSONObject().put("model", m.id).put("max_tokens", 1).put("stream", false)
                         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
                     val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { http.post("${p.baseUrl}/chat/completions", body.toString(), headers(p), timeoutMs = 15_000) }
-                    health.record(m.key, ModelHealth.classify(r?.status), r?.status?.let { "Ping HTTP $it" } ?: "keine Verbindung")
+                    health.record(m.key, ModelHealth.classify(r?.status, anonymous = true), when (r?.status) {
+                        null -> "keine Verbindung"; 401, 403 -> "${ModelHealth.AUTH_STATUS} (HTTP ${r.status})"; else -> "Ping HTTP ${r.status}" })
                 }
+                listed == true -> health.record(m.key, ModelHealth.Outcome.OK, "gelistet")
                 // Liste lesbar, Modell fehlt darin → zurückgezogen (wie 404)
                 listed == false -> health.record(m.key, ModelHealth.Outcome.DEAD, "nicht mehr gelistet")
-                else -> health.record(m.key, ModelHealth.classify(status), status?.let { "HTTP $it" } ?: "keine Verbindung")
+                else -> health.record(m.key, ModelHealth.classify(status, m.anonymous),
+                    if (m.anonymous && (status == 401 || status == 403)) "${ModelHealth.AUTH_STATUS} (HTTP $status)" else status?.let { "HTTP $it" } ?: "keine Verbindung")
             }
         }
         progress(models.size, models.size)

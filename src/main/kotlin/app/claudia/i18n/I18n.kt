@@ -49,6 +49,7 @@ object I18n {
         CliNotice to "{0} active: tool calls are executed directly by the CLI program {1} – with its own tools, " +
             "configured MCP servers and permissions. CLAUDiA's tools and approval dialogs do not apply.",
         "CLI-PROGRAMME" to "CLI PROGRAMS",
+        "HTTP {0} bei {1}: Anmeldung nötig (kein anonymer Zugang) – versuche {2}" to "HTTP {0} at {1}: sign-in required (no anonymous access) – trying {2}",
         "FreeLLMAPI ({0}): {1} Modell(e)" to "FreeLLMAPI ({0}): {1} model(s)",
         "FreeLLMAPI ({0}): Token nötig oder falsch (HTTP {1})" to "FreeLLMAPI ({0}): token required or wrong (HTTP {1})",
         "FreeLLMAPI ({0}) nicht erreichbar" to "FreeLLMAPI ({0}) not reachable",
