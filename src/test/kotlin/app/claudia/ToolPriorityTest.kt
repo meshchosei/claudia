@@ -72,6 +72,13 @@ class ToolPriorityTest {
         try {
             val p = c.systemPrompt()
             for (s in listOf("Linux-Desktop", "run_shell", "curl", "KEIN reiner Web-Chatbot", "Behaupte nie")) assertTrue(s, p.contains(s))
+            // direkte Ausführung lesender Werkzeuge, nie im Chat um Erlaubnis fragen – Freigaben macht die App
+            val flat = p.replace(Regex("\\s+"), " ")
+            for (s in listOf("DIREKT AUSFÜHREN", "rufst du sofort selbst auf", "Harmlose Arbeitsschritte im eigenen Nutzerverzeichnis ohne root-Rechte",
+                "Frage im Chattext NIE um Erlaubnis", "Sicherheitsfreigaben übernimmt die App selbst", "Behaupte NIE, du hättest keinen Echtzeit"))
+                assertTrue(s, flat.contains(s))
+            for (t in listOf("curl", "read_file", "git_status", "git_diff", "git_log", "mcp_call", "query_model", "list_available_models"))
+                assertTrue(t, p.substringAfter("DIREKT AUSFÜHREN").substringBefore("Arbeitsordner:").contains(t))
         } finally { c.shutdown() }
     }
 }

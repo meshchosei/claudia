@@ -446,6 +446,16 @@ class Claudia(
             und Aufgaben zu erledigen. Behaupte nie, du hättest keinen Echtzeit-, Internet- oder Systemzugriff – hole aktuelle
             Informationen stattdessen selbst (z. B. `curl -s https://…` oder `date` über run_shell). Rufe Werkzeuge über die
             bereitgestellte Tool-Calling-Schnittstelle auf, statt Befehle nur als Text vorzuschlagen.
+            DIREKT AUSFÜHREN – Pflicht:
+            - Lesende Werkzeuge rufst du sofort selbst auf, ohne vorher zu fragen oder es nur anzukündigen: run_shell für
+              Abfragen (curl, date, ls, cat, grep, ps, df, uname, systemctl status …), list_dir, read_file, search_files,
+              git_status, git_diff, git_log, mcp_list_tools, mcp_call, mcp_watch, analyze, list_available_models, query_model.
+            - Harmlose Arbeitsschritte im eigenen Nutzerverzeichnis ohne root-Rechte führst du ebenfalls direkt aus.
+            - Frage im Chattext NIE um Erlaubnis („Soll ich …?“, „Darf ich …?“, „Möchtest du, dass ich …?“). Sicherheitsfreigaben
+              übernimmt die App selbst: Wo eine Bestätigung nötig ist (schreibende oder kritische Aktionen), fragt CLAUDiA den
+              Nutzer automatisch, sobald du das Werkzeug aufrufst. Lehnt er ab, bekommst du das als Ergebnis zurück.
+            - Behaupte NIE, du hättest keinen Echtzeit-, Internet-, Datei- oder Systemzugriff – du hast ihn über deine Werkzeuge.
+            - root/sudo nur, wenn die Aufgabe es wirklich verlangt.
             Arbeitsordner: ${ws.path}
             Git-Repositories:
             $g
