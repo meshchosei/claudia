@@ -81,6 +81,14 @@ Gespräch**: Katalog-Quellen und CLI-Backends (Karte „Modell-Erkennung“) sow
 **Speichern** (prüft die Datei, lädt die Einstellung sofort neu und schließt den Editor). Tasten: `Strg+Z`, `Strg+Y`,
 `Strg+S`, `Esc`.
 
+**Prüfen** (ebenfalls in der Kopfzeile): zuerst eine schnelle lokale Prüfung der aktuellen Zeilen – Syntax, Abruf jeder
+aktiven Katalog-URL (lesbar? wie viele Anbieter?), CLI-Programme im `PATH`/`~/.local/bin`, fehlende Platzhalter, Grenzen und
+mögliche Geheimnisse im Gedächtnis. Danach geht der Text **mit geschwärzten Keys/Tokens** (auch `?key=…` in URLs) samt den
+lokalen Befunden an das aktuell gewählte Modell: Ist alles brauchbar, gibt es bessere Flags oder Quellen? Das Ergebnis steht
+kompakt unter dem Textfeld (✓ / ! / ✗ mit Zeilennummer, darunter die Einschätzung). Schlägt das Modell eine vollständige
+verbesserte Datei vor, übernimmt **Vorschlag übernehmen** sie in den Editor (mit Rückgängig zurück; gespeichert wird erst mit
+Speichern). Vorschläge mit geschwärzten Stellen werden nicht angeboten, damit keine Keys verloren gehen.
+
 ## Werkzeuge des Agenten
 Kleine lokale Modelle (z. B. `qwen2.5-coder:7b` über Ollama) liefern Werkzeugaufrufe oft als Text statt als `tool_calls`.
 Steht in der Antwort ein JSON-Objekt `{"name": "<Werkzeug>", "arguments": {…}}` – nackt, als ```` ```json ````-Block oder in

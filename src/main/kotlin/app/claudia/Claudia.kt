@@ -93,6 +93,8 @@ class Claudia(
     instanceId: String? = null,
     /** MCP-Server immer im LAN (z. B. `--headless`), unabhängig von der gespeicherten Einstellung. */
     private val forceLan: Boolean = false,
+    /** „Prüfen“ im Konfig-Editor (Tests: mit eigener Umgebung/PATH). */
+    configChecker: ConfigChecker? = null,
 ) {
     val history = History()
 
@@ -426,6 +428,14 @@ class Claudia(
     }
 
     fun closeConfig() { _editing.value = null }
+
+    private val checker = configChecker ?: ConfigChecker(http)
+
+    /** „Prüfen“: lokale Prüfung des Editor-Texts, dann Einschätzung des aktuell gewählten Modells (Keys geschwärzt). */
+    suspend fun checkConfig(text: String): ConfigChecker.Result {
+        val doc = _editing.value ?: return ConfigChecker.Result(listOf(ConfigChecker.Finding(ConfigChecker.Level.ERROR, "Keine Datei geöffnet")))
+        return checker.check(doc.kind, doc.file.name, text, _model.value, rawLlm)
+    }
 
     /** CLI-Backends (`cli_backends.txt`) als Text. */
     fun cliBackendsText(): String = cliBackends.text()
