@@ -19,17 +19,17 @@ import java.security.MessageDigest
 class BannerTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    /** SHA-256 des vorgegebenen Banners (8 Zeilen, 742 Byte UTF-8) – schützt vor versehentlichen Änderungen. */
-    private val sha = "40337ddef67149586daa91adfc01c761ff164000d9643afd045297c8a0b7fc8b"
+    /** SHA-256 des vorgegebenen Banners (8 Zeilen, 740 Byte UTF-8) – schützt vor versehentlichen Änderungen. */
+    private val sha = "51055713db58e031df5d00a37bc82721c91fc11f5e7ad843c080ad35cf8c64bb"
     private fun sha256(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     @Test fun bannerIsExact() {
         assertEquals(sha, sha256(Banner.TEXT))
-        assertEquals(742, Banner.TEXT.toByteArray(Charsets.UTF_8).size)
+        assertEquals(740, Banner.TEXT.toByteArray(Charsets.UTF_8).size)
         val lines = Banner.TEXT.removeSuffix("\n").split("\n")
         assertEquals(8, lines.size)
-        assertEquals("   ({[cCC©🄯c]}) |lL1|  L/a^∆^a\\       |uU|   |Uu| |dDÐÞ)    (¡i!)        L/a^∆^a\\", lines.first())
-        assertEquals("   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\\ (uUµ_µUu)  |dDÐÞ)    |i!¡| L/aA@@@@@    @@@@@AaL\\", lines.last())
+        assertEquals("   ({[cCC©🄯c]}) |lL1|   /a^∆^a\\       |uU|   |Uu| |dDDÐÞ)    (¡i!        /a^∆^a\\ 🄯", lines.first())
+        assertEquals("   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\\ (uUµ_µUu)  |dDDÐÞ)    |i!¡|/aA@@@@@    @@@@@AaL\\", lines.last())
     }
 
     @Test fun readmeShowsTheSameBanner() {
