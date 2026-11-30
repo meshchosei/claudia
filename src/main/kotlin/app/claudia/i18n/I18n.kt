@@ -28,6 +28,8 @@ object I18n {
         return if (args.isEmpty()) s else args.foldIndexed(s) { i, acc, a -> acc.replace("{$i}", a.toString()) }
     }
 
+    private const val ClaudeCliNotice = app.claudia.llm.ClaudeCli.NOTICE
+
     val EN: Map<String, String> = mapOf(
         // Kopfzeile & Modelle
         "Suche Modelle …" to "Searching models …",
@@ -41,6 +43,11 @@ object I18n {
         "Suche …" to "Searching …",
         "↻ Modelle" to "↻ Models",
         "LOKAL" to "LOCAL",
+        "CLAUDE CLI (ABO)" to "CLAUDE CLI (SUBSCRIPTION)",
+        "Claude CLI (Abo)" to "Claude CLI (subscription)",
+        "Claude CLI (Abo): {0}" to "Claude CLI (subscription): {0}",
+        ClaudeCliNotice to "Claude CLI (subscription) active: tool calls are executed directly by the claude CLI – with its own tools, " +
+            "configured MCP servers and permissions. CLAUDiA's tools and approval dialogs do not apply.",
         "KOSTENLOS MIT KEY · TOOLS & CODING" to "FREE WITH KEY · TOOLS & CODING",
         "ANONYM · OHNE ANMELDUNG" to "ANONYMOUS · NO SIGN-UP",
         "WEITERE KOSTENLOSE" to "MORE FREE MODELS",

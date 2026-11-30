@@ -209,7 +209,8 @@ class Claudia(
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
-    private val rawLlm: ChatBackend = llmOverride ?: ChatClient(http, { p -> llmKeys[p.name] }, note)
+    private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
+        app.claudia.llm.ClaudeCliChat({ _workspace.value }))
     val fallback = FallbackChat(rawLlm, { _models.value }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
@@ -312,7 +313,16 @@ class Claudia(
     }
     @Volatile private var noModelNoted = false
 
-    fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset() }
+    fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset(); cliNotice(m) }
+
+    /** Beim Wechsel auf ein Modell der `claude` CLI einmal klar sagen, dass Werkzeuge dann von der CLI ausgeführt werden. */
+    @Volatile private var cliNoticeFor: String? = null
+    private fun cliNotice(m: LlmModel) {
+        if (!m.cli) { cliNoticeFor = null; return }
+        if (cliNoticeFor == m.key) return
+        cliNoticeFor = m.key
+        history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.ClaudeCli.NOTICE))
+    }
 
     /** OpenRouter-Key eintragen (nur nötig, wenn keiner in Umgebung/Shell-Dateien steht) und neu erkennen. */
     fun setOpenRouterKey(key: String) {
@@ -365,6 +375,7 @@ class Claudia(
     @Synchronized fun send(prompt: String, delegated: Boolean = false, onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
         val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
         if (_busy.value || prompt.isBlank()) return false
+        cliNotice(m)
         _busy.value = true
         runningDelegated = delegated
         job = scope.launch {

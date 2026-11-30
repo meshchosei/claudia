@@ -16,6 +16,7 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
 /** Gruppen im Modell-Dropdown – in dieser Reihenfolge. */
 enum class Tier(val title: String) {
     LOCAL("LOKAL"),
+    CLAUDE_CLI("CLAUDE CLI (ABO)"),
     KEY_TOOLS("KOSTENLOS MIT KEY · TOOLS & CODING"),
     ANONYMOUS("ANONYM · OHNE ANMELDUNG"),
     FREE_OTHER("WEITERE KOSTENLOSE"),
@@ -42,9 +43,12 @@ data class LlmModel(
     val key: String get() = "${provider.name}:$id"
     val local: Boolean get() = provider.local
     val coder: Boolean get() = CODER.containsMatchIn(id)
+    /** Läuft über die lokale `claude` CLI (Werkzeuge führt die CLI selbst aus). */
+    val cli: Boolean get() = ClaudeCli.isCli(provider)
 
     val tier: Tier get() = when {
         local -> Tier.LOCAL
+        cli -> Tier.CLAUDE_CLI
         !free -> Tier.PAID
         anonymous -> Tier.ANONYMOUS
         tools -> Tier.KEY_TOOLS
@@ -53,7 +57,7 @@ data class LlmModel(
 
     /** Kennzeichen für das Dropdown: Tools, Coding, Reasoning, Vision, Kontext (z. B. `128K`, `1M`). */
     val badges: List<String> get() = listOfNotNull(
-        "Tools".takeIf { tools && !local }, "Coding".takeIf { coder }, "Reasoning".takeIf { reasoning }, "Vision".takeIf { vision },
+        "CLI-Tools".takeIf { cli }, "Tools".takeIf { tools && !local && !cli }, "Coding".takeIf { coder }, "Reasoning".takeIf { reasoning }, "Vision".takeIf { vision },
         contextLength?.let { contextLabel(it) })
 
     companion object {
@@ -85,6 +89,6 @@ data class LlmModel(
                 .thenBy { it.index }
         ).map { it.value }
 
-        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID
+        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID && tier != Tier.CLAUDE_CLI
     }
 }

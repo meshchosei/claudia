@@ -50,6 +50,16 @@ Bei HTTP 429 weicht CLAUDiA auf das nächste kostenlose, möglichst Tool-fähige
 (z. B. OpenRouter → Groq → OVHcloud anonym). Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wartet
 CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
 
+### Claude CLI (Abo)
+Ist die `claude` CLI (Claude Code, angemeldet mit eigenem Claude-Abo) im `PATH` oder unter `~/.local/bin/claude` installiert,
+erscheint im Dropdown die Gruppe **CLAUDE CLI (ABO)** mit `claude-sonnet` (Standard), `claude-opus` und `claude-haiku`.
+CLAUDiA ruft dann ausschließlich die offizielle CLI auf – `claude -p --model <sonnet|opus|haiku> --output-format text` im
+aktuellen Arbeitsordner, Prompt über stdin – und liest dafür keine Tokens oder Anmeldedaten aus Dateien.
+**Wichtig:** Mit einem dieser Modelle führt die `claude` CLI Werkzeugaufrufe selbst aus – mit ihren eigenen Werkzeugen,
+den in Claude Code konfigurierten MCP-Servern und ihren Berechtigungen. CLAUDiAs Werkzeuge und Freigabe-Dialoge gelten dafür
+nicht (CLAUDiA meldet das beim Umschalten im Gespräch). Kein automatisches Ausweichen auf andere Modelle; `query_model` nutzt
+die Abo-Modelle nicht. Der Stopp-Knopf beendet den laufenden `claude`-Prozess.
+
 ## Werkzeuge des Agenten
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
 `mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`, `delegate_task`, `delegate_result`,
