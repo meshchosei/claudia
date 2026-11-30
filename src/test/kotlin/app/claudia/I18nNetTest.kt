@@ -53,7 +53,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.util.Locale
 import kotlin.math.abs
 
-/** Sprachumschaltung DE ↔ EN, UDP-LAN-Discovery (Paketformat, Team-Secret) und Remote-Instanzen über IP/Port + Token. */
+/** Sprachumschaltung DE ↔ EN, UDP-LAN-Discovery (Paketformat, Team-Secret) und Remote-Klonen über IP/Port + Token. */
 class I18nNetTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -95,7 +95,7 @@ class I18nNetTest {
             }
         }
         assertTrue("zu wenige Schlüssel gefunden: ${keys.size}", keys.size > 120)
-        keys += listOf("HINWEISE VON CLAUDE CODE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA", "MODELL-ERKENNUNG", "CLAUDiA-INSTANZEN",
+        keys += listOf("HINWEISE VON CLAUDE CODE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
             app.claudia.ui.COPY_ALL, app.claudia.ui.CLEAR_CHAT, app.claudia.ui.COPY_ONE, app.claudia.ui.COPIED, app.claudia.ui.CHAT_SUBLINE, app.claudia.ui.INPUT_HINT,
             app.claudia.ui.DISCLAIMER_ACCEPT, Banner.DISCLAIMER, "System", "Hell", "Dunkel", "fertig", "abgebrochen", "fehlgeschlagen", "Konfiguration", Provider.OLLAMA.label, Provider.LMSTUDIO.label) +
             Tier.values().map { it.title }
@@ -104,7 +104,7 @@ class I18nNetTest {
         // Pflicht-Beispiele aus der Vorgabe
         I18n.lang = Lang.EN
         assertEquals("MCP SERVERS (EXTERNAL)", tr("MCP-SERVER (EXTERN)")); assertEquals("MODEL DISCOVERY", tr("MODELL-ERKENNUNG"))
-        assertEquals("CLAUDIA INSTANCES", tr("CLAUDiA-INSTANZEN")); assertEquals("↻ Models", tr("↻ Modelle"))
+        assertEquals("CLAUDIA CLONES", tr("CLAUDiA-KLONE")); assertEquals("↻ Models", tr("↻ Modelle"))
         assertTrue(tr(Banner.DISCLAIMER).startsWith("Use at your own risk."))
     }
 
@@ -127,7 +127,7 @@ class I18nNetTest {
         assertTrue("Palettenbalken darunter", bar.top >= de.bottom - 1.dp)
         onNodeWithContentDescription("Sprache: English").performClick()
         waitForIdle()
-        listOf("CONVERSATION", "Send", "WORKSPACE & GIT", "MCP SERVERS (EXTERNAL)", "MODEL DISCOVERY", "CLAUDIA INSTANCES", "↻ Models").forEach { onNodeWithText(it, substring = true).assertExists() }
+        listOf("CONVERSATION", "Send", "WORKSPACE & GIT", "MCP SERVERS (EXTERNAL)", "MODEL DISCOVERY", "CLAUDIA CLONES", "↻ Models").forEach { onNodeWithText(it, substring = true).assertExists() }
         onNodeWithText("GESPRÄCH").assertDoesNotExist()
         onNodeWithContentDescription("Theme: Dark").assertExists()
         onNodeWithContentDescription("Sprache: English").assertIsSelected()
@@ -235,7 +235,7 @@ class I18nNetTest {
         assertTrue(a.statusJson().getBoolean("lan_mode")); assertFalse(b.statusJson().getBoolean("lan_mode"))
     }
 
-    // ------------------------------------------------------------------ Remote-Instanzen (IP/Domain : Port + Token)
+    // ------------------------------------------------------------------ Remote-Klonen (IP/Domain : Port + Token)
 
     @Test fun remoteInstanceValidationAndStore() {
         val tok = "0123456789abcdef0123"

@@ -28,6 +28,7 @@ fun main(args: Array<String>) {
     if ("--help" in args || "-h" in args) { Banner.print(Banner.help()); return }
     if ("--version" in args) { Banner.print(Banner.version()); return }
     if ("--selftest" in args) { kotlin.system.exitProcess(SelfTest.run()) }
+    if ("--headless" in args) { kotlin.system.exitProcess(Headless.run(args)) }
     Banner.print(Banner.startText())
     val app = Claudia()
     // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken

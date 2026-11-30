@@ -16,7 +16,7 @@ private const val SLICE_S = 45L
 private fun result(peer: String, o: JSONObject): ToolOutput {
     val status = o.optString("status")
     return when (status) {
-        "done" -> ToolOutput(clip("Ergebnis von Schwester-Instanz $peer (Teilauftrag ${o.optString("task_id")}):\n${o.optString("answer")}"))
+        "done" -> ToolOutput(clip("Ergebnis von Klon $peer (Teilauftrag ${o.optString("task_id")}):\n${o.optString("answer")}"))
         "failed" -> ToolOutput("Teilauftrag ${o.optString("task_id")} auf $peer fehlgeschlagen: ${o.optString("error")}", isError = true)
         else -> ToolOutput("Teilauftrag ${o.optString("task_id")} läuft noch auf $peer. Später mit delegate_result (instance=$peer, task_id=${o.optString("task_id")}) abholen.")
     }
@@ -35,17 +35,17 @@ private suspend fun follow(net: PeerNetwork, peer: String, first: JSONObject, wa
 }
 
 /**
- * Agent-Werkzeug: Teilauftrag an eine freie Schwester-Instanz übergeben und auf das Ergebnis warten. Ohne Rückfrage,
+ * Agent-Werkzeug: Teilauftrag an einen freien Klon (Schwester) übergeben und auf das Ergebnis warten. Ohne Rückfrage,
  * denn die Empfängerin lässt jede schreibende Aktion von ihrem Menschen bestätigen. Teilaufträge werden nicht
  * weiterdelegiert (keine Kreise, keine Ketten).
  */
 class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> String, private val inDelegatedRun: () -> Boolean) : Tool {
     override val name = "delegate_task"
-    override val description = "Übergibt einen in sich geschlossenen Teilauftrag an eine freie Schwester-Instanz von CLAUDiA (eigenes Modell, eigener " +
+    override val description = "Übergibt einen in sich geschlossenen Teilauftrag an einen freien Klon (Schwester-Instanz) von CLAUDiA (eigenes Modell, eigener " +
         "Arbeitsordner, läuft parallel) und wartet auf ihr Ergebnis. Ohne instance wird die erste freie (ready) Instanz gewählt. " +
         "Ist sie nach wait_seconds nicht fertig, kommt die task_id zurück – dann delegate_result."
     override val parameters = params("task" to str("Teilauftrag, ohne Vorwissen verständlich (Ziel, Ordner, gewünschtes Ergebnis)"),
-        "instance" to str("Instanz-ID der Schwester (optional)"), "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
+        "instance" to str("Klon-ID der Schwester (optional)"), "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
         required = listOf("task"))
     override fun confirmation(args: JSONObject): ConfirmRequest? = null
 
@@ -58,8 +58,8 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         val want = args.optString("instance").takeIf { it.isNotBlank() }
         val candidates = net.peers.value.filter { if (want != null) it.id == want else it.ready }
         if (candidates.isEmpty()) return ToolOutput(
-            if (want != null) "Schwester-Instanz „$want“ nicht verbunden. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine" }}"
-            else "Keine freie Schwester-Instanz. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine – weitere CLAUDiA starten" }}",
+            if (want != null) "Klon „$want“ nicht verbunden. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine" }}"
+            else "Kein freier Klon. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine – weitere CLAUDiA starten" }}",
             isError = true)
         val errors = mutableListOf<String>()
         for (p in candidates) {
@@ -69,15 +69,15 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
             } catch (e: Exception) { errors += "${p.id}: ${e.message}"; continue }
             return result(p.id, follow(net, p.id, first, (wait - SLICE_S).coerceAtLeast(0)))
         }
-        return ToolOutput("Keine Schwester-Instanz hat übernommen – ${errors.joinToString("; ")}", isError = true)
+        return ToolOutput("Kein Klon hat übernommen – ${errors.joinToString("; ")}", isError = true)
     }
 }
 
 /** Agent-Werkzeug: Ergebnis eines übergebenen Teilauftrags abholen. */
 class DelegateResultTool(private val net: PeerNetwork) : Tool {
     override val name = "delegate_result"
-    override val description = "Holt Stand bzw. Ergebnis eines mit delegate_task an eine Schwester-Instanz übergebenen Teilauftrags."
-    override val parameters = params("instance" to str("Instanz-ID der Schwester"), "task_id" to str("task_id aus delegate_task"),
+    override val description = "Holt Stand bzw. Ergebnis eines mit delegate_task an einen Klon übergebenen Teilauftrags."
+    override val parameters = params("instance" to str("Klon-ID der Schwester"), "task_id" to str("task_id aus delegate_task"),
         "wait_seconds" to int("Wartezeit, solange er läuft (Standard 30, höchstens 900)"), required = listOf("instance", "task_id"))
     override fun confirmation(args: JSONObject): ConfirmRequest? = null
 

@@ -63,7 +63,7 @@ class DarkPixelTest {
         rule.setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
         rule.waitForIdle()
         // Karten starten eingeklappt – zum Prüfen der Schrift aufklappen
-        listOf("MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA").forEach { rule.onNodeWithContentDescription("Ausklappen: $it").performClick() }
+        listOf("MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)").forEach { rule.onNodeWithContentDescription("Ausklappen: $it").performClick() }
         rule.waitForIdle()
         val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", c.server.url, "· Ollama nicht erreichbar",
             "· LM Studio nicht erreichbar", "· Ohne Key:", "Cerebras", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")

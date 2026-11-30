@@ -76,7 +76,9 @@ data class CatalogProvider(
  * Hintergrund der Live-Katalog von awesome-freellm-apis geladen (`status.json`, Fallback `README.md`) und mit den
  * Einträgen des Nutzers zusammengeführt. Ohne Netz und ohne Cache gelten die eingebauten [DEFAULTS].
  */
-class FreeCatalog(val file: File, private val http: Http, private val now: () -> Long = System::currentTimeMillis) {
+class FreeCatalog(val file: File, private val http: Http, private val now: () -> Long = System::currentTimeMillis,
+                  /** Editierbare Katalog-Quellen (`catalog_sources.txt` neben `providers.json`). */
+                  val sources: CatalogSources = CatalogSources(File(file.parentFile ?: File("."), "catalog_sources.txt"))) {
     private val _providers = MutableStateFlow(load())
     val providers: StateFlow<List<CatalogProvider>> = _providers
     @Volatile var updatedAt: String? = null; private set
@@ -93,7 +95,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
     }
 
     @Synchronized fun save() {
-        val o = JSONObject().put("_hinweis", HINT).put("catalog_url", STATUS_URL).putOpt("catalog_updated_at", updatedAt).put("source", source)
+        val o = JSONObject().put("_hinweis", HINT).put("catalog_sources", sources.file.path).putOpt("catalog_updated_at", updatedAt).put("source", source)
             .put("saved_ms", now()).put("providers", JSONArray(_providers.value.map { it.toJson() }))
         runCatching {
             file.parentFile?.mkdirs()
@@ -106,20 +108,30 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
      * Live-Katalog holen und einarbeiten. true = Anbieterliste hat sich geändert. Netzfehler lassen den Cache unverändert.
      */
     fun refresh(): Boolean {
-        val status = http.get(STATUS_URL, timeoutMs = 8000)?.takeIf { it.status == 200 }?.body
-        val readme = http.get(README_URL, timeoutMs = 8000)?.takeIf { it.status == 200 }?.body
-        val fromStatus = status?.let { runCatching { parseStatus(it) }.getOrNull() }?.takeIf { it.isNotEmpty() }
-        val fromReadme = readme?.let { runCatching { parseReadmeProviders(it) }.getOrNull() }?.takeIf { it.isNotEmpty() }
+        val active = sources.enabled()
+        val loaded = mutableListOf<String>()
+        fun fetch(src: CatalogSources.Source): String? = (if (src.url.startsWith("file:")) runCatching { File(java.net.URI(src.url)).readText() }.getOrNull()
+            else http.get(src.url, timeoutMs = 8000)?.takeIf { it.status == 200 }?.body)
+        // Statusquellen: Anbieter aller erreichbaren Quellen zusammenführen (frühere Quelle gewinnt je Slug)
+        var updated: String? = null
+        val fromStatus = active.filter { it.type == CatalogSources.Type.STATUS }.flatMap { src ->
+            val body = fetch(src) ?: return@flatMap emptyList()
+            val list = runCatching { parseStatus(body) }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) { loaded += src.label; updated = updated ?: runCatching { JSONObject(body).optString("catalog_updated_at") }.getOrNull()?.takeIf { it.isNotBlank() } }
+            list
+        }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
+        val readmes = active.filter { it.type == CatalogSources.Type.README }.mapNotNull { src -> fetch(src)?.also { loaded += src.label } }
+        val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val base = fromStatus ?: fromReadme ?: return false
-        val models = readme?.let { runCatching { parseReadmeModels(it) }.getOrNull() }.orEmpty()
+        val models = readmes.map { runCatching { parseReadmeModels(it) }.getOrNull().orEmpty() }.fold(emptyMap<String, List<CatalogModel>>()) { a, m -> m + a }
         val fresh = base.map { p ->
             val ms = models[p.name].orEmpty()
             p.copy(models = ms.ifEmpty { p.models }, anonymous = p.anonymous || ms.any { it.anonymous })
         }
         val before = _providers.value
         _providers.value = merge(before, fresh)
-        updatedAt = status?.let { runCatching { JSONObject(it).optString("catalog_updated_at") }.getOrNull() }?.takeIf { it.isNotBlank() } ?: updatedAt
-        source = listOfNotNull("status.json".takeIf { fromStatus != null }, "README.md".takeIf { readme != null }).joinToString(" + ")
+        updatedAt = updated ?: updatedAt
+        source = loaded.distinct().joinToString(" + ")
         save()
         return _providers.value != before
     }
@@ -147,8 +159,8 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
     fun remove(slug: String) { _providers.value = _providers.value.filter { it.slug != slug || it.source != CatalogProvider.SOURCE_USER }; save() }
 
     companion object {
-        const val STATUS_URL = "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/status.json"
-        const val README_URL = "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/README.md"
+        const val STATUS_URL = CatalogSources.STATUS_URL
+        const val README_URL = CatalogSources.README_URL
         const val HINT = "Free-LLM-Anbieter für CLAUDiA (aus awesome-freellm-apis, beim Start aktualisiert). Bearbeitbar: \"enabled\": false " +
             "deaktiviert einen Anbieter, \"edited\": true schützt einen Eintrag vor dem Überschreiben, eigene Endpunkte mit \"source\": \"user\". " +
             "Keys gehören nicht hierher, sondern in Umgebungsvariablen (key_env) oder config.properties (provider.<slug>.key)."

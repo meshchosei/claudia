@@ -12,7 +12,7 @@
 ```
 
 Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
-**bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für Claude Code.
+**bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für jedes MCP-fähige Programm.
 
 ## Installation
 ```bash
@@ -42,6 +42,10 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    `ZAI_API_KEY`, `OPENROUTER_API_KEY` …, allgemein `<ANBIETER>_API_KEY`), aus Shell-Dateien oder in der Karte
    „Modell-Erkennung“ → ANBIETER (gespeichert als `provider.<slug>.key` in `config.properties`, 0600). Dort auch:
    Anbieter an/aus und **Eigener Endpunkt** (OpenAI-kompatible URL + optional Key + Modell).
+   **Katalog-Quellen** stehen frei editierbar in `~/.config/claudia/catalog_sources.txt` (bzw. Karte „Modell-Erkennung“ →
+   „Katalog-Quellen“): eine Quelle je Zeile `status <url>` (JSON im `status.json`-Format) oder `readme <url>` (Markdown),
+   `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
+   ist man offline, arbeitet CLAUDiA mit Cache, eigenen Endpunkten, Ollama/LM Studio und lokalen CLIs weiter.
 
 Das Modell-Dropdown ist nach Fähigkeit und Verfügbarkeit gruppiert: **Lokal** → **Kostenlos mit Key · Tools & Coding** →
 **Anonym · ohne Anmeldung** → **Weitere kostenlose** → kostenpflichtig; je Modell Kennzeichen `Tools`, `Coding`, `Reasoning`,
@@ -97,24 +101,39 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 | Dateien schreiben/ändern, alle anderen Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
 
-## Claude Code ↔ CLAUDiA
-CLAUDiA startet einen MCP-Server auf `http://127.0.0.1:47920/mcp` (nur lokal, Bearer-Token, fremde Origins abgewiesen).
-In der Karte „Claude Code ↔ CLAUDiA“ kopiert ein Klick den fertigen Befehl:
+## MCP-Server (eingehend)
+CLAUDiA ist selbst ein MCP-Server auf `http://127.0.0.1:47920/mcp` (nur lokal, Bearer-Token, fremde Origins abgewiesen) –
+für **jedes** MCP-fähige Programm: Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiA-Klone. Die Karte
+„MCP-SERVER (EINGEHEND)“ zeigt URL und Token (je mit Kopier-Knopf) und kopiert eine allgemeine `mcpServers`-JSON-Konfiguration.
+Beispiel Claude Code:
 ```bash
 claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
 ```
-Werkzeuge für Claude Code: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review`
-(erscheint in der Karte „Hinweise von Claude Code“ und lässt sich per Klick an CLAUDiA übergeben).
+Werkzeuge: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review` (erscheint als Hinweis
+in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_hello`, `delegate_task`.
+
+## Gedächtnis (3 Stufen, token-sparsam)
+1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
+   je höchstens 40 kurze Stichpunkte (älteste fallen weg, Geheimnisse geschwärzt). Beides steht kompakt im System-Prompt.
+   Der Agent pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
+   Die Dateien lassen sich auch von Hand bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
+2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
+   vollständig (ältere Werkzeug-Ergebnisse darin als Einzeiler); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
+   einer Zusammenfassung von höchstens 5 Zeilen verdichtet.
+3. **Sitzungsarchiv:** Abgeschlossene Sitzungen („Neu“ bzw. Beenden) landen als JSON-Lines unter
+   `~/.local/share/claudia/history/` (0600, Geheimnisse geschwärzt, höchstens 500 Sitzungen). Das lesende Werkzeug
+   `search_history(query)` schlägt darin gezielt nach.
 
 ## Externe MCP-Server
 Bekannte lokale Server (meshchōsei auf `127.0.0.1:47913`) werden automatisch geprüft. Weitere in
 `~/.config/claudia/config.properties`: `mcp.<name>.url=…` und `mcp.<name>.token=…`.
 
-## Mehrere Instanzen, LAN & Internet
-- **Auf einem Rechner:** Jede weitere CLAUDiA nimmt automatisch den nächsten freien Port `127.0.0.1:47920..47929` und trägt
+## Klone (Schwestern), LAN & Internet
+Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLAUDiAs, die einander Teilaufträge geben.
+- **Auf einem Rechner:** Jeder weitere CLAUDiA-Klon nimmt automatisch den nächsten freien Port `127.0.0.1:47920..47929` und trägt
   Port + Token in `~/.config/claudia/instances/` ein (0600, tote Einträge per PID-Prüfung entfernt). Instanzen begrüßen
   sich per MCP-Handshake `claudia_hello` und übergeben einander Teilaufträge mit `delegate_task` / `delegate_result`.
-- **LAN-Modus** (Karte „CLAUDiA-INSTANZEN“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
+- **LAN-Modus** (Karte „CLAUDiA-KLONE“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
   sonst nur auf `127.0.0.1`. Zugriff immer nur mit Bearer-Token; nach 20 falschen Tokens in 10 Minuten wird ein Absender
   vorübergehend abgewiesen.
 - **UDP-LAN-Discovery** auf Port `47930`: Instanzen im LAN-Modus kündigen sich alle 10 s per Broadcast an – nur
@@ -122,9 +141,14 @@ Bekannte lokale Server (meshchōsei auf `127.0.0.1:47913`) werden automatisch ge
 - **Team-Secret** (gleiches Passwort auf allen Rechnern, mind. 8 Zeichen): Daraus wird per HMAC-SHA256 ein Team-Token
   abgeleitet, das alle Team-Mitglieder akzeptieren; jede Ankündigung trägt einen HMAC-Nachweis. Gleiches Team → automatische
   Kopplung. Ohne Team-Secret erscheint eine gefundene Instanz mit einem Feld für ihren Token (einmalig, wird gespeichert).
-- **Remote-Instanz (IP : Port) hinzufügen:** exakte IP-Adresse/Domain, Port und Bearer-Token; „Testen“ prüft per
+- **Remote-Klon (IP : Port) hinzufügen:** exakte IP-Adresse/Domain, Port und Bearer-Token; „Testen“ prüft per
   `claudia_hello`, gespeichert in `~/.config/claudia/remotes.json` (0600) und danach für `delegate_task` nutzbar.
   Statt Host geht auch eine `https://…`-Adresse (z. B. hinter einem TLS-Proxy).
+- **Headless-Klon** (`claudia --headless [--port <n>] [--name <name>] [--local]`): CLAUDiA ohne Fenster als schlanker
+  Hintergrund-Klon – MCP-Server, LAN-Discovery (Standard: im LAN erreichbar; `--local` = nur `127.0.0.1`), LLM-Pool und
+  `delegate_task`; ideal für Linux-Mini-Server. `--name` wird zur Klon-ID. Das Token steht in `~/.config/claudia/config.properties`
+  (`mcp_token`) und wird nie ausgegeben; mit gleichem Team-Secret koppeln Klone automatisch. Da niemand am Gerät freigeben kann,
+  lehnt ein Headless-Klon alle Aktionen mit Freigabepflicht (Schreiben, kritische Befehle) ab – Lesen, Recherche und LLM-Arbeit laufen.
 - **Achtung:** Die Verbindung ist einfaches HTTP. Tokens gehen im LAN unverschlüsselt über das Netz; über das Internet nur
   per VPN/SSH-Tunnel oder hinter einem TLS-Proxy (`https://`) koppeln, nie den Port ungeschützt freigeben.
 

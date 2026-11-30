@@ -92,7 +92,7 @@ const val STATUS_BUSY = "busy"
 
 /**
  * Schwester-Instanzen per MCP-Handshake: für jeden Eintrag in [registry] (lokal) und jedes Ziel aus [extra] (LAN mit
- * Team-Token, Remote-Instanzen mit Token) `claudia_hello` aufrufen – mit den eigenen Daten, damit auch die Gegenseite uns
+ * Team-Token, Remote-Klonen mit Token) `claudia_hello` aufrufen – mit den eigenen Daten, damit auch die Gegenseite uns
  * sofort kennt. Nicht antwortende Instanzen fallen aus der Liste.
  */
 class PeerNetwork(

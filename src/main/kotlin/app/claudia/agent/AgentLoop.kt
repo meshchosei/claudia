@@ -25,6 +25,8 @@ class AgentLoop(
     private val history: History,
     private val systemPrompt: () -> String,
     private val maxSteps: Int = DEFAULT_MAX_STEPS,
+    /** Nachrichten im Volltext je Anfrage (gleitendes Fenster, ältere → Rolling Summary); siehe [ContextWindow]. */
+    private val window: Int = ContextWindow.WINDOW,
 ) {
     companion object {
         /** Modell-Runden je Nutzerauftrag – genug für Lesen → Schreiben → Bauen/Testen → Nachbessern (mindestens 25). */
@@ -70,7 +72,7 @@ class AgentLoop(
         val schemas = if (model.tools) tools.schemas() else JSONArray()
         repeat(maxSteps) {
             coroutineContext.ensureActive()
-            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) + conversation
+            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) + ContextWindow.build(conversation, window)
             val reply = llm.complete(model, msgs, schemas).let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)

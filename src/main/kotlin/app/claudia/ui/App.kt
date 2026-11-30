@@ -422,7 +422,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
                 ReviewsCard(app)
                 WorkspaceCard(app, pickFolder)
                 McpServersCard(app)
-                BridgeCard(app)
+                IncomingMcpCard(app)
                 ModelNotesCard(app)
                 InstancesCard(app)
             }
@@ -725,29 +725,40 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
         dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Abbrechen")) } })
 }
 
+/**
+ * Eingehender MCP-Server dieser CLAUDiA – neutral für jedes MCP-fähige Programm (Claude Code, Codex, Cursor, eigene Skripte,
+ * andere CLAUDiA-Klone): URL und Bearer-Token zum Kopieren, dazu eine allgemeine `mcpServers`-Konfiguration.
+ */
 @Composable
-private fun BridgeCard(app: Claudia) {
+private fun IncomingMcpCard(app: Claudia) {
     val b = LocalBauhaus.current
     var copied by remember { mutableStateOf<String?>(null) }
     val running = app.server.running
-    Card("CLAUDE CODE ↔ CLAUDiA", Color(0xFF141414), alert = !running) {
+    val token = app.config.mcpToken
+    Card(INCOMING_MCP_CARD, Color(0xFF141414), alert = !running) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (running) b.green else b.red))
             Spacer(Modifier.width(6.dp))
-            Text(if (running) app.server.url else tr("MCP-Server aus (Port {0} belegt?)", app.server.port), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(if (running) app.server.url else tr("MCP-Server aus (Port {0} belegt?)", app.server.port), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                modifier = Modifier.weight(1f))
+            if (running) SmallIcon(Icons.Filled.ContentCopy, tr("URL kopieren"), b.muted) { copy(app.server.url); copied = "URL" }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Bearer-Token: {0}", "••••" + token.takeLast(4)), fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            SmallIcon(Icons.Filled.ContentCopy, tr("Token kopieren"), b.muted) { copy(token); copied = "Token" }
+        }
+        Text(tr("Jedes MCP-fähige Programm kann sich verbinden – z. B. Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiA-Klone (HTTP, Header Authorization: Bearer <Token>)."),
+            fontSize = 11.sp, color = b.muted)
         Text(tr("Werkzeuge: {0}", "get_claudia_status, get_claudia_history, post_claudia_review, claudia_hello, delegate_task"), fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
-        // Schmale Spalte: Knöpfe untereinander, volle Breite
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { copy(McpServer.claudeCodeCommand(app.server.url, app.config.mcpToken)); copied = tr("Befehl") }, shape = Square, enabled = running,
-                modifier = Modifier.fillMaxWidth()) { Text(tr("claude mcp add kopieren"), fontSize = 12.sp, maxLines = 1) }
-            OutlinedButton(onClick = { copy(McpServer.mcpJson(app.server.url, app.config.mcpToken)); copied = ".mcp.json" }, shape = Square, enabled = running,
-                modifier = Modifier.fillMaxWidth()) { Text(tr(".mcp.json kopieren"), fontSize = 12.sp, maxLines = 1) }
-        }
-        copied?.let { Text(tr("{0} in die Zwischenablage kopiert (enthält das Token).", it), fontSize = 11.sp, color = b.green) }
+        OutlinedButton(onClick = { copy(McpServer.mcpJson(app.server.url, token)); copied = tr("Konfiguration") }, shape = Square, enabled = running,
+            modifier = Modifier.fillMaxWidth()) { Text(tr("JSON-Konfiguration kopieren"), fontSize = 12.sp, maxLines = 1) }
+        copied?.let { Text(tr("{0} in die Zwischenablage kopiert.", it), fontSize = 11.sp, color = b.green) }
     }
 }
+
+/** Titel der Karte des eingehenden MCP-Servers. */
+const val INCOMING_MCP_CARD = "MCP-SERVER (EINGEHEND)"
 
 /** Modell-Erkennung: Hinweise, Anbieter des Free-LLM-Katalogs (Key-Feld, an/aus) und eigener Endpunkt. */
 @Composable
@@ -762,6 +773,9 @@ private fun ModelNotesCard(app: Claudia) {
     var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
+    var sourcesOpen by remember { mutableStateOf(false) }
+    var sourcesText by remember { mutableStateOf("") }
+    var sourcesErr by remember { mutableStateOf<List<String>>(emptyList()) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
     Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
@@ -802,12 +816,35 @@ private fun ModelNotesCard(app: Claudia) {
         Text(if (custom) tr("▲ Eigener Endpunkt") else tr("▼ Eigener Endpunkt (URL + Key + Modell)"), fontSize = 12.sp, color = b.blue,
             modifier = Modifier.clickable { custom = !custom })
         if (custom) CustomEndpointForm(app) { custom = false }
+        Spacer(Modifier.height(4.dp))
+        Text(if (sourcesOpen) tr("▲ Katalog-Quellen") else tr("▼ Katalog-Quellen (URLs bearbeiten)"), fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.clickable { sourcesOpen = !sourcesOpen; if (sourcesOpen) { sourcesText = app.catalogSourcesText(); sourcesErr = emptyList() } })
+        if (sourcesOpen) CatalogSourcesEditor(sourcesText, { sourcesText = it }, sourcesErr) {
+            sourcesErr = app.saveCatalogSources(sourcesText); if (sourcesErr.isEmpty()) sourcesOpen = false
+        }
         Spacer(Modifier.height(6.dp))
         Text(tr("Katalog: awesome-freellm-apis") + (app.catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: tr(" · eingebaut")) +
             tr(". Bearbeitbar in {0}; Keys in config.properties (nur für dich lesbar).", app.catalog.file.path.replace(System.getProperty("user.home"), "~")),
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/** Editor für `catalog_sources.txt`: eine Quelle je Zeile (`status|readme <url>`), `#` schaltet ab. */
+@Composable
+private fun CatalogSourcesEditor(text: String, onText: (String) -> Unit, errors: List<String>, onSave: () -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."), fontSize = 10.sp, color = b.muted)
+        OutlinedTextField(text, onText, shape = Square, colors = fieldColors(), minLines = 4, maxLines = 10,
+            textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = CATALOG_SOURCES_FIELD })
+        errors.forEach { Text(it, fontSize = 11.sp, color = b.red) }
+        OutlinedButton(onClick = onSave, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Quellen speichern & neu laden"), fontSize = 12.sp) }
+    }
+}
+
+/** Kennung des Editors für die Katalog-Quellen (Tests). */
+const val CATALOG_SOURCES_FIELD = "Katalog-Quellen"
 
 /** Formular „Eigener Endpunkt“: OpenAI-kompatible URL, optional Key, Modell. */
 @Composable
@@ -834,7 +871,7 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
     }
 }
 
-/** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Instanz hinzufügen“. */
+/** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Klon hinzufügen“. */
 @Composable
 private fun InstancesCard(app: Claudia) {
     val b = LocalBauhaus.current
@@ -847,11 +884,11 @@ private fun InstancesCard(app: Claudia) {
     var hasSecret by remember { mutableStateOf(app.team() != null) }
     var copied by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
-    Card("CLAUDiA-INSTANZEN (${peers.size + 1})", b.green, key = "CLAUDiA-INSTANZEN", trailing = {
+    Card("CLAUDiA-KLONE (${peers.size + 1})", b.green, key = "CLAUDiA-KLONE", trailing = {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
         Text(tr("Diese: {0} · Port {1}", app.instances.selfId, app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        if (peers.isEmpty()) Text(tr("Keine Schwester-Instanz. Eine weitere CLAUDiA nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
+        if (peers.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
             "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
         peers.forEach { p ->
             Spacer(Modifier.height(6.dp))
@@ -869,7 +906,7 @@ private fun InstancesCard(app: Claudia) {
                 Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.removeRemote(r) })
             }
         }
-        // gespeicherte, aber gerade nicht erreichbare Remote-Instanzen
+        // gespeicherte, aber gerade nicht erreichbare Remote-Klonen
         remotes.filter { r -> peers.none { it.url == r.url } }.forEach { r ->
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -910,12 +947,12 @@ private fun InstancesCard(app: Claudia) {
 
         // ---- Remote
         Spacer(Modifier.height(6.dp))
-        Text((if (addOpen) "▲ " else "▼ ") + tr("Remote-Instanz (IP : Port) hinzufügen"), fontSize = 12.sp, color = b.blue, modifier = Modifier.clickable { addOpen = !addOpen })
+        Text((if (addOpen) "▲ " else "▼ ") + tr("Remote-Klon (IP : Port) hinzufügen"), fontSize = 12.sp, color = b.blue, modifier = Modifier.clickable { addOpen = !addOpen })
         if (addOpen) RemoteForm(app) { addOpen = false }
     }
 }
 
-/** Gefundene LAN-Instanz: Status und Feld für ihren Token (einmalig, wird als Remote-Instanz gespeichert). */
+/** Gefundene LAN-Instanz: Status und Feld für ihren Token (einmalig, wird als Remote-Klon gespeichert). */
 @Composable
 private fun LanPairRow(app: Claudia, f: LanInstance) {
     val b = LocalBauhaus.current
@@ -945,7 +982,7 @@ private fun LanPairRow(app: Claudia, f: LanInstance) {
     }
 }
 
-/** „Remote-Instanz (IP : Port) hinzufügen“: Adresse/Domain, Port, Bearer-Token; Testen + Hinzufügen. */
+/** „Remote-Klon (IP : Port) hinzufügen“: Adresse/Domain, Port, Bearer-Token; Testen + Hinzufügen. */
 @Composable
 private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
     val b = LocalBauhaus.current

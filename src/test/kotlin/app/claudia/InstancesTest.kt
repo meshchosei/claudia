@@ -80,7 +80,7 @@ class InstancesTest {
         val c = instance(dir, port = base)
         assertTrue(c.startServer())
         assertTrue("Port ${c.server.actualPort}", c.server.actualPort in base + 1..base + 9)
-        assertTrue(c.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("Port ${c.server.actualPort}") && it.text.contains("weitere CLAUDiA-Instanz") })
+        assertTrue(c.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("Port ${c.server.actualPort}") && it.text.contains("weiterer CLAUDiA-Klon") })
         val f = File(dir, "${c.instances.selfId}.json")
         val e = InstanceEntry.parse(JSONObject(f.readText()))!!
         assertEquals(c.server.actualPort, e.port)
@@ -139,11 +139,11 @@ class InstancesTest {
         assertEquals(a.instances.selfId, found.id); assertTrue(found.ready); assertEquals(a.server.actualPort, found.port)
         assertEquals(b.instances.selfId, a.peers.peers.value.single().id)
         // in System-Prompt und Status sichtbar, Verbindung als Systemzeile im Gespräch
-        assertTrue(b.systemPrompt().contains("Schwester-Instanzen (gleichwertige CLAUDiAs auf diesem Rechner): ${a.instances.selfId} (Port ${a.server.actualPort}, ready"))
+        assertTrue(b.systemPrompt().contains("Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote): ${a.instances.selfId} (Port ${a.server.actualPort}, ready"))
         assertTrue(b.systemPrompt().contains("delegate_task"))
         assertEquals(a.instances.selfId, b.statusJson().getJSONArray("sister_instances").getJSONObject(0).getString("id"))
-        repeat(50) { if (b.history.events.value.none { it.text.startsWith("Schwester-Instanz ${a.instances.selfId} verbunden") }) delay(20) }
-        assertTrue(b.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.startsWith("Schwester-Instanz ${a.instances.selfId} verbunden") })
+        repeat(50) { if (b.history.events.value.none { it.text.startsWith("Klon ${a.instances.selfId} verbunden") }) delay(20) }
+        assertTrue(b.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.startsWith("Klon ${a.instances.selfId} verbunden") })
 
         // ohne Modell meldet eine Instanz „busy“; beendete Instanz fällt heraus
         val c = instance(dir, withModel = false); assertTrue(c.startServer())
@@ -173,7 +173,7 @@ class InstancesTest {
         // Teilauftrag lief sichtbar im Gespräch der Schwester
         val prompt = worker.history.events.value.first { it.kind == HistoryEvent.Kind.PROMPT }
         assertTrue(prompt.text.startsWith("[Teilauftrag von CLAUDiA-Instanz ${boss.instances.selfId}]") && prompt.text.contains("Zähle die Kotlin-Dateien"))
-        assertTrue(worker.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("von Schwester-Instanz ${boss.instances.selfId} übernommen") })
+        assertTrue(worker.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("von Klon ${boss.instances.selfId} übernommen") })
         // Kein Werkzeug fragt beim Auftraggeber nach
         assertNull(boss.tools["delegate_task"]!!.confirmation(JSONObject().put("task", "x")))
     }
@@ -195,7 +195,7 @@ class InstancesTest {
         val second = boss.tools["delegate_task"]!!.run(JSONObject().put("task", "Noch was").put("instance", worker.instances.selfId).put("wait_seconds", 0))
         assertTrue(second.text, second.isError && second.text.contains("busy"))
         val none = boss.tools["delegate_task"]!!.run(JSONObject().put("task", "Noch was"))
-        assertTrue(none.text, none.isError && none.text.contains("Keine freie Schwester-Instanz"))
+        assertTrue(none.text, none.isError && none.text.contains("Kein freier Klon"))
 
         gate.complete(Unit)
         val res = boss.tools["delegate_result"]!!.run(JSONObject().put("instance", worker.instances.selfId).put("task_id", taskId).put("wait_seconds", 20))
@@ -211,7 +211,7 @@ class InstancesTest {
         a.startServer()
         // keine Schwester bekannt
         val alone = a.tools["delegate_task"]!!.run(JSONObject().put("task", "x"))
-        assertTrue(alone.isError && alone.text.contains("Keine freie Schwester-Instanz"))
+        assertTrue(alone.isError && alone.text.contains("Kein freier Klon"))
         // Kreis: Auftrag stammt von dieser Instanz selbst
         try { a.acceptDelegated("x", "cfremd", listOf(a.instances.selfId)); fail() } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("Kreis")) }
         try { a.acceptDelegated(" ", "cfremd", emptyList()); fail() } catch (e: IllegalArgumentException) { }

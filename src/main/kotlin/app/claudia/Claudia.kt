@@ -2,6 +2,8 @@ package app.claudia
 
 import app.claudia.i18n.tr
 import app.claudia.agent.AgentLoop
+import app.claudia.agent.MemoryStore
+import app.claudia.agent.SessionArchive
 import app.claudia.agent.History
 import app.claudia.agent.HistoryEvent
 import app.claudia.core.Config
@@ -84,6 +86,13 @@ class Claudia(
     instanceAlive: (Long) -> Boolean = InstanceRegistry.Companion::pidAlive,
     /** Abstand der automatischen Handshakes mit Schwester-Instanzen. */
     private val peerIntervalMs: Long = 15_000,
+    /** Sitzungsarchiv für search_history; Standard `~/.local/share/claudia/history` (bei Test-Konfigurationen daneben). */
+    archiveDir: File = if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile) SessionArchive.defaultDir()
+        else File(config.dir, "history"),
+    /** Kennung dieser Instanz (z. B. `--name` im Headless-Modus); Standard: zufällig. */
+    instanceId: String? = null,
+    /** MCP-Server immer im LAN (z. B. `--headless`), unabhängig von der gespeicherten Einstellung. */
+    private val forceLan: Boolean = false,
 ) {
     val history = History()
 
@@ -132,11 +141,14 @@ class Claudia(
     private val runner = ProcessRunner { _workspace.value }
     private val guard = FileGuard({ _workspace.value }, scratch = scratchDir)
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
+    /** Gedächtnis: Kurz-Gedächtnis (global + Projekt) und durchsuchbares Sitzungsarchiv. */
+    val memory = MemoryStore(File(config.dir, "memory.md")) { _workspace.value }
+    val archive = SessionArchive(archiveDir)
     // ---- Mehrere Instanzen: Verzeichnis, Handshake, Arbeitsteilung
-    val instances = InstanceRegistry(instancesDir, alive = instanceAlive)
+    val instances = if (instanceId != null) InstanceRegistry(instancesDir, selfId = instanceId, alive = instanceAlive) else InstanceRegistry(instancesDir, alive = instanceAlive)
     val peers = PeerNetwork(instances, http, ::helloJson, extra = ::extraTargets)
 
-    // ---- LAN & Internet: Team-Secret, UDP-Discovery, Remote-Instanzen
+    // ---- LAN & Internet: Team-Secret, UDP-Discovery, Remote-Klonen
     @Volatile private var teamCache: Pair<String, app.claudia.peer.Team>? = null
     /** Team aus dem gespeicherten Team-Secret (null = keins oder zu kurz). */
     fun team(): app.claudia.peer.Team? {
@@ -152,7 +164,7 @@ class Claudia(
         app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
             if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis())
 
-    /** Weitere Handshake-Ziele: Team-Mitglieder im LAN (Team-Token) und gespeicherte Remote-Instanzen (eigener Token). */
+    /** Weitere Handshake-Ziele: Team-Mitglieder im LAN (Team-Token) und gespeicherte Remote-Klonen (eigener Token). */
     private fun extraTargets(): List<app.claudia.peer.PeerTarget> {
         val local = instances.others().map { it.id }.toSet()
         val t = team()
@@ -180,20 +192,20 @@ class Claudia(
         scope.launch { runCatching { lan.send(); peers.refresh() } }
     }
 
-    /** Remote-Instanz dauerhaft hinzufügen (vorher am besten [testRemote]). */
+    /** Remote-Klon dauerhaft hinzufügen (vorher am besten [testRemote]). */
     fun addRemote(r: app.claudia.peer.RemoteInstance) {
         remotes.add(r)
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Instanz {0} hinzugefügt", r.url))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} hinzugefügt", r.url))
         scope.launch { runCatching { peers.refresh() } }
     }
 
     fun removeRemote(r: app.claudia.peer.RemoteInstance) {
         remotes.remove(r.url)
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Instanz {0} entfernt", r.url))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} entfernt", r.url))
         scope.launch { runCatching { peers.refresh() } }
     }
 
-    /** Handshake mit einer (noch nicht gespeicherten) Remote-Instanz → Peer oder Fehler. */
+    /** Handshake mit einer (noch nicht gespeicherten) Remote-Klon → Peer oder Fehler. */
     suspend fun testRemote(r: app.claudia.peer.RemoteInstance): Result<Peer> = withContext(Dispatchers.IO) {
         runCatching { peers.hello(app.claudia.peer.PeerTarget(r.url, r.token, app.claudia.peer.PeerKind.REMOTE, label = r.name)) }
     }
@@ -205,7 +217,8 @@ class Claudia(
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
-        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)))
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)) +
+        memory.tools() + archive.SearchTool())
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
@@ -215,7 +228,7 @@ class Claudia(
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
-    val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort, lan = { config.lanMode }, extraTokens = { listOfNotNull(team()?.token) })
+    val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort, lan = { forceLan || config.lanMode }, extraTokens = { listOfNotNull(team()?.token) })
 
     // ------------------------------------------------------------------ Start & Erkennung
 
@@ -225,8 +238,8 @@ class Claudia(
         peers.peers.collect { list ->
             val now = list.associateBy { it.id }
             (now.keys - known.keys).forEach { id -> val p = now.getValue(id)
-                history.add(HistoryEvent.Kind.SYSTEM, tr("Schwester-Instanz {0} verbunden ({1})", id, "${p.kindLabel()} ${p.host}:${p.port}" + (p.model?.let { ", $it" } ?: ""))) }
-            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, tr("Schwester-Instanz {0} nicht mehr erreichbar", id)) }
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} verbunden ({1})", id, "${p.kindLabel()} ${p.host}:${p.port}" + (p.model?.let { ", $it" } ?: ""))) }
+            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} nicht mehr erreichbar", id)) }
             known = now
         }
     }
@@ -270,13 +283,13 @@ class Claudia(
         }
         runCatching { instances.register(server.actualPort, config.mcpToken) }
         if (server.port != 0 && server.actualPort != server.port)
-            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server auf Port {0} (Port {1} belegt – weitere CLAUDiA-Instanz läuft)", server.actualPort, server.port))
+            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server auf Port {0} (Port {1} belegt – weiterer CLAUDiA-Klon läuft)", server.actualPort, server.port))
         return true
     }
 
     private var lanJob: Job? = null
 
-    fun shutdown() { job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel(); lan.stop(); runCatching { instances.unregister() }; server.stop() }
+    fun shutdown() { archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel(); lan.stop(); runCatching { instances.unregister() }; server.stop() }
 
     /** Externe MCP-Server prüfen; neu nötige Tokens als ruhige Systemzeile im Gespräch melden. */
     suspend fun refreshMcp() {
@@ -340,6 +353,23 @@ class Claudia(
 
     /** Oberflächensprache wechseln und dauerhaft speichern. */
     fun setLanguage(l: app.claudia.i18n.Lang) { app.claudia.i18n.I18n.lang = l; config.language = l.code }
+
+    /** Katalog-Quellen (`catalog_sources.txt`) als Text. */
+    fun catalogSourcesText(): String = catalog.sources.text()
+
+    /** Katalog-Quellen speichern, Katalog neu laden und Modelle neu erkennen; liefert Fehlermeldungen (leer = gespeichert). */
+    fun saveCatalogSources(text: String): List<String> {
+        val errors = catalog.sources.save(text)
+        if (errors.isNotEmpty()) return errors
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Katalog-Quellen gespeichert: {0} aktiv", catalog.sources.enabled().size))
+        scope.launch {
+            val changed = withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }
+            if (!changed && catalog.sources.enabled().isNotEmpty() && catalog.source.isBlank())
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Katalog-Quellen nicht erreichbar – CLAUDiA nutzt Cache, eigene Endpunkte, Ollama und lokale CLIs."))
+            discoverModels()
+        }
+        return emptyList()
+    }
 
     fun setProviderEnabled(slug: String, enabled: Boolean) { catalog.setEnabled(slug, enabled); scope.launch { discoverModels() } }
 
@@ -405,7 +435,7 @@ class Claudia(
             delegatedTasks.remove(id)
             error(if (_model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
         }
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Schwester-Instanz {1} übernommen", id, from))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Klon {1} übernommen", id, from))
         return t
     }
 
@@ -442,7 +472,14 @@ class Claudia(
     private val _chatFrom = MutableStateFlow(0L)
     val chatFrom: StateFlow<Long> = _chatFrom
 
-    fun newChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
+    /** Laufende Sitzung ins Archiv (search_history); danach nicht doppelt. */
+    @Synchronized fun archiveSession(): File? {
+        val f = runCatching { archive.save(agent.conversation.toList(), _workspace.value.path) }.getOrNull()
+        agent.conversation.clear()
+        return f
+    }
+
+    fun newChat() { if (!_busy.value) { archiveSession(); agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
 
     fun systemPrompt(): String {
         val ws = _workspace.value
@@ -474,8 +511,8 @@ class Claudia(
             Nennt der Nutzer eine MCP-URL (z. B. meshchōsei Android im WLAN, http://<IP>:47913/mcp) samt Token, binde sie direkt mit
             mcp_add_server ein (CLAUDiA fragt den Nutzer selbst) und nutze die Werkzeuge danach über mcp_call.
             Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
-            Schwester-Instanzen (gleichwertige CLAUDiAs auf diesem Rechner): $sisters
-            ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an eine freie (ready) Schwester-Instanz übergeben und das Ergebnis mit delegate_result abholen." else ""}
+            Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote): $sisters
+            ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an einen freien (ready) Klon übergeben und das Ergebnis mit delegate_result abholen." else ""}
             Eigene Modelle: list_available_models zeigt alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle; mit query_model
             kannst du einem davon direkt einen kurzen Prompt schicken (zweite Meinung, Vergleich mehrerer Modelle).
             Scratch-Ordner für Hilfsdateien: ${scratchDir.path} (lesen/schreiben ohne Rückfrage).
@@ -488,6 +525,10 @@ class Claudia(
             - Hilfsdateien nur im Scratch-Ordner anlegen, nie im Arbeitsordner des Nutzers.
             - Bevor du meldest, dass etwas läuft oder funktioniert, prüfe es (Ausgabe, job_status, Exit-Code).
             ${app.claudia.agent.AgentLoop.CODING_WORKFLOW.replace("\n", "\n            ")}
+            ${memory.promptBlock().replace("\n", "\n            ")}
+            Gedächtnis: Wichtige dauerhafte Fakten (Projektregeln, Pfade, Build-Befehle, Entscheidungen, Vorlieben des Nutzers) mit
+            remember_fact festhalten (scope project/global), Veraltetes mit forget_fact löschen. Von früheren Gesprächen siehst du nur
+            eine kurze Zusammenfassung – Details schlägst du mit search_history nach.
             Regeln: Erst lesen und verstehen (list_dir, read_file, search_files, git_status), dann gezielt ändern (edit_file bevorzugt,
             write_file nur für neue Dateien). Schreibende Aktionen und kritische Befehle bestätigt der Nutzer – lehnt er ab, nicht
             erneut versuchen. Keine Geheimnisse (Schlüssel, Tokens) ausgeben. Antworte knapp in der Sprache des Nutzers.

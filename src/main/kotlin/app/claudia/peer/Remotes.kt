@@ -44,7 +44,7 @@ data class RemoteInstance(val host: String, val port: Int, val token: String, va
     }
 }
 
-/** Dauerhafte Liste der Remote-Instanzen in `~/.config/claudia/remotes.json` (enthält Tokens → Rechte 0600). */
+/** Dauerhafte Liste der Remote-Klonen in `~/.config/claudia/remotes.json` (enthält Tokens → Rechte 0600). */
 class RemoteStore(val file: File) {
     private val _list = MutableStateFlow(load())
     val list: StateFlow<List<RemoteInstance>> = _list
