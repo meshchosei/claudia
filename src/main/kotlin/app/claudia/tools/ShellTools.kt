@@ -24,15 +24,27 @@ class ProcessRunner(private val workspace: () -> File) {
     }
 }
 
-class RunShellTool(private val runner: ProcessRunner) : Tool {
+class RunShellTool(private val runner: ProcessRunner,
+                   /** „Im Nutzerverzeichnis automatisch erlauben“ ([AutoAllow]). */
+                   private val autoAllow: () -> Boolean = { false },
+                   private val workspace: () -> File = { File(".") },
+                   private val home: File = File(System.getProperty("user.home"))) : Tool {
     override val name = "run_shell"
-    override val description = "Führt einen Shell-Befehl (bash -c) im Arbeitsordner aus. Lesende Befehle laufen direkt, alles andere nur nach Bestätigung des Nutzers. Zeitlimit 60 s."
+    override val description = "Führt einen Shell-Befehl (bash -c) im Arbeitsordner aus. Lesende Befehle laufen direkt; Bauen, Testen und Arbeiten im Arbeitsordner meist auch " +
+        "(je nach Einstellung). sudo/Root, Systempfade, destruktive Befehle (rm -r, dd, mkfs …) und Fernzugriff nur nach Bestätigung des Nutzers. Zeitlimit 60 s."
     override val parameters = params("command" to str("Befehl, z. B. „ls -la“ oder „./gradlew test“"), required = listOf("command"))
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val c = args.getString("command")
         return when (CommandSafety.classify(c)) {
             CommandSafety.Level.READ -> null
-            CommandSafety.Level.WRITE -> ConfirmRequest(name, tr("Befehl ausführen"), c, grants = CommandSafety.grantKeys(c)?.map { "run_shell:$it" }?.toSet() ?: emptySet())
+            CommandSafety.Level.WRITE -> {
+                val reason = if (autoAllow()) AutoAllow.shellReason(c, workspace(), home) ?: return null else null
+                when {
+                    reason?.critical == true -> ConfirmRequest(name, tr("Befehl ausführen – {0}", tr(reason.text)), c, critical = true)
+                    else -> ConfirmRequest(name, reason?.let { tr("Befehl ausführen – {0}", tr(it.text)) } ?: tr("Befehl ausführen"), c,
+                        grants = CommandSafety.grantKeys(c)?.map { "run_shell:$it" }?.toSet() ?: emptySet())
+                }
+            }
             CommandSafety.Level.FORBIDDEN -> throw Forbidden("Gesperrter Befehl (zerstörerisch): $c")
         }
     }

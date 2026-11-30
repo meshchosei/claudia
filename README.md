@@ -142,12 +142,17 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 
 | Aktion | Freigabe |
 |---|---|
-| Lesen im Arbeitsordner, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …) | direkt |
+| Lesen im Arbeitsordner und unter `~`, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …), `list_available_models`, `query_model`, `search_history`, `remember_fact`, `forget_fact`, lesende MCP-Werkzeuge | direkt |
 | `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Dateien im Scratch-Ordner | direkt |
-| Lesen außerhalb des Arbeitsordners | Bestätigung |
-| Sensible Pfade (`~/.ssh`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot markiert) |
-| Dateien schreiben/ändern, alle anderen Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
+| **Automatik an (Standard):** `write_file`/`edit_file` im Arbeitsordner und unter `~`; Shell-Befehle im Arbeitsordner (bauen, testen, `npm`, `git commit`, einzelne Datei löschen …) | direkt |
+| Login-/Autostart-Dateien unter `~` (`.bashrc`, `.profile`, `~/.config/autostart`, `~/.local/bin` …), Fernzugriff (`ssh`, `scp` …), Code in eine Shell leiten (`… \| sh`, `eval`), Dienste/Autostart ändern | Bestätigung |
+| `sudo`, `su`, `pkexec`, `doas`; Schreiben außerhalb von `~` und Arbeitsordner (`/etc`, `/usr`, `/opt`, `/mnt/…`); Systempfade in Befehlen; `rm -r`/`rm -rf`, `dd`, `mkfs`, `shred`, `find -delete`, `chmod -R`, `git reset --hard` …; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`, `reboot…`) | Bestätigung bei **jedem** Aufruf (rot) |
+| Sensible Pfade (`~/.ssh`, `~/.gnupg`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot markiert) |
+| **Automatik aus:** Dateien schreiben/ändern, alle nicht lesenden Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
+
+Schalter **„Im Nutzerverzeichnis automatisch erlauben“** in der Karte „Arbeitsordner & Git“ (Standard an, gespeichert als
+`auto_allow_home` in `config.properties`). Ist der Arbeitsordner selbst ein Systemordner, gilt die Automatik dort nicht.
 
 ## MCP-Server (eingehend)
 CLAUDiA ist selbst ein MCP-Server auf `http://127.0.0.1:47920/mcp` (nur lokal, Bearer-Token, fremde Origins abgewiesen) –

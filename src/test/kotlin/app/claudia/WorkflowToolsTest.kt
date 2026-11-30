@@ -194,7 +194,8 @@ class WorkflowToolsTest {
     }
 
     @Test fun claudiaAnswerForTaskGrantsAndCriticalNeverGrantable() = runBlocking {
-        val c = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(), ThreeMakes(), mcpPort = 0, scratchDir = tmp.newFolder("scr"),
+        // Dialog-Verhalten mit ausgeschalteter Automatik („Im Nutzerverzeichnis automatisch erlauben“ = aus)
+        val c = Claudia(Config(tmp.newFolder("cfg")).also { it.autoAllowHome = false }, FakeHttp(), ThreeMakes(), mcpPort = 0, scratchDir = tmp.newFolder("scr"),
             discovery = { LlmDiscovery(FakeHttp(), tmp.root, env = emptyMap()) })
         try {
             c.setWorkspace(tmp.newFolder("ws4"))

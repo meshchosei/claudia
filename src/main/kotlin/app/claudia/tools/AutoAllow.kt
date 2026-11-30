@@ -1,0 +1,85 @@
+package app.claudia.tools
+
+import java.io.File
+
+/**
+ * „Im Nutzerverzeichnis automatisch erlauben“ (Standard an): CLAUDiA arbeitet im eigenen Bereich flüssig ohne Dialog,
+ * kritische Aktionen fragen weiter.
+ *
+ * Ohne Dialog: lesende Werkzeuge; Schreiben im Arbeitsordner oder unter `~` (nicht in Systemordnern, nicht an
+ * Schlüssel-/Token-Dateien oder Login-Startdateien); Shell-Befehle ohne Root-Rechte, ohne destruktive Befehle, ohne
+ * Systempfade und ohne Fernzugriff.
+ *
+ * Immer mit Dialog (kritisch, nicht „für die Aufgabe“ freigebbar): `sudo`/`su`/`pkexec`/`doas`, Schreiben außerhalb von
+ * `~` und Arbeitsordner, destruktive Lösch-/Formatier-Befehle, schreibende Hardware-MCP-Werkzeuge. Gesperrtes
+ * (z. B. `rm -rf /`, `mkfs`) bleibt gesperrt.
+ */
+object AutoAllow {
+    /** Systemordner: hier nie automatisch schreiben. */
+    val SYSTEM_DIRS = listOf("/etc", "/usr", "/bin", "/sbin", "/boot", "/sys", "/proc", "/var", "/lib", "/lib32", "/lib64", "/libx32",
+        "/opt", "/root", "/dev", "/run", "/srv", "/snap", "/lost+found")
+
+    fun systemPath(path: String): Boolean = SYSTEM_DIRS.any { path == it || path.startsWith("$it/") }
+
+    fun under(f: File, dir: File): Boolean = f.canonicalPath.let { p -> dir.canonicalPath.let { d -> p == d || p.startsWith(d + File.separator) } }
+
+    /**
+     * Dateien unter `~`, die Programme beim Anmelden/Starten ausführen – wer dort schreibt, kann dauerhaft Befehle einschleusen.
+     * Schreiben nur mit Dialog.
+     */
+    private val STARTUP = listOf(Regex("""^\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsession|inputrc)$"""),
+        Regex("""^\.config/(autostart|systemd|environment\.d)(/|$)"""), Regex("""^\.local/share/applications(/|$)"""), Regex("""^\.local/bin(/|$)"""),
+        Regex("""^\.config/fish/config\.fish$"""), Regex("""^\.pam_environment$"""))
+
+    fun startupFile(f: File, home: File): Boolean {
+        if (!under(f, home)) return false
+        val rel = f.canonicalPath.removePrefix(home.canonicalPath).trimStart('/')
+        return STARTUP.any { it.containsMatchIn(rel) }
+    }
+
+    // ------------------------------------------------------------------ Shell
+
+    private val PRIVILEGED = Regex("""(^|[\s;&|(`$])(sudo|su|pkexec|doas|run0)(\s|$)""")
+    private val DESTRUCTIVE = listOf(
+        Regex("""\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR]""") to "rekursives Löschen (rm -r)",
+        Regex("""\brm\s+.*--recursive\b""") to "rekursives Löschen (rm --recursive)",
+        Regex("""\b(dd|mkfs(\.\w+)?|mkswap|wipefs|shred|fdisk|sfdisk|cfdisk|parted|gdisk|sgdisk|blkdiscard|cryptsetup)\b""") to "Datenträger-/Formatier-Befehl",
+        Regex("""\bfind\b.*\s-delete\b""") to "Löschen mit find -delete",
+        Regex("""\b(chmod|chown|chgrp)\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*R""") to "rekursive Rechteänderung",
+        Regex("""\bgit\s+(clean\s+.*-[a-zA-Z]*f|reset\s+--hard|push\s+.*(--force|-f\b))""") to "unwiderrufliche git-Aktion",
+        Regex("""\b(truncate|kill\s+-9\s+-1|killall|pkill)\b""") to "Prozesse beenden / Dateien kürzen",
+        Regex("""\bcrontab\s+-r\b""") to "crontab löschen",
+    )
+    private val REMOTE = Regex("""(^|[\s;&|(])(ssh|scp|sftp|rsync\s+.*:|telnet|nc|ncat|socat)(\s|$)""")
+    private val PIPE_TO_SHELL = Regex("""\|\s*(sudo\s+)?(ba|z|da|fi)?sh\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s+\S""")
+    private val PERSIST = Regex("""\bcrontab\b|\bsystemctl\s+(--user\s+)?(enable|disable|mask|stop|start|restart|daemon-reload)\b|\bat\s+now\b""")
+
+    /**
+     * Grund, warum ein (nicht rein lesender) Shell-Befehl trotz Automatik einen Dialog braucht – null = ohne Dialog erlaubt.
+     * [critical] in der Antwort: Root-Rechte, Systempfade und destruktive Befehle fragen bei jedem Aufruf.
+     */
+    data class Reason(val text: String, val critical: Boolean)
+
+    fun shellReason(command: String, workspace: File, home: File): Reason? {
+        val c = command.trim()
+        if (PRIVILEGED.containsMatchIn(c)) return Reason("Root-Rechte (sudo/su/pkexec/doas)", true)
+        DESTRUCTIVE.firstOrNull { it.first.containsMatchIn(c) }?.let { return Reason(it.second, true) }
+        if (systemPath(workspace.canonicalPath)) return Reason("Arbeitsordner ist ein Systemordner", true)
+        // absolute Pfade in Systemordnern (außer /dev/null & Co.) – auch als Ziel von Umleitungen oder cd
+        Regex("""(?<![\w.~-])(/[\w.+@-]+(?:/[\w.+@-]*)*)""").findAll(c).map { it.groupValues[1] }
+            .firstOrNull { systemPath(it) && it !in setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty") }
+            ?.let { return Reason("Systempfad $it", true) }
+        if (PIPE_TO_SHELL.containsMatchIn(c)) return Reason("führt erzeugten Code in einer Shell aus", false)
+        if (REMOTE.containsMatchIn(c)) return Reason("Fernzugriff (ssh/scp …)", false)
+        if (PERSIST.containsMatchIn(c)) return Reason("Dienste/Autostart ändern", false)
+        // ~-Pfade außerhalb des Nutzerbereichs gibt es nicht; ../-Ausbrüche aus ~ werden über absolute Pfade oben erfasst
+        return null
+    }
+
+    // ------------------------------------------------------------------ MCP
+
+    /** Schreibende Hardware-/Geräte-Werkzeuge: immer einzeln bestätigen (nicht für die ganze Aufgabe freigebbar). */
+    private val HARDWARE = Regex("""(?i)^(set_|send_|flash|reboot|factory|reset|write_|delete_|remove_|erase|format|update_firmware|apply_)""")
+
+    fun hardwareTool(tool: String): Boolean = HARDWARE.containsMatchIn(tool)
+}

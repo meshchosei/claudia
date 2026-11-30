@@ -52,6 +52,9 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         get() = this["health_interval_days"]?.toIntOrNull()?.takeIf { it in app.claudia.llm.ModelHealth.INTERVALS } ?: app.claudia.llm.ModelHealth.DEFAULT_INTERVAL
         set(v) { this["health_interval_days"] = v.toString() }
 
+    /** „Im Nutzerverzeichnis automatisch erlauben“ (Standard an): Schreiben/Befehle im Arbeitsordner und unter ~ ohne Dialog. */
+    var autoAllowHome: Boolean get() = this["auto_allow_home"] != "off"; set(v) { this["auto_allow_home"] = if (v) null else "off" }
+
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */
     val mcpToken: String get() = this["mcp_token"]?.takeIf { it.length >= 32 } ?: newToken().also { this["mcp_token"] = it }
 

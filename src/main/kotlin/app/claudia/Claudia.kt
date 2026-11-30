@@ -144,7 +144,7 @@ class Claudia(
 
     val mcp = McpRegistry(http, config)
     private val runner = ProcessRunner { _workspace.value }
-    private val guard = FileGuard({ _workspace.value }, scratch = scratchDir)
+    private val guard = FileGuard({ _workspace.value }, scratch = scratchDir, autoAllow = { config.autoAllowHome })
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
     /** Gedächtnis: Kurz-Gedächtnis (global + Projekt) und durchsuchbares Sitzungsarchiv. */
     val memory = MemoryStore(File(config.dir, "memory.md")) { _workspace.value }
@@ -218,7 +218,7 @@ class Claudia(
     @Volatile private var runningDelegated = false
     private val delegatedTasks = java.util.concurrent.ConcurrentHashMap<String, DelegatedTask>()
 
-    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner)) +
+    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { _workspace.value })) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
@@ -471,6 +471,13 @@ class Claudia(
         return now
     }
 
+    /** Schalter „Im Nutzerverzeichnis automatisch erlauben“ (dauerhaft). */
+    fun setAutoAllowHome(on: Boolean) {
+        config.autoAllowHome = on
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("Im Nutzerverzeichnis automatisch erlauben: an – kritische Aktionen fragen weiterhin.")
+            else tr("Im Nutzerverzeichnis automatisch erlauben: aus – jede schreibende Aktion wird bestätigt."))
+    }
+
     /** Prüf-Intervall (0 = Aus, 7, 14, 30 Tage) dauerhaft setzen. */
     fun setHealthInterval(days: Int) { config.healthIntervalDays = days }
 
@@ -674,7 +681,9 @@ class Claudia(
             remember_fact festhalten (scope project/global), Veraltetes mit forget_fact löschen. Von früheren Gesprächen siehst du nur
             eine kurze Zusammenfassung – Details schlägst du mit search_history nach.
             Regeln: Erst lesen und verstehen (list_dir, read_file, search_files, git_status), dann gezielt ändern (edit_file bevorzugt,
-            write_file nur für neue Dateien). Schreibende Aktionen und kritische Befehle bestätigt der Nutzer – lehnt er ab, nicht
+            write_file nur für neue Dateien). ${if (config.autoAllowHome) "Im Arbeitsordner und unter ~ darfst du ohne Rückfrage schreiben, bauen und testen; " +
+                "sudo/Root, Systemordner, destruktive Befehle (rm -r, dd, mkfs …), Fernzugriff und Geräte-Werkzeuge bestätigt der Nutzer" else
+                "Schreibende Aktionen und kritische Befehle bestätigt der Nutzer"} – lehnt er ab, nicht
             erneut versuchen. Keine Geheimnisse (Schlüssel, Tokens) ausgeben. Antworte knapp in der Sprache des Nutzers.
             Jetzt: ${java.time.LocalDate.now()}, ${app.claudia.tools.LocalTime.hm(System.currentTimeMillis())} (Ortszeit des Nutzers).
             Zeiten: Dem Nutzer immer Ortszeit nennen. Zeitstempel mit „Z“ bzw. „+00:00“ (z. B. von Funk-Nodes und Repeatern) sind UTC –

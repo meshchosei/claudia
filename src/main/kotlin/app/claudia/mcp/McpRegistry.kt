@@ -146,6 +146,10 @@ class McpRegistry(private val http: Http, private val config: Config) {
             val sv = _servers.value.firstOrNull { it.name == args.optString("server") }
             val t = sv?.tools?.firstOrNull { it.name == args.optString("tool") }
             return if (t?.readOnly == true) null
+            // schreibende Hardware-/Geräte-Werkzeuge (set_…, send_…, flash_firmware …): immer einzeln bestätigen
+            else if (app.claudia.tools.AutoAllow.hardwareTool(args.optString("tool"))) ConfirmRequest(name,
+                tr("MCP-Werkzeug aufrufen: {0} → {1}", args.optString("server"), args.optString("tool")),
+                tr("Schreibt auf ein Gerät – jede Ausführung einzeln bestätigen.") + "\n" + (args.optJSONObject("arguments") ?: JSONObject()).toString(2), critical = true)
             else ConfirmRequest(name, tr("MCP-Werkzeug aufrufen: {0} → {1}", args.optString("server"), args.optString("tool")),
                 (args.optJSONObject("arguments") ?: JSONObject()).toString(2), grants = setOf("mcp_call:${args.optString("server")}/${args.optString("tool")}"))
         }

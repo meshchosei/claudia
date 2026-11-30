@@ -10,7 +10,9 @@ import java.io.File
  */
 class FileGuard(private val workspace: () -> File, private val home: File = File(System.getProperty("user.home")),
     /** Scratch-Ordner für Hilfsdateien und Zwischenergebnisse: lesen und schreiben ohne Rückfrage. */
-    val scratch: File = Scratch.defaultDir(home)) {
+    val scratch: File = Scratch.defaultDir(home),
+    /** „Im Nutzerverzeichnis automatisch erlauben“ ([AutoAllow]); aus = jede Schreibaktion mit Dialog. */
+    private val autoAllow: () -> Boolean = { false }) {
     fun resolve(path: String): File {
         val p = path.trim().let { if (it.startsWith("~/")) File(home, it.drop(2)).path else it }
         val f = File(p).let { if (it.isAbsolute) it else File(workspace(), p) }
@@ -19,10 +21,21 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
     fun insideWorkspace(f: File): Boolean = f.canonicalPath.let { it == workspace().canonicalPath || it.startsWith(workspace().canonicalPath + File.separator) }
     fun insideScratch(f: File): Boolean = scratch.canonicalPath.let { s -> f.canonicalPath.let { it == s || it.startsWith(s + File.separator) } }
 
-    /** Freigabe für schreibenden Zugriff: Scratch frei, Arbeitsordner mit Rückfrage (für die Aufgabe je Ordner freigebbar), sonst kritisch. */
+    /** Im Nutzerbereich (Arbeitsordner oder `~`), aber nie in Systemordnern. */
+    fun userArea(f: File): Boolean = !AutoAllow.systemPath(f.canonicalPath) && (insideWorkspace(f) || AutoAllow.under(f, home))
+
+    /**
+     * Freigabe für schreibenden Zugriff: Scratch frei; mit Automatik ([autoAllow]) auch Arbeitsordner und `~` (außer Schlüssel-/
+     * Token-Dateien und Login-Startdateien); sonst Arbeitsordner mit Rückfrage (für die Aufgabe je Ordner freigebbar), alles
+     * außerhalb kritisch.
+     */
     fun writeConfirmation(tool: String, f: File, summary: String, detail: String): ConfirmRequest? = when {
-        sensitive(f) || (!insideWorkspace(f) && !insideScratch(f)) -> ConfirmRequest(tool, summary, detail, critical = true)
+        sensitive(f) -> ConfirmRequest(tool, summary, detail, critical = true)
         insideScratch(f) -> null
+        autoAllow() && userArea(f) && AutoAllow.startupFile(f, home) ->
+            ConfirmRequest(tool, summary, tr("Login-/Autostart-Datei – Befehle darin laufen bei jeder Anmeldung.") + "\n" + detail)
+        autoAllow() && userArea(f) -> null
+        !insideWorkspace(f) -> ConfirmRequest(tool, summary, detail, critical = true)
         else -> ConfirmRequest(tool, summary, detail, grants = setOf("write:" + (f.parentFile?.path ?: workspace().path)))
     }
 
@@ -35,6 +48,7 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
     fun readConfirmation(tool: String, f: File): ConfirmRequest? = when {
         sensitive(f) -> ConfirmRequest(tool, tr("Sensible Datei lesen: {0}", f.path), tr("Der Pfad sieht nach Schlüssel, Token oder Zugangsdaten aus."), critical = true)
         insideScratch(f) -> null
+        autoAllow() && userArea(f) -> null
         !insideWorkspace(f) -> ConfirmRequest(tool, tr("Außerhalb des Arbeitsordners lesen: {0}", f.path))
         else -> null
     }

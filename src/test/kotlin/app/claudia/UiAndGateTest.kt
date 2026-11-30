@@ -66,6 +66,7 @@ class UiAndGateTest {
             ChatReply(null, listOf(ToolCall("1", "write_file", JSONObject().put("path", "neu.txt").put("content", "hallo")))),
             ChatReply("Datei angelegt.", emptyList())))
         val c = claudia(object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray) = calls.removeFirst() })
+        c.setAutoAllowHome(false)                                   // Dialog-Verhalten mit ausgeschalteter Automatik
         c.selectModel(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"))
         rule.setContent { ClaudiaTheme(false) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, "LIGHT", {}, { null }) } } }
         c.send("Leg neu.txt an")

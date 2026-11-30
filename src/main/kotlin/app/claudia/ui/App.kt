@@ -635,6 +635,14 @@ private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
+        var auto by remember { mutableStateOf(app.config.autoAllowHome) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = AUTO_ALLOW_SWITCH; selected = auto }
+            .clickable { auto = !auto; app.setAutoAllowHome(auto) }.padding(vertical = 2.dp)) {
+            Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (auto) b.green else Color.Transparent))
+            Text(tr("Im Nutzerverzeichnis automatisch erlauben"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(if (auto) tr("Lesen, Schreiben, Bauen & Testen in ~ und im Arbeitsordner ohne Dialog. sudo, Systemordner, rm -r/dd/mkfs, Fernzugriff und Geräte-Werkzeuge fragen immer.")
+            else tr("Jede schreibende Aktion wird bestätigt."), fontSize = 10.sp, color = b.muted)
         if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
         git.forEach { g ->
             Spacer(Modifier.height(6.dp))
@@ -877,6 +885,9 @@ private fun HealthRow(app: Claudia) {
     Text((if (last > 0) tr("Zuletzt: {0}", java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(java.util.Date(last))) else tr("Noch nie geprüft")) +
         (if (down.isNotEmpty()) tr(" · {0} nicht erreichbar (★)", down.size) else ""), fontSize = 10.sp, color = if (down.isNotEmpty()) b.red else b.muted)
 }
+
+/** Kennung des Schalters „Im Nutzerverzeichnis automatisch erlauben“. */
+const val AUTO_ALLOW_SWITCH = "Automatisch erlauben"
 
 /** Kennungen für Tests. */
 const val HEALTH_CHECK_NOW = "Erreichbarkeit jetzt prüfen"
