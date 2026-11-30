@@ -35,6 +35,11 @@ import app.claudia.ui.BauhausLight
 import app.claudia.ui.COPYLEFT
 import app.claudia.ui.SIDE_CARDS
 import app.claudia.ui.MODEL_MENU
+import app.claudia.ui.groupAccent
+import app.claudia.ui.MODEL_GROUP_HEADER
+import app.claudia.llm.Tier
+import app.claudia.llm.ClaudeCli
+import androidx.compose.ui.graphics.toAwtImage
 import app.claudia.ui.MODEL_MENU_SCROLLBAR
 import app.claudia.ui.MODEL_MENU_MAX_HEIGHT
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -229,6 +234,37 @@ class LayoutAccentTest {
         onNodeWithText("modell-40").performClick()
         waitForIdle()
         assertEquals("modell-40", c.model.value!!.id)
+    }
+
+    /** Gruppen-Überschriften im Modell-Dropdown: farbiger Bauhaus-Balken je Gruppe (Grün, Blau, Ocker, Rot, Neutral), volle Breite. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun modelGroupHeadersHaveBauhausBars() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
+        val b = BauhausLight
+        assertEquals(listOf(b.green, b.blue, b.yellow, b.red, b.muted, b.muted), Tier.values().map { groupAccent(it, b) })
+        val c = claudia()
+        val ms = listOf(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"), ClaudeCli.models(java.io.File("/usr/bin/claude")).first(),
+            LlmModel(Provider("groq", "Groq", "https://g.example/v1"), "llama-3.3-70b"),
+            LlmModel(Provider("ovh", "OVH", "https://o.example/v1"), "Qwen3-32B", anonymous = true),
+            LlmModel(Provider("cohere", "Cohere", "https://c.example/v1"), "command-r7b", tools = false))
+        val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (field.get(c) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = ms
+        c.selectModel(ms.first())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick()
+        waitForIdle()
+        val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
+        val headers = listOf("LOKAL", "CLAUDE CLI (ABO)", "KOSTENLOS MIT KEY · TOOLS & CODING", "ANONYM · OHNE ANMELDUNG", "WEITERE KOSTENLOSE")
+        var lastTop = 0.dp
+        headers.forEach { h ->
+            val r = onNodeWithContentDescription("${MODEL_GROUP_HEADER} $h").assertIsDisplayed().getBoundsInRoot()
+            assertTrue("$h über die volle Breite: $r / $menu", r.right - r.left > menu.right - menu.left - 20.dp)
+            assertTrue("$h in Reihenfolge", r.top > lastTop); lastTop = r.top
+        }
+        // Bild zur Sichtprüfung (build/ wird nie ausgeliefert)
+        java.io.File("build/test-shots").mkdirs()
+        val roots = onAllNodes(androidx.compose.ui.test.isRoot())
+        javax.imageio.ImageIO.write(roots[1].captureToImage().toAwtImage(), "png", java.io.File("build/test-shots/model-menu-groups.png"))
     }
 
     /** „Kein LLM gefunden“ steht einmal im Gespräch – nicht bei jeder Suche erneut. */

@@ -185,7 +185,7 @@ private fun TopBar(app: Claudia) {
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
                 ModelGroups(models).forEach { (title, list) ->
-                    Text(tr(title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    GroupHeader(tr(title), groupAccent(list.first().tier, b))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,6 +229,33 @@ fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
     val sorted = LlmModel.sortByCapability(models)
     return app.claudia.llm.Tier.values().map { t -> t.title to sorted.filter { it.tier == t } }.filter { it.second.isNotEmpty() }
 }
+
+/**
+ * Farbe des Bauhaus-Balkens einer Modellgruppe: Grün = lokal, Blau = Claude CLI (Abo), Gelb/Ocker = kostenlos mit Key,
+ * Rot = anonym ohne Anmeldung, Neutral = weitere kostenlose und kostenpflichtige.
+ */
+fun groupAccent(tier: app.claudia.llm.Tier, b: Bauhaus): androidx.compose.ui.graphics.Color = when (tier) {
+    app.claudia.llm.Tier.LOCAL -> b.green
+    app.claudia.llm.Tier.CLAUDE_CLI -> b.blue
+    app.claudia.llm.Tier.KEY_TOOLS -> b.yellow
+    app.claudia.llm.Tier.ANONYMOUS -> b.red
+    app.claudia.llm.Tier.FREE_OTHER, app.claudia.llm.Tier.PAID -> b.muted
+}
+
+/** Gruppen-Überschrift im Modell-Dropdown: dezent hinterlegter Farbstreifen über die volle Breite + kräftiger Balken links. */
+@Composable
+fun GroupHeader(title: String, color: androidx.compose.ui.graphics.Color) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).height(IntrinsicSize.Min).background(color.copy(alpha = 0.16f))
+        .semantics { contentDescription = "$MODEL_GROUP_HEADER $title" }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(6.dp).fillMaxHeight().background(color))
+        Spacer(Modifier.width(10.dp))
+        Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = LocalBauhaus.current.ink,
+            modifier = Modifier.padding(vertical = 6.dp))
+    }
+}
+
+/** Kennung der Gruppen-Überschriften im Modell-Dropdown (Tests). */
+const val MODEL_GROUP_HEADER = "Modellgruppe"
 
 /** Herkunft eines Keys lesbar (Umgebung/Shell/Konfiguration). */
 fun sourceLabel(src: String): String = when {
