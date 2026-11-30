@@ -198,7 +198,11 @@ class Claudia(
         p.second.complete(allow)
     }
 
-    fun newChat() { if (!_busy.value) { agent.reset(); history.add(HistoryEvent.Kind.SYSTEM, "Neues Gespräch") } }
+    /** Erste Verlaufsnummer des aktuellen Gesprächs: „Neu“ leert die Anzeige, der Verlauf (MCP) bleibt erhalten. */
+    private val _chatFrom = MutableStateFlow(0L)
+    val chatFrom: StateFlow<Long> = _chatFrom
+
+    fun newChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, "Neues Gespräch") } }
 
     fun systemPrompt(): String {
         val ws = _workspace.value

@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
 /** Ein Eintrag im Verlauf (Oberfläche, MCP `get_claudia_history`). Texte sind von Geheimnissen bereinigt. */
-data class HistoryEvent(val timeMs: Long, val kind: Kind, val text: String, val tool: String? = null, val file: String? = null, val severity: String? = null) {
+data class HistoryEvent(val timeMs: Long, val kind: Kind, val text: String, val tool: String? = null, val file: String? = null, val severity: String? = null,
+                        /** Laufende Nummer (stabil, auch wenn alte Einträge wegfallen). */
+                        val seq: Long = 0) {
     enum class Kind { PROMPT, TOOL_CALL, TOOL_RESULT, FILE_CHANGE, ANSWER, ERROR, REVIEW, SYSTEM }
 }
 
@@ -14,8 +16,13 @@ class History(private val max: Int = 1000, private val now: () -> Long = System:
     private val _events = MutableStateFlow<List<HistoryEvent>>(emptyList())
     val events: StateFlow<List<HistoryEvent>> = _events
 
+    private var counter = 0L
+    /** Nummer, die der nächste Eintrag bekommt. */
+    val nextSeq: Long @Synchronized get() = counter + 1
+
+    @Synchronized
     fun add(kind: HistoryEvent.Kind, text: String, tool: String? = null, file: String? = null, severity: String? = null): HistoryEvent {
-        val e = HistoryEvent(now(), kind, Redact.text(text), tool, file, severity)
+        val e = HistoryEvent(now(), kind, Redact.text(text), tool, file, severity, seq = ++counter)
         _events.update { (it + e).takeLast(max) }
         return e
     }

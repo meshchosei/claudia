@@ -29,8 +29,8 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     var disclaimerAccepted: Boolean
         get() = this["disclaimer_accepted"] != null
         set(v) { this["disclaimer_accepted"] = if (v) app.claudia.AppVersion.NAME else null }
-    /** Akzentfarbe (RED, BLUE, YELLOW, GRAPHITE). */
-    var accent: String get() = this["accent"] ?: "BLUE"; set(v) { this["accent"] = v }
+    /** Farbpalette (BAUHAUS, TACTICAL, NORDIC, STEALTH). */
+    var palette: String get() = this["palette"] ?: "BAUHAUS"; set(v) { this["palette"] = v }
 
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */
     val mcpToken: String get() = this["mcp_token"]?.takeIf { it.length >= 32 } ?: newToken().also { this["mcp_token"] = it }

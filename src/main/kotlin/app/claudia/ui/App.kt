@@ -26,10 +26,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.claudia.Banner
 import app.claudia.Claudia
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
@@ -47,7 +52,7 @@ fun copy(text: String) = runCatching { Toolkit.getDefaultToolkit().systemClipboa
 
 @Composable
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
-               accent: Accent = Accent.BLUE, onAccent: (Accent) -> Unit = {}) {
+               palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopBar(app)
@@ -55,7 +60,7 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ChatPane(app, Modifier.weight(1f).fillMaxHeight())
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
-            SidePane(app, pickFolder, theme, onTheme, accent, onAccent, Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight())
+            SidePane(app, pickFolder, theme, onTheme, palette, onPalette, Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight())
         }
     }
     ConfirmDialog(app)
@@ -118,6 +123,10 @@ private fun TopBar(app: Claudia) {
 
 private fun app_version() = app.claudia.AppVersion.NAME
 
+/** Kennung und Unterzeile des Banners im leeren Gespräch. */
+const val CHAT_BANNER = "CLAUDiA-Banner"
+const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas zum Arbeitsordner (Strg+Enter sendet)."
+
 /** Gruppen der Modell-Leiste: lokal → OpenRouter kostenlos → OpenRouter Standard. */
 fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> = listOf(
     "LOKAL" to models.filter { it.local },
@@ -136,7 +145,10 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val busy by app.busy.collectAsState()
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
-    val shown = events.filter { it.kind != HistoryEvent.Kind.REVIEW }
+    val chatFrom by app.chatFrom.collectAsState()
+    // Nur das aktuelle Gespräch (ab Start bzw. letztem „Neu“); der vollständige Verlauf bleibt für MCP erhalten
+    val shown = events.filter { it.kind != HistoryEvent.Kind.REVIEW && it.seq >= chatFrom }
+    val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
     fun send() { if (input.isNotBlank() && !busy) { app.send(input); input = "" } }
 
@@ -145,10 +157,20 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             Text("GESPRÄCH", color = onColor(b.accent), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
             Text("Neu", color = onColor(b.accent), fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
         }
-        if (shown.isEmpty()) {
+        if (!started) {
+            // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Frag CLAUDiA etwas zum Arbeitsordner – z. B. „Was macht dieses Projekt?“ oder „Finde die Ursache des fehlschlagenden Tests“.",
-                    color = b.muted, modifier = Modifier.padding(40.dp), fontSize = 14.sp)
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 15.sp,
+                        softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { contentDescription = CHAT_BANNER })
+                    Spacer(Modifier.height(14.dp))
+                    Text(CHAT_SUBLINE, color = b.muted, fontSize = 13.sp)
+                    shown.takeLast(3).forEach { e ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(e.text, color = if (e.kind == HistoryEvent.Kind.ERROR) b.red else b.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         } else Box(Modifier.weight(1f).fillMaxWidth()) {
             // Gewicht an der Box, nicht am SelectionContainer: der reicht es nicht weiter – die Liste nahm sonst die volle
@@ -204,7 +226,7 @@ private fun EventCard(e: HistoryEvent) {
 // ------------------------------------------------------------------ Seitenleiste
 
 @Composable
-private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, accent: Accent, onAccent: (Accent) -> Unit,
+private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
                      modifier: Modifier) {
     Column(modifier) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -214,7 +236,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
             BridgeCard(app)
             ModelNotesCard(app)
         }
-        SideFooter(theme, onTheme, accent, onAccent)
+        SideFooter(theme, onTheme, palette, onPalette)
     }
 }
 
@@ -222,43 +244,66 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
 val SIDE_PANE_WIDTH = 248.dp
 const val COPYLEFT = "🄯 2026 AHGH"
 
-/** Fußbereich der rechten Spalte, mittig: Design-Umschalter, vier Akzent-Farbbalken, Copyleft. */
+/** Design-Umschalter: Kontrast-Kreis = System, Sonne = Hell, Mond = Dunkel. */
+val THEME_OPTIONS = listOf(
+    Triple("SYSTEM", "System", androidx.compose.material.icons.Icons.Filled.Contrast),
+    Triple("LIGHT", "Hell", androidx.compose.material.icons.Icons.Filled.LightMode),
+    Triple("DARK", "Dunkel", androidx.compose.material.icons.Icons.Filled.DarkMode),
+)
+
+/** Fußbereich der rechten Spalte, kompakt und mittig: Design-Umschalter, vier Paletten-Balken, Copyleft. */
 @Composable
-private fun SideFooter(theme: String, onTheme: (String) -> Unit, accent: Accent, onAccent: (Accent) -> Unit) {
+private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit) {
     val b = LocalBauhaus.current
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.border(2.dp, b.line, Square)) {
-            listOf("SYSTEM" to "System", "LIGHT" to "Hell", "DARK" to "Dunkel").forEach { (k, l) ->
-                Text(l, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme == k) onColor(b.accent) else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.background(if (theme == k) b.accent else Color.Transparent).clickable { onTheme(k) }.padding(horizontal = 10.dp, vertical = 6.dp))
+    val dark = b.paper.luminance() < 0.5f
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.border(1.dp, b.line, Square)) {
+            THEME_OPTIONS.forEach { (k, l, icon) ->
+                val sel = theme == k
+                val fg = if (sel) onColor(b.accent) else MaterialTheme.colorScheme.onSurface
+                Row(Modifier.background(if (sel) b.accent else Color.Transparent).clickable { onTheme(k) }
+                    .semantics { selected = sel }.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(3.dp))
+                    // lineHeight = Schriftgröße: Text sitzt mittig neben dem Icon (Standard-Zeilenhöhe schob ihn nach unten)
+                    Text(l, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = fg)
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Accent.values().forEach { a ->
-                val sel = a == accent
-                // Gewählter Balken: höher und mit Rahmen in Schriftfarbe
-                Box(Modifier.semantics { contentDescription = "Akzentfarbe ${a.label}"; selected = sel }
-                    .clickable { onAccent(a) }.padding(vertical = 4.dp)
-                    .size(width = 30.dp, height = if (sel) 12.dp else 8.dp)
-                    .background(a.color(b))
-                    .then(if (sel) Modifier.border(2.dp, MaterialTheme.colorScheme.onBackground) else Modifier))
+        Spacer(Modifier.height(5.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Palette.values().forEach { p ->
+                val sel = p == palette
+                val shown = p.applyTo(if (dark) BauhausDark else BauhausLight, dark)
+                // Je Palette drei Farbstreifen; gewählte etwas höher und umrandet
+                Row(Modifier.semantics { contentDescription = "Palette ${p.label}"; selected = sel }
+                    .clickable { onPalette(p) }.padding(vertical = 2.dp)
+                    .size(width = 36.dp, height = if (sel) 11.dp else 7.dp)
+                    .then(if (sel) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onBackground) else Modifier)) {
+                    listOf(shown.red, shown.blue, shown.yellow).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(COPYLEFT, fontSize = 11.sp, color = b.muted)
+        Spacer(Modifier.height(4.dp))
+        Text(COPYLEFT, fontSize = 10.sp, color = b.muted)
     }
 }
 
 @Composable
-fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, content: @Composable ColumnScope.() -> Unit) {
     val b = LocalBauhaus.current
+    // Auf-/Zuklappen je Karte ([key] bleibt stabil, auch wenn sich der Titel z. B. durch eine Anzahl ändert)
+    var open by remember(key) { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().background(color).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(color).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
             trailing?.invoke()
+            Text(if (open) "▲" else "▼", fontSize = 11.sp, color = onColor(color),
+                modifier = Modifier.semantics { contentDescription = (if (open) "Einklappen: " else "Ausklappen: ") + key }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
+                    .padding(start = 6.dp))
         }
-        Column(Modifier.padding(12.dp), content = content)
+        if (open) Column(Modifier.padding(12.dp), content = content)
     }
 }
 
@@ -267,7 +312,7 @@ private fun ReviewsCard(app: Claudia) {
     val b = LocalBauhaus.current
     val reviews by app.reviews.collectAsState()
     if (reviews.isEmpty()) return
-    Card("HINWEISE VON CLAUDE CODE (${reviews.size})", b.red) {
+    Card("HINWEISE VON CLAUDE CODE (${reviews.size})", b.red, key = "HINWEISE VON CLAUDE CODE") {
         reviews.asReversed().forEach { r ->
             Row(verticalAlignment = Alignment.Top) {
                 Box(Modifier.padding(top = 4.dp).size(8.dp).background(when (r.severity) { "critical" -> b.red; "warning" -> b.yellow; else -> b.blue }))

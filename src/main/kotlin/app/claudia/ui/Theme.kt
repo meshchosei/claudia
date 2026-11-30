@@ -13,25 +13,39 @@ import androidx.compose.ui.unit.dp
 
 /** Bauhaus-Grundfarben – kräftig, wenige, mit klarer Bedeutung. */
 data class Bauhaus(val red: Color, val blue: Color, val yellow: Color, val ink: Color, val paper: Color, val panel: Color, val line: Color, val muted: Color, val green: Color,
-                   /** Akzentfarbe der Bedien-Elemente (Senden, Freigeben, Auswahl, Fokus) – wählbar, siehe [Accent]. */
-                   val accent: Color = blue, val graphite: Color = ink)
+                   /** Akzentfarbe der Bedien-Elemente (Senden, Freigeben, Auswahl, Fokus) – aus der [Palette]. */
+                   val accent: Color = blue)
 
 /** Hellmodus in warmem Cremeweiß statt grellem Reinweiß (Hintergrund, Karten, Rahmen). */
 val BauhausLight = Bauhaus(red = Color(0xFFD7262E), blue = Color(0xFF1E4FA3), yellow = Color(0xFFF2B705), ink = Color(0xFF141414),
-    paper = Color(0xFFF5F1E8), panel = Color(0xFFFAF7F0), line = Color(0xFFD8D2C5), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32),
-    graphite = Color(0xFF3A3A3A))
+    paper = Color(0xFFF5F1E8), panel = Color(0xFFFAF7F0), line = Color(0xFFD8D2C5), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32))
 val BauhausDark = Bauhaus(red = Color(0xFFFF4B4B), blue = Color(0xFF6E9BFF), yellow = Color(0xFFFFC928), ink = Color(0xFFF2EFE8),
-    paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFC9C3B8), green = Color(0xFF66BB6A),
-    graphite = Color(0xFFC9C3B8))
+    paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFC9C3B8), green = Color(0xFF66BB6A))
 
-/** Wählbare Akzentfarben (Fußbereich der rechten Spalte), gespeichert als `accent` in der Konfiguration. */
-enum class Accent(val label: String) {
-    RED("Bauhaus-Rot"), BLUE("Bauhaus-Blau"), YELLOW("Bauhaus-Gelb"), GRAPHITE("Bauhaus-Graphit");
+/**
+ * Farbpaletten wie in meshchōsei: je drei zusammenpassende Farben, die Rot, Blau und Gelb der Oberfläche ersetzen
+ * (Rot = Primär, Blau = Sekundär/Akzent, Gelb = Tertiär). BAUHAUS nutzt die abgestimmten Grundfarben des Modus.
+ * Gespeichert als `palette` in der Konfiguration.
+ */
+enum class Palette(val label: String, val primary: Color, val secondary: Color, val tertiary: Color) {
+    BAUHAUS("Bauhaus", Color(0xFFD7262E), Color(0xFF1E4FA3), Color(0xFFF2B705)),
+    TACTICAL("Tactical", Color(0xFFFF9800), Color(0xFF43A047), Color(0xFFFFD54F)),
+    NORDIC("Nordic", Color(0xFF00ACC1), Color(0xFF3949AB), Color(0xFF26A69A)),
+    STEALTH("Stealth", Color(0xFFAB47BC), Color(0xFF00BCD4), Color(0xFFFF7043));
 
-    fun color(b: Bauhaus): Color = when (this) { RED -> b.red; BLUE -> b.blue; YELLOW -> b.yellow; GRAPHITE -> b.graphite }
+    /** Die drei Farbstreifen für die Auswahl (Rot-, Blau-, Gelb-Rolle). */
+    val stripes: List<Color> get() = listOf(primary, secondary, tertiary)
+
+    /** Palette auf die Grundfarben anwenden; im Dunkelmodus zu dunkle Töne aufhellen (Schrift/Links auf Dunkel). */
+    fun applyTo(base: Bauhaus, dark: Boolean): Bauhaus {
+        if (this == BAUHAUS) return base.copy(accent = base.blue)
+        fun fit(c: Color) = if (dark && c.luminance() < 0.2f) androidx.compose.ui.graphics.lerp(c, Color.White, 0.3f) else c
+        val blue = fit(secondary)
+        return base.copy(red = fit(primary), blue = blue, yellow = fit(tertiary), accent = blue)
+    }
 
     companion object {
-        fun of(name: String?): Accent = values().firstOrNull { it.name == name } ?: BLUE
+        fun of(name: String?): Palette = values().firstOrNull { it.name == name } ?: BAUHAUS
     }
 }
 
@@ -40,9 +54,8 @@ val LocalBauhaus = staticCompositionLocalOf { BauhausLight }
 val Square = RoundedCornerShape(2.dp)
 
 @Composable
-fun ClaudiaTheme(dark: Boolean, accent: Accent = Accent.BLUE, content: @Composable () -> Unit) {
-    val base = if (dark) BauhausDark else BauhausLight
-    val b = base.copy(accent = accent.color(base))
+fun ClaudiaTheme(dark: Boolean, palette: Palette = Palette.BAUHAUS, content: @Composable () -> Unit) {
+    val b = palette.applyTo(if (dark) BauhausDark else BauhausLight, dark)
     val scheme = if (dark) darkColorScheme(primary = b.accent, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
         onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFF262626))
     else lightColorScheme(primary = b.accent, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
