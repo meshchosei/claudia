@@ -487,6 +487,7 @@ class Claudia(
               Ergebnisdatei von mcp_watch als input.
             - Hilfsdateien nur im Scratch-Ordner anlegen, nie im Arbeitsordner des Nutzers.
             - Bevor du meldest, dass etwas läuft oder funktioniert, prüfe es (Ausgabe, job_status, Exit-Code).
+            ${app.claudia.agent.AgentLoop.CODING_WORKFLOW.replace("\n", "\n            ")}
             Regeln: Erst lesen und verstehen (list_dir, read_file, search_files, git_status), dann gezielt ändern (edit_file bevorzugt,
             write_file nur für neue Dateien). Schreibende Aktionen und kritische Befehle bestätigt der Nutzer – lehnt er ab, nicht
             erneut versuchen. Keine Geheimnisse (Schlüssel, Tokens) ausgeben. Antworte knapp in der Sprache des Nutzers.

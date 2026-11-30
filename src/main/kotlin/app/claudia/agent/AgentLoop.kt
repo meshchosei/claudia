@@ -24,8 +24,34 @@ class AgentLoop(
     private val gate: ConfirmationGate,
     private val history: History,
     private val systemPrompt: () -> String,
-    private val maxSteps: Int = 16,
+    private val maxSteps: Int = DEFAULT_MAX_STEPS,
 ) {
+    companion object {
+        /** Modell-Runden je Nutzerauftrag – genug für Lesen → Schreiben → Bauen/Testen → Nachbessern (mindestens 25). */
+        const val DEFAULT_MAX_STEPS = 30
+
+        /**
+         * Verbindlicher Coding-Workflow für den System-Prompt: Programmieraufgaben werden im Arbeitsordner umgesetzt, gebaut
+         * und getestet – nicht nur im Chat beschrieben.
+         */
+        val CODING_WORKFLOW = """
+            CODING-WORKFLOW – verbindlich bei jeder Programmieraufgabe (Code schreiben, ändern, reparieren, refaktorieren):
+            Setze die Aufgabe IMMER direkt im Arbeitsordner um – beschreibe sie nicht nur im Chat.
+            1. Inspizieren: Verschaffe dir zuerst selbst einen Überblick über die relevanten Dateien (list_dir, search_files,
+               read_file). Rate nie Dateiinhalte, Pfade oder APIs – lies sie nach.
+            2. Umsetzen: Schreibe Änderungen direkt mit edit_file (bestehende Dateien, old_text exakt inkl. Einrückung aus
+               read_file übernehmen) oder write_file (neue Dateien). Kopiere NIEMALS nur Code-Blöcke in den Chat, wenn eine
+               Datei entstehen oder sich ändern soll.
+            3. Bauen & testen: Danach IMMER selbstständig bauen und testen mit run_shell und dem passenden Befehl des Projekts
+               (z. B. ./gradlew test, pytest, npm test, cargo test, go test ./..., make test, mvn test). Schlägt etwas fehl,
+               lies die Fehlermeldung, korrigiere die Ursache und führe Build/Tests erneut aus – in einer Schleife, bis Build und
+               Tests grün sind. Schlägt edit_file fehl, die Datei an den genannten Zeilen neu lesen und mit exaktem Text erneut
+               versuchen. Gibt es keine Tests, prüfe die Änderung anders (kompilieren, Programm kurz ausführen).
+            4. Abschluss: Erst ganz am Ende antwortest du – knapp: geänderte/neue Dateien und das Ergebnis von Build und Tests
+               (ehrlich, inkl. was noch fehlschlägt). Keine Zwischenberichte und keine Rückfragen, solange du selbst weiterkommst.
+        """.trimIndent()
+    }
+
     /** Gesprächsverlauf im OpenAI-Format (ohne System-Prompt). */
     val conversation = mutableListOf<JSONObject>()
 
@@ -76,7 +102,7 @@ class AgentLoop(
                 onChange()
             }
         }
-        val msg = "Abgebrochen: mehr als $maxSteps Schritte ohne abschließende Antwort."
+        val msg = "Abgebrochen: mehr als $maxSteps Schritte ohne abschließende Antwort. Mit „weiter“ setzt CLAUDiA die Aufgabe fort."
         history.add(HistoryEvent.Kind.ERROR, msg)
         onChange()
         return msg

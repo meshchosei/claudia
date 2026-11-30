@@ -124,10 +124,65 @@ class EditFileTool(private val g: FileGuard) : Tool {
         val f = g.resolve(args.getString("path"))
         if (!f.isFile) return ToolOutput("Datei nicht gefunden: ${f.path}", isError = true)
         val text = f.readText(); val old = args.getString("old_text")
-        val n = if (old.isEmpty()) 0 else text.windowed(old.length, 1).count { it == old }
-        if (n != 1) return ToolOutput("old_text kommt ${n}× vor – muss genau einmal vorkommen (mehr Kontext angeben).", isError = true)
+        if (old.isEmpty()) return ToolOutput("old_text ist leer – für neue Dateien write_file nutzen.", isError = true)
+        val n = EditHints.occurrences(text, old)
+        if (n != 1) return ToolOutput(EditHints.explain(text, old, n, f.path), isError = true)
         f.writeText(text.replaceFirst(old, args.getString("new_text")))
         return ToolOutput("Geändert: ${f.path}", changedFile = f.path)
+    }
+}
+
+/**
+ * Verständliche Fehlermeldungen für edit_file, damit das Modell sofort nachbessern kann: Fundstellen mit Zeilennummern,
+ * abweichende Einrückung (Text passt nur ohne führende Leerzeichen/Tabs) samt tatsächlichem Dateiinhalt.
+ */
+object EditHints {
+    fun occurrences(text: String, old: String): Int {
+        if (old.isEmpty()) return 0
+        var n = 0; var i = text.indexOf(old)
+        while (i >= 0) { n++; i = text.indexOf(old, i + 1) }
+        return n
+    }
+
+    /** 1-basierte Startzeilen aller exakten Fundstellen. */
+    fun lineNumbers(text: String, old: String): List<Int> {
+        val out = mutableListOf<Int>(); var i = text.indexOf(old)
+        while (i >= 0) { out += text.substring(0, i).count { it == '\n' } + 1; i = text.indexOf(old, i + 1) }
+        return out
+    }
+
+    /** Zeilenbereiche (1-basiert), deren Inhalt ohne Einrückung/Zeilenend-Leerraum mit [old] übereinstimmt. */
+    fun indentationMatches(text: String, old: String): List<IntRange> {
+        val want = old.trim('\n', '\r').lines().map { it.trim() }
+        if (want.all { it.isEmpty() }) return emptyList()
+        val lines = text.lines().map { it.trim() }
+        return (0..lines.size - want.size).filter { s -> want.indices.all { lines[s + it] == want[it] } }.map { (it + 1)..(it + want.size) }
+    }
+
+    fun explain(text: String, old: String, n: Int, path: String): String {
+        val lines = text.lines()
+        fun show(r: IntRange) = r.joinToString("\n") { "%5d│%s".format(it, lines[it - 1].replace("\t", "→")) }
+        if (n > 1) {
+            val at = lineNumbers(text, old)
+            return "edit_file fehlgeschlagen: old_text kommt ${n}× in $path vor (Zeilen ${at.joinToString()}) – muss genau einmal " +
+                "vorkommen. Mehr umgebenden Kontext in old_text aufnehmen."
+        }
+        val ind = indentationMatches(text, old)
+        if (ind.isNotEmpty()) {
+            val r = ind.first()
+            return "edit_file fehlgeschlagen: old_text nicht exakt gefunden – abweichende Einrückung bzw. Leerraum. " +
+                "Ohne Einrückung passt der Text in $path ${if (ind.size == 1) "in Zeile" else "u. a. in Zeile"} ${r.first}–${r.last}" +
+                (if (ind.size > 1) " (insgesamt ${ind.size} Stellen: ${ind.joinToString { "${it.first}–${it.last}" }})" else "") +
+                ". Tatsächlicher Inhalt dort (Zeilennummer│Text, → = Tab):\n${show(r)}\n" +
+                "old_text mit genau dieser Einrückung erneut senden (ohne die Zeilennummern)."
+        }
+        // Hinweis: Zeilen, die die erste nicht-leere Zeile von old_text enthalten
+        val first = old.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val near = if (first.isEmpty()) emptyList() else lines.indices.filter { lines[it].contains(first) }.map { it + 1 }.take(5)
+        return "edit_file fehlgeschlagen: old_text kommt in $path nicht vor." +
+            (if (near.isNotEmpty()) " Die erste Zeile von old_text steht in Zeile ${near.joinToString()}; die Folgezeilen weichen ab:\n" +
+                show(near.first()..minOf(lines.size, near.first() + old.lines().size - 1 + 2)) else " Datei mit read_file neu lesen.") +
+            "\nold_text exakt aus der aktuellen Datei übernehmen."
     }
 }
 
