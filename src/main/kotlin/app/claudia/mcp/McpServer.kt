@@ -17,15 +17,21 @@ class ServedTool(val name: String, val description: String, val inputSchema: JSO
  * Nur 127.0.0.1, Bearer-Token Pflicht (Vergleich in konstanter Zeit), fremde `Origin`-Header werden abgewiesen
  * (Schutz vor DNS-Rebinding aus dem Browser). Antwort immer als `application/json` (kein Streaming nötig).
  */
-class McpServer(private val token: () -> String, private val tools: () -> List<ServedTool>, val port: Int = DEFAULT_PORT) {
+class McpServer(private val token: () -> String, private val tools: () -> List<ServedTool>, val port: Int = DEFAULT_PORT,
+                /** Ausweich-Ports, falls [port] belegt ist (weitere CLAUDiA-Instanz). Standard: 47920..47929; Port 0 = beliebig (Tests). */
+                val candidates: List<Int> = if (port == 0) listOf(0) else (port until port + RANGE_SIZE).toList()) {
     private var server: HttpServer? = null
     val actualPort: Int get() = server?.address?.port ?: port
     val running: Boolean get() = server != null
     val url: String get() = "http://127.0.0.1:$actualPort/mcp"
 
+    /** Ersten freien Port aus [candidates] belegen; alle belegt → java.net.BindException. */
     fun start() {
         if (server != null) return
-        val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16)
+        var last: Exception? = null
+        val s = candidates.firstNotNullOfOrNull { p ->
+            try { HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), p), 16) } catch (e: java.io.IOException) { last = e; null }
+        } ?: throw java.net.BindException("Alle Ports ${candidates.first()}..${candidates.last()} belegt" + (last?.message?.let { " ($it)" } ?: ""))
         s.createContext("/mcp") { ex -> runCatching { handle(ex) }.onFailure { runCatching { send(ex, 500, JSONObject().put("error", "intern").toString()) } } }
         s.executor = Executors.newFixedThreadPool(4) { r -> Thread(r, "claudia-mcp").apply { isDaemon = true } }
         s.start()
@@ -94,10 +100,13 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
 
     companion object {
         const val DEFAULT_PORT = 47920
+        /** Ports 47920..47929: bis zu zehn gleichzeitige CLAUDiA-Instanzen. */
+        const val RANGE_SIZE = 10
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val INSTRUCTIONS = "CLAUDiA ist ein lokaler KI-Coding- & System-Agent. get_claudia_status zeigt Modell, Arbeitsordner, Git-Stand und " +
             "verbundene MCP-Server; get_claudia_history die letzten Prompts, Werkzeugaufrufe, Dateiänderungen und Antworten. Mit " +
-            "post_claudia_review kannst du einen Prüfhinweis oder Verbesserungsvorschlag direkt in CLAUDiAs Oberfläche schreiben."
+            "post_claudia_review kannst du einen Prüfhinweis oder Verbesserungsvorschlag direkt in CLAUDiAs Oberfläche schreiben. " +
+            "claudia_hello ist der Handshake zwischen CLAUDiA-Instanzen; delegate_task/delegate_result übergeben einen Teilauftrag und holen das Ergebnis ab."
 
         fun authorized(header: String?, expected: String): Boolean {
             val given = header?.trim()?.takeIf { it.startsWith("Bearer ", true) }?.substring(7)?.trim() ?: return false

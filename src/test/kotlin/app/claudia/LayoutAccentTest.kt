@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +31,9 @@ import app.claudia.ui.CHAT_SUBLINE
 import app.claudia.agent.HistoryEvent
 import app.claudia.ui.BauhausLight
 import app.claudia.ui.COPYLEFT
+import app.claudia.ui.ACTIVE_ALPHA
+import app.claudia.ui.INACTIVE_ALPHA
+import app.claudia.ui.CLEAR_CHAT
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.LocalBauhaus
@@ -90,9 +95,16 @@ class LayoutAccentTest {
         var theme by mutableStateOf("LIGHT"); var palette by mutableStateOf(Palette.BAUHAUS)
         setContent { ClaudiaTheme(false, palette) { ClaudiaApp(c, theme, { theme = it }, { null }, palette = palette, onPalette = { palette = it }) } }
         waitForIdle()
-        // Design-Umschalter nur noch einmal vorhanden (nicht mehr in der Kopfzeile)
-        assertEquals(1, onAllNodesWithText("Hell").fetchSemanticsNodes().size)
-        val hell = onNodeWithText("Hell").assertIsDisplayed().getBoundsInRoot()
+        // Design-Umschalter nur als drei Icons (ohne Textlabel), nur einmal vorhanden
+        assertEquals(0, onAllNodesWithText("Hell").fetchSemanticsNodes().size)
+        assertEquals(1, onAllNodes(androidx.compose.ui.test.hasContentDescription("Design: Hell")).fetchSemanticsNodes().size)
+        val hell = onNodeWithContentDescription("Design: Hell").assertIsDisplayed().getBoundsInRoot()
+        // aktive Wahl markiert (volle Deckkraft), übrige abgeblasst
+        onNodeWithContentDescription("Design: Hell").assertIsSelected()
+        onNodeWithContentDescription("Design: System").assertIsNotSelected()
+        onNodeWithContentDescription("Palette Bauhaus").assertIsSelected()
+        onNodeWithContentDescription("Palette Nordic").assertIsNotSelected()
+        assertEquals(1f, ACTIVE_ALPHA); assertEquals(0.35f, INACTIVE_ALPHA)
         val copy = onNodeWithText(COPYLEFT).assertIsDisplayed().getBoundsInRoot()
         val bars = Palette.values().map { onNodeWithContentDescription("Palette ${it.label}").assertIsDisplayed().getBoundsInRoot() }
         // Rechte Spalte: 1360 − 14 Rand − 248 Breite
@@ -100,7 +112,7 @@ class LayoutAccentTest {
         val mid = colLeft + SIDE_PANE_WIDTH / 2
         fun center(l: Dp, r: Dp) = (l + r) / 2
         fun near(a: Dp, b: Dp) = abs((a - b).value) < 3f
-        assertTrue("Umschalter mittig", near(center(onNodeWithText("System").getBoundsInRoot().left, onNodeWithText("Dunkel").getBoundsInRoot().right), mid))
+        assertTrue("Umschalter mittig", near(center(onNodeWithContentDescription("Design: System").getBoundsInRoot().left, onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot().right), mid))
         assertTrue("Copyleft mittig", near(center(copy.left, copy.right), mid))
         assertTrue("Balken mittig", near(center(bars.first().left, bars.last().right), mid))
         // Von oben nach unten: Umschalter → Balken → Copyleft, ganz unten in der Spalte, kompakt (Abstände ≤ 8 dp)
@@ -114,32 +126,57 @@ class LayoutAccentTest {
         assertTrue("Gespräch ${talk.left}..$colLeft", talk.left < 40.dp && colLeft - talk.left > 900.dp)
         // Klick auf Balken → onPalette, Klick auf „Dunkel“ → Design
         onNodeWithContentDescription("Palette Nordic").performClick()
-        onNodeWithText("Dunkel").performClick()
+        onNodeWithContentDescription("Design: Dunkel").performClick()
         waitForIdle()
         assertEquals(Palette.NORDIC, palette)
         assertEquals("DARK", theme)
     }
 
-    /** Alle Karten der rechten Spalte lassen sich einzeln ein- und ausklappen (nur die Kopfzeile bleibt). */
+    /**
+     * Karten der rechten Spalte starten eingeklappt; nur bei wichtiger Meldung klappen sie auf (Hinweis von Claude Code,
+     * gar kein LLM gefunden). Jede lässt sich einzeln ein- und ausklappen (nur die Kopfzeile bleibt).
+     */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    @Test fun sideCardsCollapse() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
+    @Test fun sideCardsStartCollapsedAndOpenOnImportantNews() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
+        assertTrue(c.startServer())                                    // läuft der MCP-Server nicht, klappt CLAUDE CODE ↔ CLAUDiA auf
         c.addReview("Bitte Tests ergänzen.", "warning", "src/A.kt", 3)
-        kotlinx.coroutines.runBlocking { c.discoverModels() }           // MODELL-ERKENNUNG erscheint erst nach einer Suche
+        kotlinx.coroutines.runBlocking { c.discoverModels() }           // kein LLM → MODELL-ERKENNUNG mit Hinweis
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        val cards = listOf("HINWEISE VON CLAUDE CODE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA", "MODELL-ERKENNUNG")
-        cards.forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
+        listOf("ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA", "CLAUDiA-INSTANZEN").forEach {
+            onNodeWithContentDescription("Ausklappen: $it").assertExists()
+        }
+        // wichtige Meldungen: aufgeklappt
+        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").assertExists()
+        onNodeWithContentDescription("Einklappen: MODELL-ERKENNUNG").assertExists()
+        onNodeWithText("Bitte Tests ergänzen.").assertExists()
+        onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
+        onNodeWithText("MCP-SERVER (EXTERN)").assertExists()                 // Kopfzeile bleibt
+        onNodeWithContentDescription("Ausklappen: MCP-SERVER (EXTERN)").performClick()
+        waitForIdle()
         onNodeWithText("Keine bekannten MCP-Server.").assertExists()
         onNodeWithContentDescription("Einklappen: MCP-SERVER (EXTERN)").performClick()
         waitForIdle()
         onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
-        onNodeWithText("MCP-SERVER (EXTERN)").assertExists()                 // Kopfzeile bleibt
-        onNodeWithContentDescription("Ausklappen: MCP-SERVER (EXTERN)").assertExists()
-        onNodeWithText("Bitte Tests ergänzen.").assertExists()               // andere Karten unberührt
-        onNodeWithContentDescription("Ausklappen: MCP-SERVER (EXTERN)").performClick()
+        // Hinweis-Karte zuklappen → neuer Hinweis klappt sie wieder auf
+        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").performClick()
         waitForIdle()
-        onNodeWithText("Keine bekannten MCP-Server.").assertExists()
+        onNodeWithText("Bitte Tests ergänzen.").assertDoesNotExist()
+        c.addReview("Zweiter Hinweis.", "info", null, null)
+        waitForIdle()
+        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").assertExists()
+        onNodeWithText("Zweiter Hinweis.").assertExists()
+        // wichtige Meldungen zusätzlich als ruhige Systemzeile im Gespräch
+        onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
+        onNodeWithText("Hinweis von Claude Code: Zweiter Hinweis.", substring = true).assertExists()
+    }
+
+    /** „Kein LLM gefunden“ steht einmal im Gespräch – nicht bei jeder Suche erneut. */
+    @Test fun noLlmNoteOnlyOnce() {
+        val c = claudia()
+        kotlinx.coroutines.runBlocking { c.discoverModels(); c.discoverModels() }
+        assertEquals(1, c.history.events.value.count { it.kind == HistoryEvent.Kind.SYSTEM && it.text.startsWith("Kein LLM gefunden") })
     }
 
     /** Leeres Gespräch: Banner mittig in GESPRÄCH; verschwindet mit der ersten Nachricht, kommt nach „Neu“ wieder. */
@@ -159,7 +196,7 @@ class LayoutAccentTest {
         waitForIdle()
         onNodeWithContentDescription(CHAT_BANNER).assertDoesNotExist()
         onNodeWithText("Erste Frage").assertExists()
-        onNodeWithText("Neu").performClick()
+        onNodeWithContentDescription(CLEAR_CHAT).performClick()
         waitForIdle()
         onNodeWithContentDescription(CHAT_BANNER).assertExists()
         onNodeWithText("Erste Frage").assertDoesNotExist()

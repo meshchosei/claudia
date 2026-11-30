@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.claudia.agent.HistoryEvent
@@ -54,10 +55,10 @@ class UiAndGateTest {
         rule.onNodeWithText("Bitte Tests ergänzen.").assertExists()
         rule.onNodeWithText("HINWEISE VON CLAUDE CODE (1)").assertExists()
         rule.onNodeWithText("CLAUDE CODE ↔ CLAUDiA").assertExists()
-        rule.onNodeWithText("Hell").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Design: Hell").assertIsDisplayed()
         dark = true
         rule.waitForIdle()
-        rule.onNodeWithText("Dunkel").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Design: Dunkel").assertIsDisplayed()
     }
 
     @Test fun writeRequestOpensDialogAndWaitsForTheHuman() {

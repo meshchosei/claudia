@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onFirst
@@ -59,6 +61,9 @@ class DarkPixelTest {
         c.history.add(HistoryEvent.Kind.PROMPT, "Frage im Verlauf")
         c.history.add(HistoryEvent.Kind.ANSWER, "Antwort im Verlauf")
         rule.setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        rule.waitForIdle()
+        // Karten starten eingeklappt – zum Prüfen der Schrift aufklappen
+        listOf("MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA").forEach { rule.onNodeWithContentDescription("Ausklappen: $it").performClick() }
         rule.waitForIdle()
         val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", c.server.url, "· Ollama nicht erreichbar",
             "· LM Studio nicht erreichbar", "· Kein OPENROUTER_API_KEY gefunden", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")

@@ -27,6 +27,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.DarkMode
@@ -48,7 +53,71 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 
-fun copy(text: String) = runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
+/** Zwischenablage (Tests ersetzen [sink]); true = übernommen. */
+object Clip {
+    var sink: (String) -> Boolean = { text -> runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }.isSuccess }
+}
+fun copy(text: String): Boolean = Clip.sink(text)
+
+/** Kurzes Feedback (z. B. „Kopiert“ / Häkchen): [fire] schaltet [on] für [ms] Millisekunden ein. */
+class Flash(private val ms: Long = 1500) {
+    var on by mutableStateOf(false); private set
+    private var n by mutableStateOf(0)
+    fun fire() { n++ }
+    @Composable fun Effect() { LaunchedEffect(n) { if (n > 0) { on = true; kotlinx.coroutines.delay(ms); on = false } } }
+}
+
+@Composable
+fun rememberFlash(): Flash = remember { Flash() }.also { it.Effect() }
+
+/** Kleiner Tooltip über einem Icon. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Tip(text: String, content: @Composable () -> Unit) = androidx.compose.foundation.TooltipArea(tooltip = {
+    Surface(shape = Square, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
+        Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+    }
+}, delayMillis = 400, content = content)
+
+/** Kleines klickbares Icon (ohne Rahmen) mit Tooltip und Beschreibung für Tests/Screenreader. */
+@Composable
+fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, enabled: Boolean = true, size: androidx.compose.ui.unit.Dp = 16.dp,
+              alpha: Float = 1f, selected: Boolean? = null, onClick: () -> Unit) = Tip(label) {
+    Box(Modifier.semantics { contentDescription = label; if (selected != null) this.selected = selected }
+        .clickable(enabled = enabled, onClick = onClick).padding(4.dp)) {
+        Icon(icon, contentDescription = null, tint = tint.copy(alpha = if (enabled) alpha else 0.3f), modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * Rechtsklick-Menü in Textauswahlen: „Kopieren“ füllt die Zwischenablage zusätzlich direkt (AWT) und meldet [onCopied];
+ * [extra] ergänzt eigene Einträge (z. B. „Ganzes Gespräch kopieren“, das auch nicht sichtbare Nachrichten erfasst).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundation.ContextMenuItem> = emptyList(), content: @Composable () -> Unit) {
+    val base = androidx.compose.foundation.text.LocalTextContextMenu.current
+    val notify by rememberUpdatedState(onCopied)
+    val menu = remember(base) {
+        object : androidx.compose.foundation.text.TextContextMenu {
+            @Composable
+            override fun Area(textManager: androidx.compose.foundation.text.TextContextMenu.TextManager, state: androidx.compose.foundation.ContextMenuState, content: @Composable () -> Unit) {
+                val tm = object : androidx.compose.foundation.text.TextContextMenu.TextManager by textManager {
+                    override val copy: (() -> Unit)? get() = textManager.copy?.let { c -> {
+                        val t = textManager.selectedText.text
+                        c()
+                        if (t.isNotEmpty()) copy(t)
+                        notify()
+                    } }
+                }
+                base.Area(tm, state, content)
+            }
+        }
+    }
+    CompositionLocalProvider(androidx.compose.foundation.text.LocalTextContextMenu provides menu) {
+        androidx.compose.foundation.ContextMenuDataProvider(items = { extra }) { content() }
+    }
+}
 
 @Composable
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
@@ -147,15 +216,24 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val list = rememberLazyListState()
     val chatFrom by app.chatFrom.collectAsState()
     // Nur das aktuelle Gespräch (ab Start bzw. letztem „Neu“); der vollständige Verlauf bleibt für MCP erhalten
-    val shown = events.filter { it.kind != HistoryEvent.Kind.REVIEW && it.seq >= chatFrom }
+    // Hinweise von Claude Code erscheinen hier als ruhige Zeile (Details in der rechten Leiste)
+    val shown = events.filter { it.seq >= chatFrom }
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
     fun send() { if (input.isNotBlank() && !busy) { app.send(input); input = "" } }
+    // Feedback: „Kopiert“ in der Titelzeile (alle Kopierwege), Häkchen am Alles-kopieren-Icon
+    val copied = rememberFlash()
+    val allCopied = rememberFlash()
+    fun copyAll() { if (copy(transcript(shown))) { copied.fire(); allCopied.fire() } }
 
     Column(modifier.border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().background(b.accent).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GESPRÄCH", color = onColor(b.accent), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
-            Text("Neu", color = onColor(b.accent), fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
+        val fg = onColor(b.accent)
+        Row(Modifier.fillMaxWidth().background(b.accent).padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("GESPRÄCH", color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+            if (copied.on) Text("✓ $COPIED", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
+            SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                COPY_ALL, fg, enabled = shown.isNotEmpty()) { copyAll() }
+            SmallIcon(Icons.Filled.DeleteSweep, CLEAR_CHAT, fg, enabled = !busy) { app.newChat() }
         }
         if (!started) {
             // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
@@ -168,16 +246,20 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                     Text(CHAT_SUBLINE, color = b.muted, fontSize = 13.sp)
                     shown.takeLast(3).forEach { e ->
                         Spacer(Modifier.height(4.dp))
-                        Text(e.text, color = if (e.kind == HistoryEvent.Kind.ERROR) b.red else b.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(calmLine(e), color = if (e.kind == HistoryEvent.Kind.ERROR) b.red else b.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         } else Box(Modifier.weight(1f).fillMaxWidth()) {
             // Gewicht an der Box, nicht am SelectionContainer: der reicht es nicht weiter – die Liste nahm sonst die volle
             // Höhe und schob die Eingabezeile aus dem Fenster (nach der ersten Nachricht kein Eingabefeld mehr)
-            SelectionContainer {
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(shown) { e -> EventCard(e) }
+            // Rechtsklick: „Kopieren“ (Auswahl) mit Feedback, dazu „Ganzes Gespräch kopieren“ – erfasst auch weggescrollte Nachrichten,
+            // die eine Auswahl in der LazyColumn nicht mehr enthält
+            CopyContextMenu(onCopied = { copied.fire() }, extra = listOf(androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })) {
+                SelectionContainer {
+                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(shown, key = { it.seq }) { e -> EventCard(e) { copied.fire() } }
+                    }
                 }
             }
         }
@@ -198,9 +280,41 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     }
 }
 
+const val COPY_ALL = "Alles kopieren"
+const val CLEAR_CHAT = "Verlauf löschen"
+const val COPY_ONE = "Nachricht kopieren"
+const val COPIED = "Kopiert"
+
+/** Bezeichnung einer Nachricht (Kopf der Karte und Kopiertext). */
+fun eventLabel(e: HistoryEvent): String = when (e.kind) {
+    HistoryEvent.Kind.PROMPT -> "DU"
+    HistoryEvent.Kind.ANSWER -> "CLAUDiA"
+    HistoryEvent.Kind.TOOL_CALL -> "WERKZEUG · ${e.tool}"
+    HistoryEvent.Kind.TOOL_RESULT -> "ERGEBNIS · ${e.tool}"
+    HistoryEvent.Kind.FILE_CHANGE -> "DATEI GEÄNDERT"
+    HistoryEvent.Kind.ERROR -> "FEHLER"
+    HistoryEvent.Kind.REVIEW -> "HINWEIS VON CLAUDE CODE"
+    else -> "SYSTEM"
+}
+
+/** Ruhige Systemzeile: erste Zeile, Hinweise mit Herkunft. */
+fun calmLine(e: HistoryEvent): String = (if (e.kind == HistoryEvent.Kind.REVIEW) "Hinweis von Claude Code: " else "") + e.text.lineSequence().first()
+
+/** Ganzes Gespräch als Text (für „Alles kopieren“). */
+fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n") { e ->
+    "${eventLabel(e)}  ${SimpleDateFormat("HH:mm:ss").format(Date(e.timeMs))}\n${e.text}"
+}
+
 @Composable
-private fun EventCard(e: HistoryEvent) {
+private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
     val b = LocalBauhaus.current
+    // Systemmeldungen und Hinweise als ruhige, einzeilige Zeile statt als Karte
+    if (e.kind == HistoryEvent.Kind.SYSTEM || e.kind == HistoryEvent.Kind.REVIEW) {
+        Text("· " + SimpleDateFormat("HH:mm").format(Date(e.timeMs)) + "  " + calmLine(e),
+            fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
+        return
+    }
+    val mine = rememberFlash()
     val (edge, label) = when (e.kind) {
         HistoryEvent.Kind.PROMPT -> b.accent to "DU"
         HistoryEvent.Kind.ANSWER -> b.ink to "CLAUDiA"
@@ -215,7 +329,16 @@ private fun EventCard(e: HistoryEvent) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(edge))
         Column(Modifier.weight(1f).padding(start = 10.dp, top = 2.dp, bottom = 2.dp)) {
-            Text(label + "  " + SimpleDateFormat("HH:mm:ss").format(Date(e.timeMs)), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = b.muted, letterSpacing = 0.8.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label + "  " + SimpleDateFormat("HH:mm:ss").format(Date(e.timeMs)), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = b.muted, letterSpacing = 0.8.sp)
+                Spacer(Modifier.weight(1f))
+                if (mine.on) Text(COPIED, fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
+                // Kopieren-Icon je Nachricht: wechselt 1,5 s auf ein Häkchen
+                androidx.compose.foundation.text.selection.DisableSelection {
+                    SmallIcon(if (mine.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        "$COPY_ONE ${e.seq}", if (mine.on) b.green else b.muted, size = 13.dp) { if (copy(e.text)) { mine.fire(); onCopied() } }
+                }
+            }
             val text = if (mono && !expanded && e.text.length > 600) e.text.take(600) + " …" else e.text
             Text(text, fontSize = if (mono) 12.sp else 14.sp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
                 modifier = if (mono && e.text.length > 600) Modifier.clickable { expanded = !expanded } else Modifier)
@@ -235,6 +358,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
             McpServersCard(app)
             BridgeCard(app)
             ModelNotesCard(app)
+            InstancesCard(app)
         }
         SideFooter(theme, onTheme, palette, onPalette)
     }
@@ -251,49 +375,54 @@ val THEME_OPTIONS = listOf(
     Triple("DARK", "Dunkel", androidx.compose.material.icons.Icons.Filled.DarkMode),
 )
 
-/** Fußbereich der rechten Spalte, kompakt und mittig: Design-Umschalter, vier Paletten-Balken, Copyleft. */
+/** Deckkraft im Fußbereich: aktive Wahl voll, inaktive abgeblasst. */
+const val ACTIVE_ALPHA = 1f
+const val INACTIVE_ALPHA = 0.35f
+
+/** Fußbereich der rechten Spalte, minimalistisch und mittig: drei Design-Icons, vier Paletten-Balken, Copyleft – ohne Text, ohne Rahmen. */
 @Composable
 private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit) {
     val b = LocalBauhaus.current
     val dark = b.paper.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.border(1.dp, b.line, Square)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             THEME_OPTIONS.forEach { (k, l, icon) ->
                 val sel = theme == k
-                val fg = if (sel) onColor(b.accent) else MaterialTheme.colorScheme.onSurface
-                Row(Modifier.background(if (sel) b.accent else Color.Transparent).clickable { onTheme(k) }
-                    .semantics { selected = sel }.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(3.dp))
-                    // lineHeight = Schriftgröße: Text sitzt mittig neben dem Icon (Standard-Zeilenhöhe schob ihn nach unten)
-                    Text(l, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = fg)
-                }
+                SmallIcon(icon, "Design: $l", MaterialTheme.colorScheme.onBackground, size = 14.dp,
+                    alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel) { onTheme(k) }
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(2.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Palette.values().forEach { p ->
                 val sel = p == palette
                 val shown = p.applyTo(if (dark) BauhausDark else BauhausLight, dark)
-                // Je Palette drei Farbstreifen; gewählte etwas höher und umrandet
-                Row(Modifier.semantics { contentDescription = "Palette ${p.label}"; selected = sel }
-                    .clickable { onPalette(p) }.padding(vertical = 2.dp)
-                    .size(width = 36.dp, height = if (sel) 11.dp else 7.dp)
-                    .then(if (sel) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onBackground) else Modifier)) {
-                    listOf(shown.red, shown.blue, shown.yellow).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) }
+                // Je Palette drei Farbstreifen; aktive voll deckend, inaktive abgeblasst, ohne Rahmen
+                Tip("Palette ${p.label}") {
+                    Row(Modifier.semantics { contentDescription = "Palette ${p.label}"; selected = sel }
+                        .clickable { onPalette(p) }.padding(vertical = 3.dp).size(width = 36.dp, height = 8.dp)
+                        .alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA)) {
+                        listOf(shown.red, shown.blue, shown.yellow).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         Text(COPYLEFT, fontSize = 10.sp, color = b.muted)
     }
 }
 
+/**
+ * Karte der rechten Spalte – startet eingeklappt. [alert] = wichtige Meldung/Aktion: Karte klappt automatisch auf
+ * (erneut bei jeder Änderung von [alertKey], z. B. neuer Hinweis).
+ */
 @Composable
-fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, content: @Composable ColumnScope.() -> Unit) {
+fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, alert: Boolean = false, alertKey: Any? = null,
+         content: @Composable ColumnScope.() -> Unit) {
     val b = LocalBauhaus.current
     // Auf-/Zuklappen je Karte ([key] bleibt stabil, auch wenn sich der Titel z. B. durch eine Anzahl ändert)
-    var open by remember(key) { mutableStateOf(true) }
+    var open by remember(key) { mutableStateOf(alert) }
+    LaunchedEffect(alert, alertKey) { if (alert) open = true }
     Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(color).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
@@ -312,7 +441,7 @@ private fun ReviewsCard(app: Claudia) {
     val b = LocalBauhaus.current
     val reviews by app.reviews.collectAsState()
     if (reviews.isEmpty()) return
-    Card("HINWEISE VON CLAUDE CODE (${reviews.size})", b.red, key = "HINWEISE VON CLAUDE CODE") {
+    Card("HINWEISE VON CLAUDE CODE (${reviews.size})", b.red, key = "HINWEISE VON CLAUDE CODE", alert = true, alertKey = reviews.size) {
         reviews.asReversed().forEach { r ->
             Row(verticalAlignment = Alignment.Top) {
                 Box(Modifier.padding(top = 4.dp).size(8.dp).background(when (r.severity) { "critical" -> b.red; "warning" -> b.yellow; else -> b.blue }))
@@ -364,9 +493,10 @@ private fun McpServersCard(app: Claudia) {
     val servers by app.mcp.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var tokenFor by remember { mutableStateOf<String?>(null) }
+    val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
-        Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.mcp.refresh() } }.padding(horizontal = 6.dp))
-    }) {
+        Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
+    }, alert = needsToken > 0, alertKey = needsToken) {
         if (servers.isEmpty()) Text("Keine bekannten MCP-Server.", fontSize = 12.sp, color = b.muted)
         servers.forEach { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,14 +527,14 @@ private fun McpServersCard(app: Claudia) {
 private fun BridgeCard(app: Claudia) {
     val b = LocalBauhaus.current
     var copied by remember { mutableStateOf<String?>(null) }
-    Card("CLAUDE CODE ↔ CLAUDiA", Color(0xFF141414)) {
-        val running = app.server.running
+    val running = app.server.running
+    Card("CLAUDE CODE ↔ CLAUDiA", Color(0xFF141414), alert = !running) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (running) b.green else b.red))
             Spacer(Modifier.width(6.dp))
             Text(if (running) app.server.url else "MCP-Server aus (Port ${app.server.port} belegt?)", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
-        Text("Werkzeuge: get_claudia_status, get_claudia_history, post_claudia_review", fontSize = 11.sp, color = b.muted)
+        Text("Werkzeuge: get_claudia_status, get_claudia_history, post_claudia_review, claudia_hello, delegate_task", fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
         // Schmale Spalte: Knöpfe untereinander, volle Breite
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -422,9 +552,11 @@ private fun ModelNotesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val notes by app.llmNotes.collectAsState()
     val models by app.models.collectAsState()
+    val discovering by app.discovering.collectAsState()
     if (notes.isEmpty()) return
     var key by remember { mutableStateOf("") }
-    Card("MODELL-ERKENNUNG", Color(0xFF5E5A52)) {
+    // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
+    Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
         if (!app.hasOpenRouterKey) {
             Spacer(Modifier.height(8.dp))
@@ -438,6 +570,34 @@ private fun ModelNotesCard(app: Claudia) {
             }
             Text("Gespeichert in ~/.config/claudia/config.properties (nur für dich lesbar).", fontSize = 10.sp, color = b.muted)
         }
+    }
+}
+
+/** Schwester-Instanzen (per `claudia_hello` erkannt) und diese Instanz. */
+@Composable
+private fun InstancesCard(app: Claudia) {
+    val b = LocalBauhaus.current
+    val peers by app.peers.peers.collectAsState()
+    val scope = rememberCoroutineScope()
+    Card("CLAUDiA-INSTANZEN (${peers.size + 1})", b.green, key = "CLAUDiA-INSTANZEN", trailing = {
+        Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
+    }) {
+        Text("Diese: ${app.instances.selfId} · Port ${app.server.actualPort}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        if (peers.isEmpty()) Text("Keine Schwester-Instanz. Eine weitere CLAUDiA nimmt automatisch den nächsten freien Port " +
+            "(${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}) und meldet sich hier per claudia_hello.", fontSize = 11.sp, color = b.muted)
+        peers.forEach { p ->
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(if (p.ready) b.green else b.yellow))
+                Spacer(Modifier.width(6.dp))
+                Text(p.id, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                Text("  Port ${p.port} · ${if (p.ready) "frei" else "beschäftigt"}", fontSize = 12.sp, color = b.muted)
+            }
+            Text(p.model ?: "kein Modell", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            p.workspace?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben.", fontSize = 10.sp, color = b.muted)
     }
 }
 

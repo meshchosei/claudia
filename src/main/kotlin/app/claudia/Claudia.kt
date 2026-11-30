@@ -16,6 +16,14 @@ import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
 import app.claudia.mcp.ServedTool
 import app.claudia.mcp.McpWatchTool
+import app.claudia.peer.DelegateResultTool
+import app.claudia.peer.DelegateTaskTool
+import app.claudia.peer.DelegatedTask
+import app.claudia.peer.InstanceRegistry
+import app.claudia.peer.Peer
+import app.claudia.peer.PeerNetwork
+import app.claudia.peer.STATUS_BUSY
+import app.claudia.peer.STATUS_READY
 import app.claudia.tools.AnalyzeTool
 import app.claudia.tools.ConfirmRequest
 import app.claudia.tools.JobManager
@@ -41,6 +49,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -67,6 +77,12 @@ class Claudia(
     val scratchDir: File = Scratch.defaultDir(),
     /** Hintergrundjob fertig → Agent wertet automatisch aus. */
     private val autoFollowUp: Boolean = true,
+    /** Verzeichnis der laufenden Instanzen (Port + Token je Instanz); Standard `~/.config/claudia/instances`. */
+    instancesDir: File = File(config.dir, "instances"),
+    /** PID-Prüfung für Instanz-Einträge (Tests: austauschbar). */
+    instanceAlive: (Long) -> Boolean = InstanceRegistry.Companion::pidAlive,
+    /** Abstand der automatischen Handshakes mit Schwester-Instanzen. */
+    private val peerIntervalMs: Long = 15_000,
 ) {
     val history = History()
 
@@ -107,9 +123,17 @@ class Claudia(
     private val runner = ProcessRunner { _workspace.value }
     private val guard = FileGuard({ _workspace.value }, scratch = scratchDir)
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
+    // ---- Mehrere Instanzen: Verzeichnis, Handshake, Arbeitsteilung
+    val instances = InstanceRegistry(instancesDir, alive = instanceAlive)
+    val peers = PeerNetwork(instances, http, ::helloJson)
+    /** Läuft gerade ein von einer Schwester-Instanz übernommener Teilauftrag? (dann nicht weiterdelegieren) */
+    @Volatile private var runningDelegated = false
+    private val delegatedTasks = java.util.concurrent.ConcurrentHashMap<String, DelegatedTask>()
+
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner)) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
-        listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools())
+        listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)))
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     val fallback = FallbackChat(llmOverride ?: ChatClient(http, { openRouterKey }, note), { _models.value }, note)
@@ -120,14 +144,55 @@ class Claudia(
 
     // ------------------------------------------------------------------ Start & Erkennung
 
-    fun start() {
-        runCatching { server.start() }.onFailure { history.add(HistoryEvent.Kind.ERROR, "MCP-Server nicht gestartet (Port ${server.port} belegt?): ${it.message}") }
-        scope.launch { discoverModels() }
-        scope.launch { refreshWorkspace() }
-        scope.launch { mcp.refresh() }
+    private var peerJob: Job? = null
+    private val peerNotes: Job = scope.launch {
+        var known = emptyMap<String, Peer>()
+        peers.peers.collect { list ->
+            val now = list.associateBy { it.id }
+            (now.keys - known.keys).forEach { id -> val p = now.getValue(id)
+                history.add(HistoryEvent.Kind.SYSTEM, "Schwester-Instanz $id verbunden (Port ${p.port}" + (p.model?.let { ", $it" } ?: "") + ")") }
+            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, "Schwester-Instanz $id nicht mehr erreichbar") }
+            known = now
+        }
     }
 
-    fun shutdown() { job?.cancel(); server.stop() }
+    fun start() {
+        startServer()
+        scope.launch { discoverModels() }
+        scope.launch { refreshWorkspace() }
+        scope.launch { refreshMcp() }
+        peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
+    }
+
+    /**
+     * Eigenen MCP-Server auf dem ersten freien Port (47920..47929) starten und Port + Token im Instanz-Verzeichnis
+     * eintragen, damit andere CLAUDiA-Instanzen diese finden.
+     */
+    fun startServer(): Boolean {
+        runCatching { server.start() }.onFailure {
+            history.add(HistoryEvent.Kind.ERROR, "MCP-Server nicht gestartet (Ports ${server.candidates.first()}..${server.candidates.last()} belegt?): ${it.message}")
+            return false
+        }
+        runCatching { instances.register(server.actualPort, config.mcpToken) }
+        if (server.port != 0 && server.actualPort != server.port)
+            history.add(HistoryEvent.Kind.SYSTEM, "MCP-Server auf Port ${server.actualPort} (Port ${server.port} belegt – weitere CLAUDiA-Instanz läuft)")
+        return true
+    }
+
+    fun shutdown() { job?.cancel(); peerJob?.cancel(); peerNotes.cancel(); runCatching { instances.unregister() }; server.stop() }
+
+    /** Externe MCP-Server prüfen; neu nötige Tokens als ruhige Systemzeile im Gespräch melden. */
+    suspend fun refreshMcp() {
+        val before = mcp.servers.value.filter { it.status == McpRegistry.Status.NEEDS_TOKEN }.map { it.name }.toSet()
+        mcp.refresh().filter { it.status == McpRegistry.Status.NEEDS_TOKEN && it.name !in before }.forEach {
+            history.add(HistoryEvent.Kind.SYSTEM, "MCP-Server „${it.name}“ braucht ein Token (rechte Leiste: MCP-SERVER).")
+        }
+    }
+
+    /** Handshake-Daten dieser Instanz (`claudia_hello`). */
+    fun helloJson(): JSONObject = JSONObject().put("instance_id", instances.selfId).put("port", server.actualPort)
+        .put("model", _model.value?.id ?: JSONObject.NULL).put("workspace", _workspace.value.path)
+        .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY).put("version", AppVersion.NAME)
 
     suspend fun discoverModels() {
         _discovering.value = true
@@ -138,8 +203,17 @@ class Claudia(
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
             _model.value = keep ?: LlmDiscovery.pickDefault(r.models, config.lastModel)
+            // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
+            if (r.models.isEmpty() && !noModelNoted) {
+                noModelNoted = true
+                history.add(HistoryEvent.Kind.SYSTEM, "Kein LLM gefunden – Ollama oder LM Studio starten oder einen OpenRouter-Key eintragen (rechte Leiste: MODELL-ERKENNUNG).")
+            } else if (r.models.isNotEmpty() && noModelNoted) {
+                noModelNoted = false
+                history.add(HistoryEvent.Kind.SYSTEM, "Modell bereit: ${_model.value?.id} (${r.models.size} erkannt)")
+            }
         } finally { _discovering.value = false }
     }
+    @Volatile private var noModelNoted = false
 
     fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset() }
 
@@ -167,15 +241,53 @@ class Claudia(
     /** Auswertungen fertiger Hintergrundjobs, die warten, bis der Agent frei ist. */
     private val followUps = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
-    @Synchronized fun send(prompt: String) {
-        val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, "Kein Modell verfügbar – Ollama/LM Studio starten oder OPENROUTER_API_KEY setzen."); return }
-        if (_busy.value || prompt.isBlank()) return
+    /**
+     * Prompt an den Agenten; false = nicht gestartet (kein Modell, beschäftigt, leer). [onResult] bekommt Antwort oder Fehler.
+     * [delegated] = Teilauftrag einer Schwester-Instanz (wird nicht weiterdelegiert).
+     */
+    @Synchronized fun send(prompt: String, delegated: Boolean = false, onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
+        val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, "Kein Modell verfügbar – Ollama/LM Studio starten oder OPENROUTER_API_KEY setzen."); return false }
+        if (_busy.value || prompt.isBlank()) return false
         _busy.value = true
+        runningDelegated = delegated
         job = scope.launch {
-            try { agent.run(prompt.trim(), m) }
-            catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, "Abgebrochen.") }
-            catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName) }
-            finally { _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
+            try { val a = agent.run(prompt.trim(), m); onResult?.invoke(a, null) }
+            catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, "Abgebrochen."); onResult?.invoke(null, "abgebrochen") }
+            catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); onResult?.invoke(null, e.message ?: e.javaClass.simpleName) }
+            finally { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen
+
+    /** Teilauftrag annehmen (nur wenn frei); läuft sichtbar im eigenen Gespräch, schreibende Aktionen bestätigt der Mensch hier. */
+    fun acceptDelegated(task: String, from: String, chain: List<String>): DelegatedTask {
+        require(task.isNotBlank()) { "task fehlt" }
+        require(task.length <= 20_000) { "task zu lang (höchstens 20 000 Zeichen)" }
+        require(instances.selfId !in chain) { "Kreis: Teilauftrag stammt ursprünglich von dieser Instanz" }
+        val id = "t" + java.util.UUID.randomUUID().toString().take(8)
+        val t = DelegatedTask(id, from, task)
+        delegatedTasks[id] = t
+        val prompt = "[Teilauftrag von CLAUDiA-Instanz $from] Erledige diesen Teilauftrag selbstständig und antworte mit dem Ergebnis:\n$task"
+        val started = send(prompt, delegated = true) { a, e ->
+            delegatedTasks[id] = t.copy(state = if (e == null) DelegatedTask.State.DONE else DelegatedTask.State.FAILED, answer = a, error = e, doneMs = System.currentTimeMillis())
+        }
+        if (!started) {
+            delegatedTasks.remove(id)
+            error(if (_model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
+        }
+        history.add(HistoryEvent.Kind.SYSTEM, "Teilauftrag $id von Schwester-Instanz $from übernommen")
+        return t
+    }
+
+    /** Stand eines Teilauftrags; wartet bis zu [waitMs], solange er läuft. */
+    fun delegatedResult(id: String, waitMs: Long): DelegatedTask? {
+        val end = System.currentTimeMillis() + waitMs
+        while (true) {
+            val t = delegatedTasks[id] ?: return null
+            if (t.state != DelegatedTask.State.RUNNING || System.currentTimeMillis() >= end) return t
+            Thread.sleep(100)
         }
     }
 
@@ -208,6 +320,7 @@ class Claudia(
         val ws = _workspace.value
         val g = _git.value.joinToString("\n") { "- ${it.root.path}: Branch ${it.branch}, ${it.changed.size} geänderte Datei(en)" }.ifEmpty { "- (kein Git-Repository)" }
         val servers = mcp.servers.value.filter { it.status == McpRegistry.Status.CONNECTED }.joinToString { it.name }.ifEmpty { "keine" }
+        val sisters = peers.peers.value.joinToString("; ") { p -> "${p.id} (Port ${p.port}, ${p.status}, Modell ${p.model ?: "–"}, Ordner ${p.workspace ?: "–"})" }.ifEmpty { "keine" }
         return """
             Du bist CLAUDiA, ein persönlicher KI-Coding- und System-Agent, der lokal auf dem Linux-Desktop des Nutzers läuft.
             Du bist KEIN reiner Web-Chatbot: Du hast echten Zugriff auf diesen Rechner über deine Werkzeuge – run_shell
@@ -220,6 +333,9 @@ class Claudia(
             Git-Repositories:
             $g
             Verbundene MCP-Server: $servers (Werkzeuge über mcp_list_tools / mcp_call).
+            Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
+            Schwester-Instanzen (gleichwertige CLAUDiAs auf diesem Rechner): $sisters
+            ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an eine freie (ready) Schwester-Instanz übergeben und das Ergebnis mit delegate_result abholen." else ""}
             Scratch-Ordner für Hilfsdateien: ${scratchDir.path} (lesen/schreiben ohne Rückfrage).
             Arbeitsweise für Beobachten und Auswerten – keine eigenen Monitor- oder Auswerte-Skripte schreiben:
             - Etwas über Zeit beobachten (z. B. Funk/Logs 15 Minuten mitlesen): mcp_watch. Es läuft im Hintergrund und meldet
@@ -280,6 +396,35 @@ class Claudia(
             val r = addReview(text, sev, a.optString("file").takeIf { it.isNotBlank() }, if (a.has("line")) a.optInt("line") else null)
             JSONObject().put("ok", true).put("shown", true).put("time", Instant.ofEpochMilli(r.timeMs).toString())
         },
+        ServedTool("claudia_hello", "Handshake zwischen CLAUDiA-Instanzen: liefert Instanz-ID, Port, aktives Modell, Arbeitsordner und Status (ready/busy). " +
+            "Wer eigene Daten (instance_id, port, model, workspace, status) mitschickt, wird als Schwester-Instanz eingetragen.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("instance_id", JSONObject().put("type", "string")).put("port", JSONObject().put("type", "integer"))
+                .put("model", JSONObject().put("type", "string")).put("workspace", JSONObject().put("type", "string"))
+                .put("status", JSONObject().put("type", "string").put("enum", JSONArray(listOf(STATUS_READY, STATUS_BUSY))))), readOnly = true) { a ->
+            if (a.has("instance_id")) peers.noteHello(a)
+            helloJson()
+        },
+        ServedTool("delegate_task", "Übergibt dieser CLAUDiA-Instanz einen Teilauftrag (nur wenn sie frei ist, sonst Fehler „busy“). Er läuft sichtbar in ihrem Gespräch; " +
+            "schreibende Aktionen bestätigt dort der Mensch. Antwort: task_id und Status; mit wait_seconds (bis 50) wird auf das Ergebnis gewartet.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("task", JSONObject().put("type", "string").put("description", "Der Teilauftrag, in sich verständlich"))
+                .put("from_instance", JSONObject().put("type", "string").put("description", "Instanz-ID des Auftraggebers"))
+                .put("from_chain", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Bisherige Auftraggeber (gegen Kreise)"))
+                .put("wait_seconds", JSONObject().put("type", "integer").put("minimum", 0).put("maximum", 50)))
+                .put("required", JSONArray(listOf("task"))), readOnly = false) { a ->
+            val from = a.optString("from_instance").takeIf { it.isNotBlank() } ?: "extern"
+            val chain = a.optJSONArray("from_chain")?.let { c -> (0 until c.length()).map { c.optString(it) } } ?: emptyList()
+            val t = acceptDelegated(a.optString("task"), from, chain)
+            (delegatedResult(t.id, a.optLong("wait_seconds", 0).coerceIn(0, 50) * 1000) ?: t).toJson(instances.selfId)
+        },
+        ServedTool("delegate_result", "Stand bzw. Ergebnis eines mit delegate_task übergebenen Teilauftrags (status running/done/failed, answer). wait_seconds (bis 50) wartet, solange er läuft.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("task_id", JSONObject().put("type", "string")).put("wait_seconds", JSONObject().put("type", "integer").put("minimum", 0).put("maximum", 50)))
+                .put("required", JSONArray(listOf("task_id"))), readOnly = true) { a ->
+            val t = delegatedResult(a.optString("task_id"), a.optLong("wait_seconds", 0).coerceIn(0, 50) * 1000) ?: error("Unbekannte task_id „${a.optString("task_id")}“")
+            t.toJson(instances.selfId)
+        },
     )
 
     fun statusJson(): JSONObject {
@@ -298,6 +443,8 @@ class Claudia(
             }))
             .put("mcp_servers", JSONArray(mcp.servers.value.map { s -> JSONObject().put("name", s.name).put("url", s.url).put("status", s.status.name.lowercase()).put("tools", s.tools.size) }))
             .put("open_reviews", _reviews.value.size)
+            .put("instance_id", instances.selfId)
+            .put("sister_instances", JSONArray(peers.peers.value.map { p -> JSONObject().put("id", p.id).put("port", p.port).put("status", p.status).putOpt("model", p.model).putOpt("workspace", p.workspace) }))
             .put("jobs", JSONArray(jobs.jobs.value.takeLast(10).map { it.toJson() }))
             .put("task_grants", JSONArray(agent.grantedForTask().sorted()))
     }
