@@ -1,0 +1,123 @@
+package app.claudia
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.claudia.core.Config
+import app.claudia.core.HttpResult
+import app.claudia.llm.ChatClient
+import app.claudia.llm.FallbackChat
+import app.claudia.llm.LlmDiscovery
+import app.claudia.llm.LlmModel
+import app.claudia.llm.Provider
+import app.claudia.llm.Tier
+import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.ClaudiaTheme
+import app.claudia.ui.FREELLMAPI_SWITCH
+import app.claudia.ui.ModelGroups
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ und Parsen von `:3001/v1/models`. */
+class FreeLlmApiTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val apps = mutableListOf<Claudia>()
+    @After fun tearDown() { apps.forEach { it.shutdown() } }
+
+    private val models = """{"object":"list","data":[
+        {"id":"groq/llama-3.3-70b-versatile","object":"model"},{"id":"auto","object":"model"},{"id":"gemini/text-embedding-004"},
+        {"id":"auto:fast"},{"id":"auto:smart"},{"id":"fusion"},{"id":"openrouter/qwen/qwen3-coder:free"},{"id":"auto"}]}"""
+    private val url = "http://127.0.0.1:3001/v1/models"
+
+    @Test fun parsesRouterModelsFirstAndDropsEmbeddings() {
+        val ms = LlmDiscovery.parseFreeLlmApi(models)
+        assertEquals(listOf("auto", "auto:fast", "auto:smart", "fusion", "groq/llama-3.3-70b-versatile", "openrouter/qwen/qwen3-coder:free"), ms.map { it.id })
+        assertTrue(ms.all { it.provider == Provider.FREELLMAPI && it.free && it.local && it.tier == Tier.GATEWAY })
+        assertTrue(ms.single { it.id == "auto:smart" }.reasoning)
+        assertTrue(ms.last().coder)
+        assertEquals("FREELLMAPI:auto", ms.first().key)
+        // auch eine nackte Liste
+        assertEquals(listOf("auto", "x"), LlmDiscovery.parseFreeLlmApi("""["x","auto"]""").map { it.id })
+        // eigene Gruppe im Dropdown, kein automatisches Ausweichen (der Router weicht selbst aus)
+        assertEquals(listOf("LOKAL", "LOKALES GATEWAY · FREELLMAPI"), ModelGroups(ms + LlmModel(Provider.OLLAMA, "llama3")).map { it.first })
+        assertFalse(ms.any { FallbackChat.eligible(it) })
+    }
+
+    @Test fun switchOffMeansPort3001IsNeverQueried() {
+        val http = FakeHttp(mapOf(url to HttpResult(200, models)))
+        val off = LlmDiscovery(http, tmp.newFolder(), env = emptyMap()).discover()
+        assertTrue(http.requests.none { it.first.contains(":3001") })
+        assertTrue(off.models.none { it.provider == Provider.FREELLMAPI })
+        assertTrue(off.notes.none { it.contains("FreeLLMAPI") })
+        val on = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover()
+        assertEquals(6, on.models.count { it.provider == Provider.FREELLMAPI })
+        assertTrue(on.notes.contains("FreeLLMAPI (:3001): 6 Modell(e)"))
+        // läuft nicht / verlangt Token
+        assertTrue(LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover().notes.contains("FreeLLMAPI (:3001) nicht erreichbar"))
+        assertTrue(LlmDiscovery(FakeHttp(mapOf(url to HttpResult(401, "{}"))), tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover()
+            .notes.any { it.contains("Token nötig") && it.contains("401") })
+    }
+
+    @Test fun tokenGoesOnlyToTheGateway() = runBlocking {
+        val http = FakeHttp(mapOf(url to HttpResult(200, models), "http://127.0.0.1:11434/api/tags" to HttpResult(200, """{"models":[{"name":"llama3"}]}"""),
+            "http://127.0.0.1:3001/v1/chat" to HttpResult(200, """{"choices":[{"message":{"content":"hi"}}]}"""),
+            "http://127.0.0.1:11434/v1/chat" to HttpResult(200, """{"choices":[{"message":{"content":"hi"}}]}""")))
+        val r = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }, freeLlmApiKey = { " freellmapi-geheim " }).discover()
+        assertEquals("Bearer freellmapi-geheim", http.requests.single { it.first == url }.third["Authorization"])
+        assertEquals("freellmapi-geheim", r.keys["FREELLMAPI"])
+        val chat = ChatClient(http, { p -> r.keys[p.name] })
+        chat.complete(r.models.first { it.provider == Provider.FREELLMAPI }, listOf(JSONObject().put("role", "user").put("content", "x")), JSONArray())
+        chat.complete(r.models.first { it.provider == Provider.OLLAMA }, listOf(JSONObject().put("role", "user").put("content", "x")), JSONArray())
+        assertEquals("Bearer freellmapi-geheim", http.requests.single { it.first.startsWith("http://127.0.0.1:3001/v1/chat") }.third["Authorization"])
+        assertNull(http.requests.single { it.first.startsWith("http://127.0.0.1:11434/v1/chat") }.third["Authorization"])   // nie an Ollama
+        assertTrue(http.requests.filter { it.first.contains("11434") }.none { it.third.values.any { v -> "geheim" in v } })
+    }
+
+    @Test fun switchAndTokenArePersistedAndUsedByClaudia() = runBlocking {
+        val cfg = Config(tmp.newFolder("cfg"))
+        assertFalse(cfg.freeLlmApi)                                           // Standard: aus
+        val http = FakeHttp(mapOf(url to HttpResult(200, models)))
+        val home = tmp.newFolder("home")
+        val c = Claudia(cfg, http, mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(http, home, env = emptyMap(), freeLlmApi = { cfg.freeLlmApi }, freeLlmApiKey = { cfg.freeLlmApiKey }) }).also { apps += it }
+        c.discoverModels()
+        assertTrue(c.models.value.none { it.provider == Provider.FREELLMAPI })
+        c.setFreeLlmApi(true); c.setFreeLlmApiKey("freellmapi-abc")
+        repeat(100) { if (c.models.value.none { it.provider == Provider.FREELLMAPI }) kotlinx.coroutines.delay(20) }
+        assertEquals("auto", c.models.value.first { it.provider == Provider.FREELLMAPI }.id)
+        // dauerhaft gespeichert
+        val again = Config(cfg.dir)
+        assertTrue(again.freeLlmApi); assertEquals("freellmapi-abc", again.freeLlmApiKey)
+        c.setFreeLlmApi(false); c.setFreeLlmApiKey("")
+        assertFalse(Config(cfg.dir).freeLlmApi); assertNull(Config(cfg.dir).freeLlmApiKey)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun switchInModelDiscoveryCard() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val cfg = Config(tmp.newFolder("cfg")); val home = tmp.newFolder("home")
+        val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it }
+        runBlocking { c.discoverModels() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        val sw = onNodeWithContentDescription(FREELLMAPI_SWITCH).performScrollTo()
+        sw.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, false))
+        sw.performClick(); waitForIdle()
+        onNodeWithContentDescription(FREELLMAPI_SWITCH).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true))
+        assertTrue(cfg.freeLlmApi)
+        onNodeWithContentDescription(app.claudia.ui.FREELLMAPI_TOKEN).performClick(); waitForIdle()   // kompaktes Token-Feld
+    }
+}

@@ -117,7 +117,8 @@ class Claudia(
     val catalog = app.claudia.llm.FreeCatalog(File(config.dir, "providers.json"), http)
     /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
-    private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() }) }
+    private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
+        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -436,6 +437,16 @@ class Claudia(
         val doc = _editing.value ?: return ConfigChecker.Result(listOf(ConfigChecker.Finding(ConfigChecker.Level.ERROR, "Keine Datei geöffnet")))
         return checker.check(doc.kind, doc.file.name, text, _model.value, rawLlm)
     }
+
+    /** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ – dauerhaft gespeichert, danach sofort neu suchen. */
+    fun setFreeLlmApi(on: Boolean) {
+        config.freeLlmApi = on
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("FreeLLMAPI (:3001) wird bei der Modellsuche abgefragt.") else tr("FreeLLMAPI (:3001) ausgeschaltet – wird nicht mehr abgefragt."))
+        scope.launch { discoverModels() }
+    }
+
+    /** Token des freellmapi-Gateways speichern (leer = löschen) und neu suchen. */
+    fun setFreeLlmApiKey(key: String) { config.freeLlmApiKey = key; scope.launch { discoverModels() } }
 
     /** CLI-Backends (`cli_backends.txt`) als Text. */
     fun cliBackendsText(): String = cliBackends.text()

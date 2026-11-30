@@ -28,6 +28,12 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 
 ## Modelle – automatisch erkannt
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
+   **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI (:3001) erkennen“ in der Karte „Modell-Erkennung“, Standard aus,
+   dauerhaft gespeichert): Ist er an, fragt CLAUDiA bei jeder Modellsuche `http://127.0.0.1:3001/v1/models` ab und zeigt die
+   Modelle des `freellmapi`-Routers als eigene Gruppe **LOKALES GATEWAY · FREELLMAPI** – Router-Modelle (`auto`, `auto:fast`,
+   `auto:smart`, `fusion`) zuerst, dann die freigeschalteten Anbieter-Modelle. Ein optionales Token (`freellmapi-…`) lässt sich
+   im kompakten Feld daneben eintragen (`config.properties`, 0600) und geht nur an dieses Gateway. Ist der Schalter aus, wird
+   `:3001` gar nicht angesprochen.
 2. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, `~/.bashrc`/`~/.profile`/`~/.zshrc`, einem `sk-or-v1-…`-Token in `ANTHROPIC_AUTH_TOKEN` (z. B. Alias für Claude Code über OpenRouter) oder `~/.config/claudia/config.properties`
    (alternativ in der Karte „Modell-Erkennung“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
 3. **Anonym, ohne Anmeldung und ohne Key:** OVHcloud AI Endpoints (`oai.endpoints.kepler.ai.cloud.ovh.net`, z. B. `Qwen3.8-27B`)

@@ -794,6 +794,8 @@ private fun ModelNotesCard(app: Claudia) {
             Text(tr("Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen."), fontSize = 12.sp, color = b.muted)
         }
         Spacer(Modifier.height(8.dp))
+        FreeLlmApiRow(app)
+        Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
         providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
             .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() }).forEach { p ->
@@ -835,6 +837,38 @@ private fun ModelNotesCard(app: Claudia) {
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ mit kompaktem, optionalem Token-Feld. */
+@Composable
+private fun FreeLlmApiRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    var on by remember { mutableStateOf(app.config.freeLlmApi) }
+    var hasKey by remember { mutableStateOf(app.config.freeLlmApiKey != null) }
+    var keyOpen by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.semantics { contentDescription = FREELLMAPI_SWITCH; selected = on }.clickable { on = !on; app.setFreeLlmApi(on) }
+            .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
+        Text(tr("Lokales FreeLLMAPI (:3001) erkennen"), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).clickable { on = !on; app.setFreeLlmApi(on) })
+        if (on) Text(if (hasKey) "Token ✓" else "Token", fontSize = 11.sp, color = if (hasKey) b.green else b.blue,
+            modifier = Modifier.semantics { contentDescription = FREELLMAPI_TOKEN }.clickable { keyOpen = !keyOpen; key = "" }.padding(start = 6.dp))
+    }
+    if (on && keyOpen) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Optional – nur nötig, wenn das Gateway ein Token verlangt (freellmapi-…)."), fontSize = 10.sp, color = b.muted)
+        OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("freellmapi-…", fontSize = 12.sp) },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { app.setFreeLlmApiKey(key); hasKey = true; key = ""; keyOpen = false }, enabled = key.isNotBlank(), shape = Square,
+                contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Speichern"), fontSize = 12.sp) }
+            if (hasKey) TextButton(onClick = { app.setFreeLlmApiKey(""); hasKey = false; keyOpen = false }) { Text(tr("Löschen"), fontSize = 12.sp) }
+        }
+    }
+}
+
+/** Kennungen für Tests. */
+const val FREELLMAPI_SWITCH = "FreeLLMAPI-Schalter"
+const val FREELLMAPI_TOKEN = "FreeLLMAPI-Token"
 
 /** Link in einer Karte, der eine Konfigurationsdatei im großen Editor-Layer öffnet. */
 @Composable

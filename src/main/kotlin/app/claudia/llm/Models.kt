@@ -12,6 +12,8 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
         val OLLAMA = Provider("OLLAMA", "Ollama (lokal)", "http://127.0.0.1:11434/v1", local = true)
         val LMSTUDIO = Provider("LMSTUDIO", "LM Studio (lokal)", "http://127.0.0.1:1234/v1", local = true)
         val OPENROUTER = Provider("OPENROUTER", "OpenRouter", "https://openrouter.ai/api/v1")
+        /** Lokales freellmapi-Gateway (Router über viele kostenlose Anbieter) – nur bei eingeschaltetem Schalter abgefragt. */
+        val FREELLMAPI = Provider("FREELLMAPI", "FreeLLMAPI (lokal :3001)", "http://127.0.0.1:3001/v1", local = true)
     }
 }
 
@@ -20,6 +22,8 @@ enum class Tier(val title: String) {
     LOCAL("LOKAL"),
     /** Lokale CLI-Programme ([CliBackends]); im Dropdown je Programm eine eigene Gruppe mit dessen Namen. */
     CLI("CLI-PROGRAMME"),
+    /** Lokales freellmapi-Gateway auf :3001. */
+    GATEWAY("LOKALES GATEWAY · FREELLMAPI"),
     KEY_TOOLS("KOSTENLOS MIT KEY · TOOLS & CODING"),
     ANONYMOUS("ANONYM · OHNE ANMELDUNG"),
     FREE_OTHER("WEITERE KOSTENLOSE"),
@@ -50,6 +54,7 @@ data class LlmModel(
     val cli: Boolean get() = provider.cli != null
 
     val tier: Tier get() = when {
+        provider == Provider.FREELLMAPI -> Tier.GATEWAY
         local -> Tier.LOCAL
         cli -> Tier.CLI
         !free -> Tier.PAID
@@ -92,6 +97,6 @@ data class LlmModel(
                 .thenBy { it.index }
         ).map { it.value }
 
-        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID && tier != Tier.CLI
+        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID && tier != Tier.CLI && tier != Tier.GATEWAY
     }
 }
