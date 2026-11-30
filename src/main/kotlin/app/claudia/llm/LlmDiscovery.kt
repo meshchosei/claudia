@@ -1,6 +1,7 @@
 package app.claudia.llm
 
 import app.claudia.core.Http
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -9,23 +10,88 @@ import java.io.File
  *  1. lokal: Ollama (`/api/tags`, Port 11434) und LM Studio (`/v1/models`, Port 1234)
  *  2. OpenRouter: Key aus `OPENROUTER_API_KEY`, `~/.config/claudia`, `~/.bashrc`/`~/.profile`/`~/.zshrc`;
  *     dann `/models` → alle kostenlosen (`:free` bzw. Preis 0) plus eine kleine Auswahl Standard-Modelle.
- * [pickDefault] wählt: zuletzt genutztes (falls noch da) → lokales Coder-Modell → lokales → freies Coder-Modell → frei.
+ *  3. Free-LLM-Katalog ([catalog]): jeder Anbieter mit Key (Umgebung `GROQ_API_KEY` …, Konfiguration, Shell-Dateien)
+ *     über sein `/models`; Anbieter, die ohne Anmeldung gehen (OVHcloud, LLM7 …), auch ganz ohne Key.
+ * Alle Abfragen laufen parallel; das Ergebnis ist nach Fähigkeiten sortiert ([LlmModel.sortByCapability]).
  */
-class LlmDiscovery(private val http: Http, private val home: File = File(System.getProperty("user.home")), private val env: Map<String, String> = System.getenv()) {
+class LlmDiscovery(
+    private val http: Http,
+    private val home: File = File(System.getProperty("user.home")),
+    private val env: Map<String, String> = System.getenv(),
+    /** Anbieter aus dem Free-LLM-Katalog (`providers.json`); Standard: eingebaute Grundausstattung. */
+    private val catalog: () -> List<CatalogProvider> = { FreeCatalog.DEFAULTS },
+) {
+    /**
+     * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
+     * (z. B. „Umgebung GROQ_API_KEY“) – der Key selbst wird nie angezeigt.
+     */
+    data class Result(val models: List<LlmModel>, val openRouterKey: String?, val notes: List<String>,
+                      val keys: Map<String, String> = emptyMap(), val keySources: Map<String, String> = emptyMap())
 
-    data class Result(val models: List<LlmModel>, val openRouterKey: String?, val notes: List<String>)
-
-    fun discover(configKey: String? = null): Result {
+    /** [configKey] = alter OpenRouter-Eintrag; [configKeys] = Key je Anbieter-Slug aus `config.properties`. */
+    fun discover(configKey: String? = null, configKeys: (String) -> String? = { null }): Result {
         val notes = mutableListOf<String>()
         val models = mutableListOf<LlmModel>()
-        ollama()?.let { models += it; notes += "Ollama: ${it.size} Modell(e)" } ?: notes.add("Ollama nicht erreichbar")
-        lmStudio()?.let { models += it; notes += "LM Studio: ${it.size} Modell(e)" } ?: notes.add("LM Studio nicht erreichbar")
-        val key = openRouterKey(configKey)
-        if (key != null) {
-            openRouter(key)?.let { models += it; notes += "OpenRouter: ${it.count { m -> m.free }} kostenlose + ${it.count { m -> !m.free }} Standard-Modelle" }
-                ?: notes.add("OpenRouter nicht erreichbar")
-        } else notes += "Kein OPENROUTER_API_KEY gefunden"
-        return Result(models, key, notes)
+        val keys = mutableMapOf<String, String>()
+        val sources = mutableMapOf<String, String>()
+        val providers = catalog()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8) { r -> Thread(r, "claudia-llm-discovery").apply { isDaemon = true } }
+        try {
+            val local = listOf(pool.submit<List<LlmModel>?> { ollama() }, pool.submit<List<LlmModel>?> { lmStudio() })
+            // OpenRouter (eigene Logik: :free-Modelle + kleine Auswahl Standard-Modelle)
+            val orEnabled = providers.firstOrNull { it.slug == "openrouter" }?.enabled ?: true
+            val orKey = if (orEnabled) openRouterKey(configKey ?: configKeys("openrouter")) else null
+            val orJob = orKey?.let { k -> pool.submit<List<LlmModel>?> { openRouter(k) } }
+            // weitere Katalog-Anbieter: mit Key, sonst anonym (wenn möglich)
+            val others = providers.filter { it.usable && it.slug != "openrouter" }.mapNotNull { p ->
+                val found = keyFor(p, configKeys)
+                if (found == null && !p.anonymous) return@mapNotNull null
+                Triple(p, found, pool.submit<List<LlmModel>?> { providerModels(p, found?.first) })
+            }
+            local[0].get()?.let { models += it; notes += "Ollama: ${it.size} Modell(e)" } ?: notes.add("Ollama nicht erreichbar")
+            local[1].get()?.let { models += it; notes += "LM Studio: ${it.size} Modell(e)" } ?: notes.add("LM Studio nicht erreichbar")
+            if (orKey != null) {
+                keys[Provider.OPENROUTER.name] = orKey; sources["openrouter"] = "gefunden"
+                orJob!!.get()?.let { models += it; notes += "OpenRouter: ${it.count { m -> m.free }} kostenlose + ${it.count { m -> !m.free }} Standard-Modelle" }
+                    ?: notes.add("OpenRouter nicht erreichbar")
+            }
+            for ((p, found, job) in others) {
+                val list = runCatching { job.get() }.getOrNull()
+                if (found != null) { keys[p.slug] = found.first; sources[p.slug] = found.second }
+                val how = if (found == null) "anonym" else found.second
+                if (list.isNullOrEmpty()) notes += "${p.name} ($how): nicht erreichbar"
+                else { models += list; notes += "${p.name} ($how): ${list.size} Modell(e)" }
+            }
+            val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
+            if (missing.isNotEmpty()) notes += "Ohne Key: ${missing.size} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen"
+        } finally { pool.shutdownNow() }
+        return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources)
+    }
+
+    private fun orKey(keys: Map<String, String>) = keys[Provider.OPENROUTER.name]
+
+    /** Key für [p]: Umgebung → Konfiguration → Shell-Startdateien; mit Herkunft (ohne den Key selbst). */
+    fun keyFor(p: CatalogProvider, configKeys: (String) -> String? = { null }): Pair<String, String>? {
+        val names = (p.keyEnv + FreeCatalog.envFor(p.slug)).distinct()
+        names.firstNotNullOfOrNull { n -> env[n]?.trim()?.takeIf { it.isNotEmpty() }?.let { it to "Umgebung $n" } }?.let { return it }
+        configKeys(p.slug)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it to "Konfiguration" }
+        val rc = rcFiles()
+        return names.firstNotNullOfOrNull { n -> rc.firstNotNullOfOrNull { keyFromShellRc(it, n) }?.let { it to "Shell $n" } }
+    }
+
+    private fun rcFiles() = listOf(".bashrc", ".profile", ".bash_profile", ".zshrc").mapNotNull { f -> runCatching { File(home, f).readText() }.getOrNull() }
+
+    /** Modelle eines Katalog-Anbieters über `/models` (mit Key oder anonym); ohne Liste die Modelle aus dem Katalog. */
+    fun providerModels(p: CatalogProvider, key: String?): List<LlmModel>? {
+        val provider = Provider(p.slug, p.name, p.baseUrl)
+        val headers = key?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+        val r = http.get("${p.baseUrl}/models", headers, timeoutMs = 8000)
+        val listed = r?.takeIf { it.status == 200 }?.let { runCatching { parseModelList(it.body, provider, p.models, anonymous = key == null) }.getOrNull() }
+        if (!listed.isNullOrEmpty()) return listed
+        // Anbieter ohne (lesbare) Modellliste: Katalog-Modelle, aber nur wenn er überhaupt antwortet
+        if (r == null || p.models.isEmpty()) return null
+        if (r.status == 401 || r.status == 403) return null
+        return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true) }
     }
 
     fun ollama(): List<LlmModel>? {
@@ -47,7 +113,7 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
 
     /** Key-Suche: Umgebung → Konfiguration → Shell-Startdateien (`export OPENROUTER_API_KEY=…`). */
     fun openRouterKey(configKey: String? = null): String? {
-        val rcFiles = listOf(".bashrc", ".profile", ".bash_profile", ".zshrc").mapNotNull { f -> runCatching { File(home, f).readText() }.getOrNull() }
+        val rcFiles = rcFiles()
         return env["OPENROUTER_API_KEY"]?.trim()?.takeIf { it.isNotEmpty() }
             ?: configKey?.trim()?.takeIf { it.isNotEmpty() }
             ?: rcFiles.firstNotNullOfOrNull(::keyFromShellRc)
@@ -62,10 +128,54 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
     }
 
     companion object {
-        private val EXPORT = Regex("""^\s*(?:export\s+)?OPENROUTER_API_KEY\s*=\s*(['"]?)([^'"\s#]+)\1""", RegexOption.MULTILINE)
+        private fun export(name: String) = Regex("""^\s*(?:export\s+)?${Regex.escape(name)}\s*=\s*(['"]?)([^'"\s#]+)\1""", RegexOption.MULTILINE)
 
         /** Letzte Zuweisung gewinnt (wie in der Shell); auskommentierte Zeilen zählen nicht. */
-        fun keyFromShellRc(text: String): String? = EXPORT.findAll(text).lastOrNull()?.groupValues?.get(2)?.takeIf { !it.startsWith("$") }
+        fun keyFromShellRc(text: String, name: String = "OPENROUTER_API_KEY"): String? =
+            export(name).findAll(text).lastOrNull()?.groupValues?.get(2)?.takeIf { !it.startsWith("$") }
+
+        /** Keine Chat-Modelle (Sprache, Bilder, Einbettungen, Moderation …). */
+        private val NON_CHAT = Regex("""(?i)whisper|tts|embed|bge-|rerank|diffusion|flux|guard|moderation|translate|summari[sz]e|ocr|image|video|audio|voxtral|speech|transcri""")
+        /** Chat-Modelle, die erfahrungsgemäß kein Tool-Calling können. */
+        private val NO_TOOLS = Regex("""(?i)olala|gemma-?[23]\b|nemo-instruct|mixtral-8x7b|\bvl\b""")
+
+        fun model(p: Provider, id: String, tools: Boolean?, vision: Boolean?, reasoning: Boolean?, ctx: Int?, anonymous: Boolean, preferred: Boolean = false) =
+            LlmModel(p, id, free = true, tools = tools ?: !NO_TOOLS.containsMatchIn(id), contextLength = ctx, anonymous = anonymous,
+                reasoning = reasoning ?: LlmModel.guessReasoning(id), vision = vision ?: LlmModel.guessVision(id), preferred = preferred)
+
+        /**
+         * OpenAI-`/models` eines Free-Anbieters → Chat-Modelle mit Fähigkeiten. Versteht die üblichen Zusatzfelder
+         * (`context_length`, `context_window`, `capabilities{tools,vision,reasoning}`, `supported_parameters`, `model_type`,
+         * `modalities`). Anonym werden Modelle der Bezahlstufe (`tier: pro`) ausgelassen. Katalog-Empfehlungen zuerst, höchstens [max].
+         */
+        fun parseModelList(body: String, p: Provider, catalog: List<CatalogModel>, anonymous: Boolean, max: Int = 25): List<LlmModel> {
+            val root = body.trim()
+            val a = if (root.startsWith("[")) JSONArray(root) else JSONObject(root).let { it.optJSONArray("data") ?: it.optJSONArray("models") ?: JSONArray() }
+            val best = catalog.map { it.id.removePrefix("models/").lowercase() }
+            val out = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+                val id = o.optString("id").ifBlank { o.optString("name") }.removePrefix("models/").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val type = o.optString("model_type").ifBlank { o.optString("type") }
+                if (type.isNotEmpty() && type !in setOf("chat", "llm", "text", "model")) return@mapNotNull null
+                val outMods = o.optJSONObject("modalities")?.optJSONArray("output")?.let { m -> (0 until m.length()).map { m.optString(it) } }
+                if (outMods != null && "text" !in outMods) return@mapNotNull null
+                if (NON_CHAT.containsMatchIn(id)) return@mapNotNull null
+                if (anonymous && o.optString("tier") == "pro") return@mapNotNull null
+                val caps = o.optJSONObject("capabilities")
+                val sp = o.optJSONArray("supported_parameters")?.let { s -> (0 until s.length()).map { s.optString(it) } }
+                val tools = caps?.takeIf { it.has("tools") }?.optBoolean("tools") ?: o.takeIf { it.has("tools_calling") }?.optBoolean("tools_calling")
+                    ?: sp?.let { "tools" in it }
+                val inMods = o.optJSONObject("modalities")?.optJSONArray("input")?.let { m -> (0 until m.length()).map { m.optString(it) } }
+                val vision = caps?.takeIf { it.has("vision") }?.optBoolean("vision") ?: inMods?.let { "image" in it }
+                val reasoning = caps?.takeIf { it.has("reasoning") }?.optBoolean("reasoning") ?: o.takeIf { it.has("reasoning") && it.opt("reasoning") is Boolean }?.optBoolean("reasoning")
+                val ctx = o.optInt("context_length", 0).takeIf { it > 0 }
+                    ?: o.optJSONObject("context_window")?.optInt("tokens", 0)?.takeIf { it > 0 }
+                    ?: o.optInt("context_window", 0).takeIf { it > 0 }
+                    ?: catalog.firstOrNull { it.id.equals(id, true) }?.context
+                model(p, id, tools, vision, reasoning, ctx, anonymous, preferred = id.lowercase() in best)
+            }.distinctBy { it.id }
+            // Katalog-Empfehlungen in Katalog-Reihenfolge zuerst
+            return (out.filter { it.preferred }.sortedBy { best.indexOf(it.id.lowercase()) } + out.filterNot { it.preferred }).take(max)
+        }
 
         /** OpenRouter-Schlüsselformat: `sk-or-v1-` + 64 Hex-Zeichen. */
         private val OR_TOKEN = Regex("""sk-or-v1-[0-9a-f]{64}(?![0-9a-zA-Z])""")
@@ -98,12 +208,17 @@ class LlmDiscovery(private val http: Http, private val home: File = File(System.
             return free + std
         }
 
-        /** Vorauswahl ohne Einstellung. */
+        /**
+         * Vorauswahl ohne Einstellung: zuletzt genutztes → lokal (Coder zuerst) → kostenlos mit Key und Tools (Coder zuerst)
+         * → anonym mit Tools (Katalog-Empfehlung zuerst) → irgendein kostenloses mit Tools → erstes.
+         */
         fun pickDefault(models: List<LlmModel>, lastKey: String?): LlmModel? =
             models.firstOrNull { it.key == lastKey }
                 ?: models.firstOrNull { it.local && it.coder }
                 ?: models.firstOrNull { it.local }
-                ?: models.firstOrNull { it.free && it.tools && it.coder }
+                ?: models.firstOrNull { it.tier == Tier.KEY_TOOLS && it.coder }
+                ?: models.firstOrNull { it.tier == Tier.KEY_TOOLS }
+                ?: models.filter { it.tier == Tier.ANONYMOUS && it.tools }.let { a -> a.firstOrNull { it.preferred } ?: a.firstOrNull() }
                 ?: models.firstOrNull { it.free && it.tools }
                 ?: models.firstOrNull()
     }

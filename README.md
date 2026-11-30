@@ -30,8 +30,25 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
 2. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, `~/.bashrc`/`~/.profile`/`~/.zshrc`, einem `sk-or-v1-…`-Token in `ANTHROPIC_AUTH_TOKEN` (z. B. Alias für Claude Code über OpenRouter) oder `~/.config/claudia/config.properties`
    (alternativ in der Karte „Modell-Erkennung“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
+3. **Anonym, ohne Anmeldung und ohne Key:** OVHcloud AI Endpoints (`oai.endpoints.kepler.ai.cloud.ovh.net`, z. B. `Qwen3.8-27B`)
+   und LLM7.io (`api.llm7.io`, nur die kostenlosen Stufen). Damit startet und antwortet CLAUDiA auch ganz ohne Key und ohne
+   Ollama. Die anonymen Kontingente sind klein (wenige Anfragen pro Minute) – bei 429 weicht CLAUDiA automatisch aus.
+4. **Free-LLM-Katalog:** Beim Start lädt CLAUDiA im Hintergrund den Katalog von
+   [awesome-freellm-apis](https://github.com/open-free-llm-api/awesome-freellm-apis) (`status.json`, Fallback `README.md`)
+   und legt ihn als bearbeitbare Kopie in `~/.config/claudia/providers.json` ab (`"enabled": false` deaktiviert einen
+   Anbieter, `"edited": true` schützt einen Eintrag vor dem Überschreiben, eigene Endpunkte mit `"source": "user"`).
+   Ohne Netz gelten Cache bzw. eingebaute Anbieter. Jeder kostenlose Anbieter mit Key wird automatisch genutzt – Key aus der
+   Umgebung (`GROQ_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, `CEREBRAS_API_KEY`, `COHERE_API_KEY`,
+   `ZAI_API_KEY`, `OPENROUTER_API_KEY` …, allgemein `<ANBIETER>_API_KEY`), aus Shell-Dateien oder in der Karte
+   „Modell-Erkennung“ → ANBIETER (gespeichert als `provider.<slug>.key` in `config.properties`, 0600). Dort auch:
+   Anbieter an/aus und **Eigener Endpunkt** (OpenAI-kompatible URL + optional Key + Modell).
 
-Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
+Das Modell-Dropdown ist nach Fähigkeit und Verfügbarkeit gruppiert: **Lokal** → **Kostenlos mit Key · Tools & Coding** →
+**Anonym · ohne Anmeldung** → **Weitere kostenlose** → kostenpflichtig; je Modell Kennzeichen `Tools`, `Coding`, `Reasoning`,
+`Vision` und Kontext (`128K`, `1M`). Vorwahl ohne Einstellung: lokal → kostenlos mit Key (Coder zuerst) → anonym.
+Bei HTTP 429 weicht CLAUDiA auf das nächste kostenlose, möglichst Tool-fähige Modell aus – anbieterübergreifend
+(z. B. OpenRouter → Groq → OVHcloud anonym). Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wartet
+CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
 
 ## Werkzeuge des Agenten
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,

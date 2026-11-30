@@ -72,7 +72,7 @@ class Claudia(
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     mcpPort: Int = McpServer.DEFAULT_PORT,
     /** Modell-Erkennung (Tests: ohne echtes Home/Umgebung, damit nie ein echter Key gelesen wird). */
-    private val discovery: () -> LlmDiscovery = { LlmDiscovery(http) },
+    discovery: (() -> LlmDiscovery)? = null,
     /** Scratch-Ordner für Hilfsdateien und Auswertungen (Tests: Temp-Ordner). */
     val scratchDir: File = Scratch.defaultDir(),
     /** Hintergrundjob fertig → Agent wertet automatisch aus. */
@@ -95,7 +95,15 @@ class Claudia(
     val discovering: StateFlow<Boolean> = _discovering
     private val _llmNotes = MutableStateFlow<List<String>>(emptyList())
     val llmNotes: StateFlow<List<String>> = _llmNotes
-    @Volatile private var openRouterKey: String? = null
+    /** Keys je Anbieter (Provider-Name → Key) aus der letzten Erkennung – nur für Anfragen an genau diesen Anbieter. */
+    @Volatile private var llmKeys: Map<String, String> = emptyMap()
+    private val _keySources = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Slug → Herkunft des Keys (z. B. „Umgebung GROQ_API_KEY“); der Key selbst wird nie angezeigt. */
+    val keySources: StateFlow<Map<String, String>> = _keySources
+
+    /** Free-LLM-Katalog (awesome-freellm-apis) mit bearbeitbarer Kopie in `providers.json`. */
+    val catalog = app.claudia.llm.FreeCatalog(File(config.dir, "providers.json"), http)
+    private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -136,7 +144,7 @@ class Claudia(
         listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)))
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
-    val fallback = FallbackChat(llmOverride ?: ChatClient(http, { openRouterKey }, note), { _models.value }, note)
+    val fallback = FallbackChat(llmOverride ?: ChatClient(http, { p -> llmKeys[p.name] }, note), { _models.value }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
@@ -158,7 +166,15 @@ class Claudia(
 
     fun start() {
         startServer()
-        scope.launch { discoverModels() }
+        scope.launch {
+            discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
+            // Live-Katalog im Hintergrund; neue/geänderte Anbieter → erneut erkennen
+            if (withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
+                history.add(HistoryEvent.Kind.SYSTEM, "Free-LLM-Katalog aktualisiert: ${catalog.list().count { it.usable }} nutzbare Anbieter" +
+                    (catalog.updatedAt?.let { " (Stand $it)" } ?: ""))
+                discoverModels()
+            }
+        }
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
         peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
@@ -197,8 +213,9 @@ class Claudia(
     suspend fun discoverModels() {
         _discovering.value = true
         try {
-            val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"]) }
-            openRouterKey = r.openRouterKey
+            val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"]) { slug -> config["provider.$slug.key"] } }
+            llmKeys = r.keys
+            _keySources.value = r.keySources
             _models.value = r.models
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
@@ -222,7 +239,24 @@ class Claudia(
         config["openrouter_api_key"] = key.trim().takeIf { it.isNotEmpty() }
         scope.launch { discoverModels() }
     }
-    val hasOpenRouterKey: Boolean get() = openRouterKey != null
+    val hasOpenRouterKey: Boolean get() = llmKeys.containsKey(app.claudia.llm.Provider.OPENROUTER.name)
+
+    /** Key für einen Katalog-Anbieter speichern (`config.properties`, 0600) bzw. löschen (leer) und neu erkennen. */
+    fun setProviderKey(slug: String, key: String) {
+        config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
+        if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
+        scope.launch { discoverModels() }
+    }
+
+    fun setProviderEnabled(slug: String, enabled: Boolean) { catalog.setEnabled(slug, enabled); scope.launch { discoverModels() } }
+
+    /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell). */
+    fun addCustomEndpoint(name: String, url: String, key: String, model: String) {
+        val p = catalog.addCustom(name, url, model, anonymous = key.isBlank())
+        if (key.isNotBlank()) config["provider.${p.slug}.key"] = key.trim()
+        history.add(HistoryEvent.Kind.SYSTEM, "Eigener Endpunkt „${p.name}“ (${p.baseUrl}, Modell ${model.trim()}) hinzugefügt")
+        scope.launch { discoverModels() }
+    }
 
     fun setWorkspace(dir: File) {
         _workspace.value = dir.canonicalFile

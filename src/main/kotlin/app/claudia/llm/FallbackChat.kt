@@ -5,17 +5,21 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Ausweichen bei Rate-Limits: Liefert ein kostenloses OpenRouter-Modell (`:free`) HTTP 429, werden bis zu
- * [maxAlternatives] andere kostenlose Modelle probiert – bevorzugt `openrouter/free`, `google/gemma…`, `nvidia/nemotron…`,
- * `qwen/…`. Werkzeug-fähige Modelle (`supported_parameters` enthält `"tools"`) kommen immer zuerst; Modelle ohne
- * Tool-Calling nur als letzter Notnagel, wenn nicht genug Werkzeug-fähige übrig sind. Ein funktionierendes Ausweichmodell bleibt für die weiteren Schritte aktiv
- * ([reset] beim Modellwechsel durch den Nutzer). Jeder Schritt wird über [note] im Verlauf vermerkt.
+ * Ausweichen bei Rate-Limits: Liefert ein kostenloses Cloud-Modell (OpenRouter `:free`, Free-Tier mit Key, anonymer
+ * Endpunkt) HTTP 429, werden bis zu [maxAlternatives] andere kostenlose Modelle probiert – anbieterübergreifend
+ * (z. B. OpenRouter → Groq → OVHcloud anonym), denn ein Rate-Limit gilt meist für den ganzen Anbieter. Werkzeug-fähige
+ * Modelle kommen immer zuerst; Modelle ohne Tool-Calling nur als letzter Notnagel. Ein funktionierendes Ausweichmodell
+ * bleibt für die weiteren Schritte aktiv ([reset] beim Modellwechsel durch den Nutzer). Jeder Schritt wird über [note]
+ * im Verlauf vermerkt. Lokale und kostenpflichtige Modelle weichen nie aus.
  */
 class FallbackChat(
     private val inner: ChatBackend,
     private val models: () -> List<LlmModel>,
     private val note: (String) -> Unit = {},
     private val maxAlternatives: Int = 3,
+    /** Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wird bis zu so lange gewartet und einmal erneut versucht. */
+    private val maxWaitS: Long = 60,
+    private val sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) : ChatBackend {
     private val sticky = ConcurrentHashMap<String, LlmModel>()
 
@@ -28,12 +32,14 @@ class FallbackChat(
         try {
             return inner.complete(first, messages, tools)
         } catch (e: LlmException) {
-            if (!rateLimited(e) || !isFreeOpenRouter(first)) throw e
+            if (!rateLimited(e) || !eligible(first)) throw e
             val tried = mutableSetOf(first.key, model.key)
-            val candidates = alternatives(models(), tried).take(maxAlternatives)
+            val candidates = alternatives(models(), tried, failed = first).take(maxAlternatives)
             if (candidates.isEmpty()) throw LlmException("${first.id}: Rate-Limit (HTTP 429) – kein anderes kostenloses Modell verfügbar.", 429)
             var last: LlmException = e
             var failed = first
+            val hints = mutableListOf<Pair<LlmModel, Long>>()
+            retryAfterSeconds(e)?.let { hints += first to it }
             for (c in candidates) {
                 note("${if (rateLimited(last)) "HTTP 429 (Rate-Limit)" else "Fehler"} bei ${failed.id} – versuche ${c.id}")
                 try {
@@ -41,7 +47,17 @@ class FallbackChat(
                     sticky[model.key] = c
                     note("Weiter mit ${c.id} (statt ${model.id}).")
                     return r
-                } catch (x: LlmException) { last = x; failed = c }
+                } catch (x: LlmException) { last = x; failed = c; if (rateLimited(x)) retryAfterSeconds(x)?.let { hints += c to it } }
+            }
+            // Alle limitiert: kürzeste genannte Wartezeit abwarten (z. B. anonyme Kontingente) und dieses Modell noch einmal versuchen
+            hints.filter { it.second <= maxWaitS }.minByOrNull { it.second }?.let { (m, s) ->
+                note("Alle kostenlosen Modelle im Rate-Limit – warte $s s und versuche ${m.id} erneut.")
+                sleep(s * 1000)
+                try {
+                    val r = inner.complete(m, messages, tools)
+                    if (m.key != model.key) { sticky[model.key] = m; note("Weiter mit ${m.id} (statt ${model.id}).") }
+                    return r
+                } catch (x: LlmException) { last = x }
             }
             throw LlmException("Rate-Limit bei ${first.id} und ${candidates.size} kostenlosen Ausweichmodellen (${candidates.joinToString { it.id }}). " +
                 "Später erneut versuchen oder ein lokales Modell nutzen. Letzter Fehler: ${last.message}", last.status ?: 429)
@@ -51,14 +67,38 @@ class FallbackChat(
     companion object {
         private val PREFERRED = listOf(Regex("^openrouter/free"), Regex("^google/gemma.*:free$"), Regex("^nvidia/nemotron.*:free$"), Regex("^qwen/.*:free$"))
 
+        private val RETRY = Regex("""(?i)retry (?:in|after) (\d+(?:\.\d+)?) ?s|"retry_after"\s*:\s*(\d+)""")
+
+        /** Vom Anbieter genannte Wartezeit in Sekunden (aufgerundet, mindestens 1), sonst null. */
+        fun retryAfterSeconds(e: LlmException): Long? = RETRY.find(e.message ?: "")?.let { m ->
+            (m.groupValues[1].ifEmpty { m.groupValues[2] }).toDoubleOrNull()?.let { Math.ceil(it).toLong().coerceAtLeast(1) }
+        }
+
         fun rateLimited(e: LlmException) = e.status == 429 || Regex("""(?i)\b429\b|rate.?limit""").containsMatchIn(e.message ?: "")
         fun isFreeOpenRouter(m: LlmModel) = m.provider == Provider.OPENROUTER && m.free
+        /** Darf ausweichen bzw. Ausweichziel sein: kostenlos und nicht lokal. */
+        fun eligible(m: LlmModel) = m.free && !m.local
 
-        /** Kostenlose OpenRouter-Modelle außer [exclude]: erst alle Werkzeug-fähigen, dann (Notnagel) die ohne Tools – je nach Bevorzugung. */
-        fun alternatives(all: List<LlmModel>, exclude: Set<String>): List<LlmModel> =
-            all.filter { isFreeOpenRouter(it) && it.key !in exclude }
-                .sortedWith(compareByDescending<LlmModel> { it.tools }
+        /**
+         * Kostenlose Cloud-Modelle außer [exclude] in Ausweich-Reihenfolge: erst alle Werkzeug-fähigen, dann (Notnagel) die
+         * ohne Tools. Innerhalb: Gruppe (mit Key → anonym → weitere), Bevorzugung, Coder. Danach reihum je Anbieter –
+         * andere Anbieter vor dem von [failed], damit ein anbieterweites Rate-Limit nicht alle Versuche kostet.
+         */
+        fun alternatives(all: List<LlmModel>, exclude: Set<String>, failed: LlmModel? = null): List<LlmModel> {
+            val sorted = all.filter { eligible(it) && it.key !in exclude }
+                .sortedWith(compareBy<LlmModel> { it.tier.ordinal }
                     .thenBy { m -> PREFERRED.indexOfFirst { it.containsMatchIn(m.id) }.let { if (it < 0) PREFERRED.size else it } }
+                    .thenByDescending { it.preferred }
                     .thenByDescending { it.coder })
+            return interleave(sorted.filter { it.tools }, failed?.provider) + interleave(sorted.filterNot { it.tools }, failed?.provider)
+        }
+
+        /** Reihum je Anbieter (Reihenfolge des ersten Auftretens; [last] ans Ende). */
+        private fun interleave(list: List<LlmModel>, last: Provider?): List<LlmModel> {
+            val groups = list.groupBy { it.provider }.entries.sortedBy { it.key == last }.map { ArrayDeque(it.value) }
+            val out = mutableListOf<LlmModel>()
+            while (groups.any { it.isNotEmpty() }) groups.forEach { g -> g.removeFirstOrNull()?.let { out += it } }
+            return out
+        }
     }
 }

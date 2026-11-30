@@ -43,6 +43,7 @@ import app.claudia.Banner
 import app.claudia.Claudia
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
+import app.claudia.llm.FreeCatalog
 import app.claudia.llm.Provider
 import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
@@ -164,20 +165,22 @@ private fun TopBar(app: Claudia) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
-                Text(model?.let { "${it.id}  ·  ${it.provider.label}${if (it.free && !it.local) " · kostenlos" else ""}" }
-                    ?: if (discovering) "Suche Modelle …" else "Kein Modell gefunden – Ollama/LM Studio starten oder OPENROUTER_API_KEY setzen",
+                Text(model?.let { "${it.id}  ·  ${it.provider.label}${when { it.local -> ""; it.anonymous -> " · anonym"; it.free -> " · kostenlos"; else -> "" }}" +
+                    it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
+                    ?: if (discovering) "Suche Modelle …" else "Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen",
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
                 Text("▾", fontSize = 14.sp)
             }
-            DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 520.dp)) {
+            DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 560.dp).widthIn(min = 620.dp)) {
                 ModelGroups(models).forEach { (title, list) ->
                     Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal)
-                                if (!m.tools) Text("  ohne Werkzeuge", fontSize = 11.sp, color = b.red)
-                                if (m.coder) Text("  Coder", fontSize = 11.sp, color = b.blue)
+                                Text(m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
+                                if (!m.local) Text("  ${m.provider.label}", fontSize = 11.sp, color = b.muted, maxLines = 1, softWrap = false)
+                                if (!m.tools) Text("  ohne Werkzeuge", fontSize = 11.sp, color = b.red, maxLines = 1, softWrap = false)
+                                m.badges.forEach { badge -> Badge(badge) }
                             }
                         }, onClick = { app.selectModel(m); open = false })
                     }
@@ -196,12 +199,24 @@ private fun app_version() = app.claudia.AppVersion.NAME
 const val CHAT_BANNER = "CLAUDiA-Banner"
 const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas zum Arbeitsordner (Strg+Enter sendet)."
 
-/** Gruppen der Modell-Leiste: lokal → OpenRouter kostenlos → OpenRouter Standard. */
-fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> = listOf(
-    "LOKAL" to models.filter { it.local },
-    "OPENROUTER · KOSTENLOS" to models.filter { it.provider == Provider.OPENROUTER && it.free },
-    "OPENROUTER · STANDARD (kostenpflichtig)" to models.filter { it.provider == Provider.OPENROUTER && !it.free },
-).filter { it.second.isNotEmpty() }
+/**
+ * Gruppen der Modell-Leiste nach Fähigkeit & Verfügbarkeit: lokal → kostenlos mit Key (Tools & Coding) → anonym ohne
+ * Anmeldung → weitere kostenlose → kostenpflichtig. Innerhalb nach [LlmModel.sortByCapability].
+ */
+fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
+    val sorted = LlmModel.sortByCapability(models)
+    return app.claudia.llm.Tier.values().map { t -> t.title to sorted.filter { it.tier == t } }.filter { it.second.isNotEmpty() }
+}
+
+/** Kleines Kennzeichen (Tools, Coding, Reasoning, Vision, Kontext) im Modell-Dropdown. */
+@Composable
+private fun Badge(text: String) {
+    val b = LocalBauhaus.current
+    val c = when (text) { "Tools" -> b.green; "Coding" -> b.blue; "Reasoning" -> b.red; "Vision" -> b.yellow; else -> b.muted }
+    Spacer(Modifier.width(6.dp))
+    Text(text, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1, softWrap = false,
+        modifier = Modifier.border(1.dp, c, Square).padding(horizontal = 4.dp, vertical = 1.dp))
+}
 
 // ------------------------------------------------------------------ Chat
 
@@ -547,29 +562,88 @@ private fun BridgeCard(app: Claudia) {
     }
 }
 
+/** Modell-Erkennung: Hinweise, Anbieter des Free-LLM-Katalogs (Key-Feld, an/aus) und eigener Endpunkt. */
 @Composable
 private fun ModelNotesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val notes by app.llmNotes.collectAsState()
     val models by app.models.collectAsState()
     val discovering by app.discovering.collectAsState()
+    val providers by app.catalog.providers.collectAsState()
+    val sources by app.keySources.collectAsState()
     if (notes.isEmpty()) return
+    var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
+    var custom by remember { mutableStateOf(false) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
     Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
-        if (!app.hasOpenRouterKey) {
-            Spacer(Modifier.height(8.dp))
-            Text(if (models.isEmpty()) "Kein Modell gefunden. Ollama oder LM Studio starten – oder einen OpenRouter-Key eintragen (kostenlose Modelle):"
-                else "Optional: OpenRouter-Key für kostenlose Cloud-Modelle:", fontSize = 12.sp, color = b.muted)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(), placeholder = { Text("sk-or-v1-…", fontSize = 12.sp) },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                OutlinedButton(onClick = { app.setOpenRouterKey(key); key = "" }, enabled = key.trim().startsWith("sk-"), shape = Square,
-                    modifier = Modifier.fillMaxWidth()) { Text("Übernehmen", fontSize = 12.sp) }
-            }
-            Text("Gespeichert in ~/.config/claudia/config.properties (nur für dich lesbar).", fontSize = 10.sp, color = b.muted)
+        if (models.isEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("Kein Modell gefunden. Ollama oder LM Studio starten – oder unten einen kostenlosen Key eintragen.", fontSize = 12.sp, color = b.muted)
         }
+        Spacer(Modifier.height(8.dp))
+        Text("ANBIETER", fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
+        providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
+            .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() }).forEach { p ->
+            val src = sources[p.slug]
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                // An/aus: gefülltes Quadrat = aktiv
+                Box(Modifier.semantics { contentDescription = "Anbieter ${p.name}"; selected = p.enabled }.clickable { app.setProviderEnabled(p.slug, !p.enabled) }
+                    .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (p.enabled) (if (src != null || p.anonymous) b.green else b.muted) else Color.Transparent))
+                Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    .alpha(if (p.enabled) 1f else INACTIVE_ALPHA))
+                Text(when { src != null -> "Key ✓"; p.anonymous -> "anonym"; else -> "Key" }, fontSize = 11.sp,
+                    color = if (src != null) b.green else b.blue,
+                    modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
+            }
+            if (keyFor == p.slug) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(src?.let { "Key aus: $it" } ?: ("Variable: " + (FreeCatalog.KEY_ENV[p.slug] ?: p.keyEnv.take(1)).joinToString(" / ")), fontSize = 10.sp, color = b.muted)
+                p.apiKeyUrl?.let { u -> Text("Key holen: $u", fontSize = 10.sp, color = b.blue, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { copy(u) }) }
+                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("API-Key", fontSize = 12.sp) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { app.setProviderKey(p.slug, key); key = ""; keyFor = null }, enabled = key.isNotBlank(), shape = Square,
+                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Speichern", fontSize = 12.sp) }
+                    if (src == "Konfiguration") TextButton(onClick = { app.setProviderKey(p.slug, ""); keyFor = null }) { Text("Löschen", fontSize = 12.sp) }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(if (custom) "▲ Eigener Endpunkt" else "▼ Eigener Endpunkt (URL + Key + Modell)", fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.clickable { custom = !custom })
+        if (custom) CustomEndpointForm(app) { custom = false }
+        Spacer(Modifier.height(6.dp))
+        Text("Katalog: awesome-freellm-apis" + (app.catalog.updatedAt?.let { " · Stand $it" } ?: " · eingebaut") +
+            ". Bearbeitbar in ${app.catalog.file.path.replace(System.getProperty("user.home"), "~")}; Keys in config.properties (nur für dich lesbar).",
+            fontSize = 10.sp, color = b.muted)
+    }
+}
+
+/** Formular „Eigener Endpunkt“: OpenAI-kompatible URL, optional Key, Modell. */
+@Composable
+private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
+    val b = LocalBauhaus.current
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
+            OutlinedTextField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
+                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+        field(name, { name = it }, "Name (optional)")
+        field(url, { url = it }, "https://…/v1")
+        field(key, { key = it }, "Key (leer = ohne)", secret = true)
+        field(model, { model = it }, "Modell-ID")
+        error?.let { Text(it, fontSize = 11.sp, color = b.red) }
+        OutlinedButton(onClick = {
+            runCatching { app.addCustomEndpoint(name, url, key, model) }.onSuccess { onDone() }.onFailure { error = it.message }
+        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()) { Text("Hinzufügen", fontSize = 12.sp) }
     }
 }
 

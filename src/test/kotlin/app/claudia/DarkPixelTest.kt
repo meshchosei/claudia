@@ -66,7 +66,7 @@ class DarkPixelTest {
         listOf("MCP-SERVER (EXTERN)", "CLAUDE CODE ↔ CLAUDiA").forEach { rule.onNodeWithContentDescription("Ausklappen: $it").performClick() }
         rule.waitForIdle()
         val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", c.server.url, "· Ollama nicht erreichbar",
-            "· LM Studio nicht erreichbar", "· Kein OPENROUTER_API_KEY gefunden", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
+            "· LM Studio nicht erreichbar", "· Ohne Key:", "Cerebras", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
         val node = { t: String -> if (t == "CLAUDiA") rule.onNodeWithText(t, substring = false, useUnmergedTree = true) else rule.onNodeWithText(t, substring = true, useUnmergedTree = true) }
         // Schmale rechte Spalte: untere Karten erst sichtbar scrollen (sonst kein Bild), Fehler beim Scrollen ignorieren
         val dark = targets.map { t -> t to runCatching { runCatching { node(t).performScrollTo() }; maxLum(node(t)) }.getOrElse { -1f } }.filter { it.second < 0.45f }

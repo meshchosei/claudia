@@ -19,10 +19,10 @@ interface ChatBackend {
 class LlmException(msg: String, val status: Int? = null) : Exception(msg)
 
 /**
- * OpenAI-kompatibles `/chat/completions` mit Tool-Calling (Ollama `/v1`, LM Studio `/v1`, OpenRouter).
- * [openRouterKey] wird nur an openrouter.ai geschickt.
+ * OpenAI-kompatibles `/chat/completions` mit Tool-Calling (Ollama `/v1`, LM Studio `/v1`, OpenRouter, Free-LLM-Anbieter).
+ * [keyFor] liefert den Key genau des angefragten Anbieters (nie an lokale Server); anonyme Anbieter ohne Key.
  */
-class ChatClient(private val http: Http, private val openRouterKey: () -> String?, private val notice: (String) -> Unit = {}) : ChatBackend {
+class ChatClient(private val http: Http, private val keyFor: (Provider) -> String?, private val notice: (String) -> Unit = {}) : ChatBackend {
 
     /** Modelle, die Werkzeuge abgelehnt haben – für den Rest der Sitzung ohne `tools`. */
     private val noTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -44,10 +44,12 @@ class ChatClient(private val http: Http, private val openRouterKey: () -> String
         val body = JSONObject().put("model", model.id).put("messages", JSONArray(messages)).put("stream", false)
         if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
         val headers = buildMap {
-            if (model.provider == Provider.OPENROUTER) {
-                put("Authorization", "Bearer ${openRouterKey() ?: throw LlmException("Kein OpenRouter-Key")}")
-                put("X-Title", "CLAUDiA")
+            if (!model.provider.local) {
+                val key = keyFor(model.provider)
+                if (key == null && model.provider == Provider.OPENROUTER) throw LlmException("Kein OpenRouter-Key")
+                key?.let { put("Authorization", "Bearer $it") }
             }
+            if (model.provider == Provider.OPENROUTER) put("X-Title", "CLAUDiA")
         }
         val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             http.post("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = 300_000)
