@@ -12,9 +12,9 @@ object Banner {
     }
 
     /** Start-Hinweis (Terminal und Dialog beim ersten Start). */
-    const val DISCLAIMER = "CLAUDiA ist ein persönlicher, experimenteller KI-Agent. Er liest und ändert Dateien und führt Befehle aus – " +
-        "schreibende und kritische Aktionen nur nach deiner Freigabe. KI-Antworten können falsch sein: Änderungen prüfen, " +
-        "wichtige Daten sichern. Nutzung auf eigene Verantwortung, ohne Gewähr."
+    const val DISCLAIMER = "Nutzung auf eigene Verantwortung. CLAUDiA ist ein experimenteller KI-Agent: KI-Ausgaben können falsch " +
+        "sein – bitte kritisch prüfen. System- und Shell-Befehle sowie Dateiänderungen nur nach eigener Prüfung freigeben. " +
+        "Keine Gewährleistung."
 
     fun version(): String = TEXT + "\nCLAUDiA ${AppVersion.NAME}\n"
 

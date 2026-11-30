@@ -25,10 +25,12 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     var theme: String get() = this["theme"] ?: "SYSTEM"; set(v) { this["theme"] = v }
     var lastModel: String? get() = this["last_model"]; set(v) { this["last_model"] = v }
     var workspace: String? get() = this["workspace"]; set(v) { this["workspace"] = v }
-    /** Start-Hinweis bestätigt (gilt je Version: neue Version → Hinweis erscheint einmal erneut). */
+    /** Start-Hinweis bestätigt – einmalig und dauerhaft (Wert = Version beim Bestätigen, nur zur Info). */
     var disclaimerAccepted: Boolean
-        get() = this["disclaimer_accepted"] == app.claudia.AppVersion.NAME
+        get() = this["disclaimer_accepted"] != null
         set(v) { this["disclaimer_accepted"] = if (v) app.claudia.AppVersion.NAME else null }
+    /** Akzentfarbe (RED, BLUE, YELLOW, GRAPHITE). */
+    var accent: String get() = this["accent"] ?: "BLUE"; set(v) { this["accent"] = v }
 
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */
     val mcpToken: String get() = this["mcp_token"]?.takeIf { it.length >= 32 } ?: newToken().also { this["mcp_token"] = it }

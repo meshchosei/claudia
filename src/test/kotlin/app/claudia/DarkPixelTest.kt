@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.unit.dp
 import app.claudia.agent.HistoryEvent
@@ -62,7 +63,8 @@ class DarkPixelTest {
         val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", c.server.url, "· Ollama nicht erreichbar",
             "· LM Studio nicht erreichbar", "· Kein OPENROUTER_API_KEY gefunden", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
         val node = { t: String -> if (t == "CLAUDiA") rule.onNodeWithText(t, substring = false, useUnmergedTree = true) else rule.onNodeWithText(t, substring = true, useUnmergedTree = true) }
-        val dark = targets.map { t -> t to runCatching { maxLum(node(t)) }.getOrElse { -1f } }.filter { it.second < 0.45f }
+        // Schmale rechte Spalte: untere Karten erst sichtbar scrollen (sonst kein Bild), Fehler beim Scrollen ignorieren
+        val dark = targets.map { t -> t to runCatching { runCatching { node(t).performScrollTo() }; maxLum(node(t)) }.getOrElse { -1f } }.filter { it.second < 0.45f }
         assertTrue("zu dunkel: $dark", dark.isEmpty())
         // eingetippter Text im Eingabefeld
         // Mit Verlauf bleibt die Eingabezeile im Fenster (vorher schob die Liste sie hinaus: 0 × 0 px)

@@ -46,13 +46,18 @@ class BannerTest {
         assertTrue(Banner.startText().startsWith(Banner.TEXT) && Banner.startText().contains(Banner.DISCLAIMER))
     }
 
-    @Test fun disclaimerAcceptedPerVersion() {
+    @Test fun disclaimerAcceptedOnceAndForever() {
         val c = Config(tmp.newFolder("cfg"))
         assertFalse(c.disclaimerAccepted)
         c.disclaimerAccepted = true
-        assertTrue(Config(c.dir).disclaimerAccepted)            // bleibt gespeichert
+        assertTrue(Config(c.dir).disclaimerAccepted)            // dauerhaft gespeichert
         c["disclaimer_accepted"] = "0.0"
-        assertFalse(c.disclaimerAccepted)                       // ältere Version → erneut zeigen
+        assertTrue(c.disclaimerAccepted)                        // auch nach Versionswechsel nicht erneut
+    }
+
+    @Test fun disclaimerTextCoversResponsibility() {
+        listOf("eigene Verantwortung", "kritisch prüfen", "Shell-Befehle", "freigeben", "Keine Gewährleistung")
+            .forEach { assertTrue(it, Banner.DISCLAIMER.contains(it)) }
     }
 
     @Test fun startDisclaimerShowsBannerAndAccepts() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {

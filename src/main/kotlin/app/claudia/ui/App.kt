@@ -15,6 +15,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -43,14 +46,16 @@ import java.util.Date
 fun copy(text: String) = runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
 
 @Composable
-fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?) {
+fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
+               accent: Accent = Accent.BLUE, onAccent: (Accent) -> Unit = {}) {
     val b = LocalBauhaus.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopBar(app, theme, onTheme)
+        TopBar(app)
         Box(Modifier.fillMaxWidth().height(3.dp).background(b.line))
         Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ChatPane(app, Modifier.weight(1.9f).fillMaxHeight())
-            SidePane(app, pickFolder, Modifier.weight(1f).fillMaxHeight())
+            ChatPane(app, Modifier.weight(1f).fillMaxHeight())
+            // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
+            SidePane(app, pickFolder, theme, onTheme, accent, onAccent, Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight())
         }
     }
     ConfirmDialog(app)
@@ -59,7 +64,7 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
 // ------------------------------------------------------------------ Kopfzeile: Logo, Modell-Leiste, Design
 
 @Composable
-private fun TopBar(app: Claudia, theme: String, onTheme: (String) -> Unit) {
+private fun TopBar(app: Claudia) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
     val model by app.model.collectAsState()
@@ -108,13 +113,6 @@ private fun TopBar(app: Claudia, theme: String, onTheme: (String) -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = { scope.launch { app.discoverModels() } }, enabled = !discovering) { Text(if (discovering) "Suche …" else "↻ Modelle") }
-        Spacer(Modifier.width(16.dp))
-        Row(Modifier.border(2.dp, b.line, Square)) {
-            listOf("SYSTEM" to "System", "LIGHT" to "Hell", "DARK" to "Dunkel").forEach { (k, l) ->
-                Text(l, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme == k) onColor(b.blue) else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.background(if (theme == k) b.blue else Color.Transparent).clickable { onTheme(k) }.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-        }
     }
 }
 
@@ -143,9 +141,9 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     fun send() { if (input.isNotBlank() && !busy) { app.send(input); input = "" } }
 
     Column(modifier.border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().background(b.blue).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GESPRÄCH", color = onColor(b.blue), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
-            Text("Neu", color = onColor(b.blue), fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
+        Row(Modifier.fillMaxWidth().background(b.accent).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("GESPRÄCH", color = onColor(b.accent), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+            Text("Neu", color = onColor(b.accent), fontSize = 12.sp, modifier = Modifier.clickable(enabled = !busy) { app.newChat() }.padding(horizontal = 6.dp))
         }
         if (shown.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -173,7 +171,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             }
             Spacer(Modifier.width(10.dp))
             if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text("Stopp") }
-            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.blue, contentColor = onColor(b.blue)), modifier = Modifier.height(56.dp)) { Text("Senden") }
+            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text("Senden") }
         }
     }
 }
@@ -182,7 +180,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
 private fun EventCard(e: HistoryEvent) {
     val b = LocalBauhaus.current
     val (edge, label) = when (e.kind) {
-        HistoryEvent.Kind.PROMPT -> b.blue to "DU"
+        HistoryEvent.Kind.PROMPT -> b.accent to "DU"
         HistoryEvent.Kind.ANSWER -> b.ink to "CLAUDiA"
         HistoryEvent.Kind.TOOL_CALL -> b.yellow to "WERKZEUG · ${e.tool}"
         HistoryEvent.Kind.TOOL_RESULT -> b.yellow to "ERGEBNIS · ${e.tool}"
@@ -206,13 +204,49 @@ private fun EventCard(e: HistoryEvent) {
 // ------------------------------------------------------------------ Seitenleiste
 
 @Composable
-private fun SidePane(app: Claudia, pickFolder: () -> File?, modifier: Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ReviewsCard(app)
-        WorkspaceCard(app, pickFolder)
-        McpServersCard(app)
-        BridgeCard(app)
-        ModelNotesCard(app)
+private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, accent: Accent, onAccent: (Accent) -> Unit,
+                     modifier: Modifier) {
+    Column(modifier) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ReviewsCard(app)
+            WorkspaceCard(app, pickFolder)
+            McpServersCard(app)
+            BridgeCard(app)
+            ModelNotesCard(app)
+        }
+        SideFooter(theme, onTheme, accent, onAccent)
+    }
+}
+
+/** Breite der rechten Spalte. */
+val SIDE_PANE_WIDTH = 248.dp
+const val COPYLEFT = "🄯 2026 AHGH"
+
+/** Fußbereich der rechten Spalte, mittig: Design-Umschalter, vier Akzent-Farbbalken, Copyleft. */
+@Composable
+private fun SideFooter(theme: String, onTheme: (String) -> Unit, accent: Accent, onAccent: (Accent) -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.border(2.dp, b.line, Square)) {
+            listOf("SYSTEM" to "System", "LIGHT" to "Hell", "DARK" to "Dunkel").forEach { (k, l) ->
+                Text(l, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme == k) onColor(b.accent) else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.background(if (theme == k) b.accent else Color.Transparent).clickable { onTheme(k) }.padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Accent.values().forEach { a ->
+                val sel = a == accent
+                // Gewählter Balken: höher und mit Rahmen in Schriftfarbe
+                Box(Modifier.semantics { contentDescription = "Akzentfarbe ${a.label}"; selected = sel }
+                    .clickable { onAccent(a) }.padding(vertical = 4.dp)
+                    .size(width = 30.dp, height = if (sel) 12.dp else 8.dp)
+                    .background(a.color(b))
+                    .then(if (sel) Modifier.border(2.dp, MaterialTheme.colorScheme.onBackground) else Modifier))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(COPYLEFT, fontSize = 11.sp, color = b.muted)
     }
 }
 
@@ -327,9 +361,12 @@ private fun BridgeCard(app: Claudia) {
         }
         Text("Werkzeuge: get_claudia_status, get_claudia_history, post_claudia_review", fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { copy(McpServer.claudeCodeCommand(app.server.url, app.config.mcpToken)); copied = "Befehl" }, shape = Square, enabled = running) { Text("claude mcp add kopieren", fontSize = 12.sp) }
-            OutlinedButton(onClick = { copy(McpServer.mcpJson(app.server.url, app.config.mcpToken)); copied = ".mcp.json" }, shape = Square, enabled = running) { Text(".mcp.json", fontSize = 12.sp) }
+        // Schmale Spalte: Knöpfe untereinander, volle Breite
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { copy(McpServer.claudeCodeCommand(app.server.url, app.config.mcpToken)); copied = "Befehl" }, shape = Square, enabled = running,
+                modifier = Modifier.fillMaxWidth()) { Text("claude mcp add kopieren", fontSize = 12.sp, maxLines = 1) }
+            OutlinedButton(onClick = { copy(McpServer.mcpJson(app.server.url, app.config.mcpToken)); copied = ".mcp.json" }, shape = Square, enabled = running,
+                modifier = Modifier.fillMaxWidth()) { Text(".mcp.json kopieren", fontSize = 12.sp, maxLines = 1) }
         }
         copied?.let { Text("$it in die Zwischenablage kopiert (enthält das Token).", fontSize = 11.sp, color = b.green) }
     }
@@ -348,11 +385,11 @@ private fun ModelNotesCard(app: Claudia) {
             Spacer(Modifier.height(8.dp))
             Text(if (models.isEmpty()) "Kein Modell gefunden. Ollama oder LM Studio starten – oder einen OpenRouter-Key eintragen (kostenlose Modelle):"
                 else "Optional: OpenRouter-Key für kostenlose Cloud-Modelle:", fontSize = 12.sp, color = b.muted)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f), placeholder = { Text("sk-or-v1-…", fontSize = 12.sp) },
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(), placeholder = { Text("sk-or-v1-…", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                Spacer(Modifier.width(6.dp))
-                OutlinedButton(onClick = { app.setOpenRouterKey(key); key = "" }, enabled = key.trim().startsWith("sk-"), shape = Square) { Text("Übernehmen", fontSize = 12.sp) }
+                OutlinedButton(onClick = { app.setOpenRouterKey(key); key = "" }, enabled = key.trim().startsWith("sk-"), shape = Square,
+                    modifier = Modifier.fillMaxWidth()) { Text("Übernehmen", fontSize = 12.sp) }
             }
             Text("Gespeichert in ~/.config/claudia/config.properties (nur für dich lesbar).", fontSize = 10.sp, color = b.muted)
         }
@@ -389,7 +426,7 @@ private fun ConfirmDialog(app: Claudia) {
                         Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.blue, contentColor = onColor(if (req.critical) b.red else b.blue))) { Text("Erlauben") }
+                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent))) { Text("Erlauben") }
             }
         },
         dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text("Ablehnen") } })
@@ -418,7 +455,7 @@ fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = onAccept, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.blue, contentColor = onColor(b.blue))) {
+            Button(onClick = onAccept, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent))) {
                 Text(DISCLAIMER_ACCEPT)
             }
         },
