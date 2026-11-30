@@ -50,7 +50,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
     /** Alle Kandidaten prüfen (initialize + tools/list). */
     suspend fun refresh(): List<Server> = withContext(Dispatchers.IO) {
         val list = candidates().map { (name, url) ->
-            val c = McpClient(http, name, url) { config["mcp.$name.token"] }
+            val c = McpClient(http, name, url) { config.serverToken(name) }
             clients[name] = c
             try {
                 val tools = c.listTools()
@@ -65,6 +65,51 @@ class McpRegistry(private val http: Http, private val config: Config) {
 
     fun setToken(name: String, token: String) { config.setServerToken(name, token.trim()) }
 
+    /** Eingebauter Server ([KNOWN])? Er lässt sich umstellen (URL/Token), aber nicht ganz entfernen. */
+    fun isBuiltIn(name: String): Boolean = KNOWN.any { it.first == name }
+
+    /** Hat der Nutzer diesen Server selbst eingetragen (bzw. die eingebaute Adresse geändert)? */
+    fun isConfigured(name: String): Boolean = config.serverUrl(name) != null
+
+    /** Eingaben prüfen; null = gültig, sonst Fehlertext. */
+    fun validate(name: String, url: String): String? = when {
+        !Config.isValidServerName(name) -> tr("Name: nur Kleinbuchstaben, Ziffern, - und _ (höchstens 32 Zeichen)")
+        else -> Config.checkServerUrl(url)?.let { tr(it) }
+    }
+
+    /** Verbindung testen, ohne etwas zu speichern (initialize + tools/list). */
+    suspend fun probe(name: String, url: String, token: String?): Server = withContext(Dispatchers.IO) {
+        validate(name, url)?.let { return@withContext Server(name, url.trim(), Status.OFFLINE, note = it) }
+        val t = token?.trim()?.takeIf { it.isNotEmpty() }
+        val c = McpClient(http, name, url.trim()) { t }
+        try {
+            Server(name, url.trim(), Status.CONNECTED, c.listTools(), c.serverName)
+        } catch (e: McpClient.McpError) {
+            Server(name, url.trim(), if (e.unauthorized) Status.NEEDS_TOKEN else Status.OFFLINE, note = e.message)
+        } catch (e: Exception) {
+            Server(name, url.trim(), Status.OFFLINE, note = e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * Server dauerhaft eintragen (`mcp.server.<name>.url/.token`) und sofort einbinden. [requireConnection] = nur speichern,
+     * wenn der Test klappt (Agenten-Werkzeug); die Oberfläche speichert auch einen gerade nicht erreichbaren Server.
+     */
+    suspend fun addServer(name: String, url: String, token: String?, requireConnection: Boolean = false): Server {
+        validate(name, url)?.let { return Server(name, url.trim(), Status.OFFLINE, note = it) }
+        val probe = probe(name, url, token)
+        if (requireConnection && probe.status != Status.CONNECTED) return probe
+        config.setServer(name, url.trim(), token)
+        return refresh().firstOrNull { it.name == name } ?: probe
+    }
+
+    /** Eintrag entfernen; ein eingebauter Server fällt auf seine Standardadresse zurück. */
+    suspend fun removeServer(name: String): List<Server> {
+        config.removeServer(name)
+        clients.remove(name)
+        return refresh()
+    }
+
     /**
      * Token aus meshchōsei übernehmen – nur auf ausdrücklichen Klick des Nutzers: liest `bridge_token` aus den
      * Java-Preferences von meshchōsei (`~/.java/.userPrefs/com/meshcore/desktop/prefs.xml`).
@@ -76,7 +121,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
     }
 
     /** Werkzeuge für den Agenten: Liste und Aufruf entfernter MCP-Werkzeuge. */
-    fun agentTools(): List<Tool> = listOf(ListTools(), CallTool())
+    fun agentTools(): List<Tool> = listOf(ListTools(), CallTool(), AddServerTool())
 
     private inner class ListTools : Tool {
         override val name = "mcp_list_tools"
@@ -113,7 +158,52 @@ class McpRegistry(private val http: Http, private val config: Config) {
         }
     }
 
+    /**
+     * `mcp_add_server`: externen MCP-Server (z. B. meshchōsei Android im WLAN) per URL + Token dauerhaft einbinden –
+     * immer nach Bestätigung durch den Nutzer. Gespeichert wird nur, wenn die Verbindung klappt; das Token erscheint
+     * weder in der Rückfrage noch im Ergebnis.
+     */
+    private inner class AddServerTool : Tool {
+        override val name = "mcp_add_server"
+        override val description = "Bindet einen externen MCP-Server dauerhaft ein (z. B. meshchōsei Android im WLAN: http://192.168.178.163:47913/mcp) " +
+            "mit Bearer-Token und listet danach seine Werkzeuge; diese sind anschließend über mcp_call nutzbar. Gleicher Name ersetzt den " +
+            "bisherigen Eintrag (\"meshchosei\" ersetzt die Standardadresse 127.0.0.1:47913). Der Nutzer bestätigt."
+        override val parameters = params(
+            "name" to str("Kurzer Servername: Kleinbuchstaben, Ziffern, - und _, z. B. meshchosei-android"),
+            "url" to str("MCP-Endpunkt, z. B. http://192.168.178.163:47913/mcp"),
+            "token" to str("Bearer-Token des Servers (leer, falls keins nötig)"),
+            required = listOf("name", "url"))
+
+        override fun confirmation(args: JSONObject): ConfirmRequest {
+            val n = args.optString("name").trim(); val u = args.optString("url").trim()
+            validate(n, u)?.let { throw IllegalArgumentException(it) }
+            val t = args.optString("token", "").trim()
+            val replaces = config.serverUrl(n) ?: KNOWN.firstOrNull { it.first == n }?.second
+            return ConfirmRequest(name, tr("MCP-Server einbinden: {0} → {1}", n, u),
+                listOfNotNull(
+                    tr("Token: {0}", if (t.isEmpty()) tr("keins") else maskToken(t)),
+                    replaces?.takeIf { it != u }?.let { tr("Ersetzt bisherige Adresse: {0}", it) },
+                    tr("Wird in ~/.config/claudia/config.properties gespeichert.")
+                ).joinToString("\n"))
+        }
+
+        override suspend fun run(args: JSONObject): ToolOutput {
+            val n = args.getString("name").trim(); val u = args.getString("url").trim()
+            val s = addServer(n, u, args.optString("token", ""), requireConnection = true)
+            return when (s.status) {
+                Status.CONNECTED -> ToolOutput(clip("MCP-Server „$n“ ($u) eingebunden und gespeichert – ${s.tools.size} Werkzeuge" +
+                    (s.note?.let { " (Server: $it)" } ?: "") + ". Aufruf mit mcp_call(server=\"$n\", tool=…):" +
+                    s.tools.joinToString("") { "\n- ${it.name}${if (it.readOnly) " [lesend]" else " [schreibend]"}: ${it.description.take(160)}" }))
+                Status.NEEDS_TOKEN -> ToolOutput("Nicht gespeichert: „$n“ verlangt ein (anderes) Token – ${s.note ?: "Zugriff verweigert"}.", isError = true)
+                Status.OFFLINE -> ToolOutput("Nicht gespeichert: „$n“ ist unter $u nicht erreichbar – ${s.note ?: "keine Antwort"}.", isError = true)
+            }
+        }
+    }
+
     companion object {
+        /** Token für Anzeigen kürzen: erste 4 und letzte 4 Zeichen. */
+        fun maskToken(t: String): String = if (t.length <= 10) "•".repeat(t.length) else t.take(4) + "…" + t.takeLast(4)
+
         /** Automatisch geprüfte lokale MCP-Server. */
         val KNOWN = listOf("meshchosei" to "http://127.0.0.1:47913/mcp")
     }

@@ -41,14 +41,51 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */
     val mcpToken: String get() = this["mcp_token"]?.takeIf { it.length >= 32 } ?: newToken().also { this["mcp_token"] = it }
 
-    /** Externe MCP-Server: `mcp.<name>.url` / `mcp.<name>.token`. */
-    fun externalServers(): List<Pair<String, Pair<String, String?>>> =
-        p.stringPropertyNames().filter { it.startsWith("mcp.") && it.endsWith(".url") }.sorted()
-            .map { k -> val n = k.removePrefix("mcp.").removeSuffix(".url"); n to (p.getProperty(k) to this["mcp.$n.token"]) }
-    fun setServerToken(name: String, token: String?) { this["mcp.$name.token"] = token }
-    fun setServerUrl(name: String, url: String) { this["mcp.$name.url"] = url }
+    /**
+     * Externe MCP-Server (Name → URL, Token): `mcp.server.<name>.url` / `mcp.server.<name>.token`. Ältere Einträge
+     * `mcp.<name>.url` / `mcp.<name>.token` werden weiter gelesen; das neue Schema hat Vorrang. Ein Eintrag mit dem Namen
+     * `meshchosei` ersetzt die eingebaute Adresse 127.0.0.1:47913 (z. B. meshchōsei Android im WLAN).
+     */
+    fun externalServers(): List<Pair<String, Pair<String, String?>>> {
+        val names = p.stringPropertyNames().filter { it.startsWith("mcp.") && it.endsWith(".url") }
+            .map { it.removePrefix("mcp.").removeSuffix(".url").removePrefix("server.") }
+            .filter { isValidServerName(it) }.toSortedSet()
+        return names.mapNotNull { n -> serverUrl(n)?.let { n to (it to serverToken(n)) } }
+    }
+    fun serverUrl(name: String): String? = this["mcp.server.$name.url"] ?: this["mcp.$name.url"]
+    fun serverToken(name: String): String? = this["mcp.server.$name.token"] ?: this["mcp.$name.token"]
+
+    /** Token setzen (null/leer = entfernen); alte `mcp.<name>.token`-Einträge werden dabei aufgeräumt. */
+    fun setServerToken(name: String, token: String?) {
+        require(isValidServerName(name)) { "Ungültiger Servername „$name“" }
+        if (this["mcp.$name.token"] != null) this["mcp.$name.token"] = null
+        this["mcp.server.$name.token"] = token?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    fun setServerUrl(name: String, url: String) {
+        require(isValidServerName(name)) { "Ungültiger Servername „$name“" }
+        if (this["mcp.$name.url"] != null) this["mcp.$name.url"] = null
+        this["mcp.server.$name.url"] = url.trim()
+    }
+    /** Server samt Token dauerhaft speichern (neues Schema). */
+    fun setServer(name: String, url: String, token: String?) { setServerUrl(name, url); setServerToken(name, token) }
+    /** Eintrag entfernen (beide Schemata). Eingebaute Server erscheinen danach wieder mit ihrer Standardadresse. */
+    fun removeServer(name: String) {
+        listOf("mcp.server.$name.url", "mcp.server.$name.token", "mcp.$name.url", "mcp.$name.token").forEach { if (this[it] != null) this[it] = null }
+    }
 
     companion object {
+        /** Servername für Konfiguration und Werkzeuge: Kleinbuchstaben, Ziffern, `-` und `_`, 1–32 Zeichen. */
+        fun isValidServerName(n: String): Boolean = Regex("^[a-z0-9][a-z0-9_-]{0,31}$").matches(n)
+
+        /** MCP-URL prüfen: http(s) mit Host; null = gültig, sonst Fehlertext. */
+        fun checkServerUrl(url: String): String? {
+            val u = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return "Ungültige URL"
+            if (u.scheme?.lowercase() !in setOf("http", "https")) return "URL muss mit http:// oder https:// beginnen"
+            if (u.host.isNullOrBlank()) return "URL ohne Host"
+            if (!u.userInfo.isNullOrEmpty()) return "Zugangsdaten gehören ins Token-Feld, nicht in die URL"
+            return null
+        }
+
         fun newToken(): String = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }
 }

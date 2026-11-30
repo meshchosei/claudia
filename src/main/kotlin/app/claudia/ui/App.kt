@@ -618,6 +618,8 @@ private fun McpServersCard(app: Claudia) {
     val servers by app.mcp.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var tokenFor by remember { mutableStateOf<String?>(null) }
+    /** Dialog „MCP-Server“: null = zu, "" = neuer Server, sonst Name des bearbeiteten Servers. */
+    var editFor by remember { mutableStateOf<String?>(null) }
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
         Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
@@ -629,7 +631,11 @@ private fun McpServersCard(app: Claudia) {
                 Spacer(Modifier.width(6.dp))
                 Text(s.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> tr("verbunden · {0} Werkzeuge", s.tools.size); McpRegistry.Status.NEEDS_TOKEN -> tr("Token nötig"); else -> tr("nicht erreichbar") },
-                    fontSize = 12.sp, color = b.muted)
+                    fontSize = 12.sp, color = b.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("✎", fontSize = 13.sp, modifier = Modifier.clickable { editFor = s.name }.padding(horizontal = 4.dp).semantics { contentDescription = tr("Bearbeiten") })
+                if (app.mcp.isConfigured(s.name))
+                    Text("✕", fontSize = 12.sp, color = b.muted, modifier = Modifier.clickable { scope.launch { app.mcp.removeServer(s.name) } }.padding(horizontal = 4.dp)
+                        .semantics { contentDescription = if (app.mcp.isBuiltIn(s.name)) tr("Standardadresse wiederherstellen") else tr("Entfernen") })
             }
             Text(s.url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted)
             if (s.status == McpRegistry.Status.NEEDS_TOKEN) Row {
@@ -637,6 +643,9 @@ private fun McpServersCard(app: Claudia) {
                 TextButton(onClick = { tokenFor = s.name }) { Text(tr("Token eingeben"), fontSize = 12.sp) }
             }
             Spacer(Modifier.height(4.dp))
+        }
+        OutlinedButton(onClick = { editFor = "" }, shape = Square, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+            Text(tr("+ MCP-Server (URL & Token)"), fontSize = 12.sp, maxLines = 1)
         }
     }
     tokenFor?.let { name ->
@@ -646,6 +655,57 @@ private fun McpServersCard(app: Claudia) {
             confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text(tr("Speichern")) } },
             dismissButton = { TextButton(onClick = { tokenFor = null }) { Text(tr("Abbrechen")) } })
     }
+    editFor?.let { McpServerDialog(app, it) { editFor = null } }
+}
+
+/**
+ * Externen MCP-Server eintragen oder ändern (Name, URL, Bearer-Token), mit „Testen“ vor dem Speichern. Beim Bearbeiten
+ * bleibt ein leeres Token-Feld = bisheriges Token behalten.
+ */
+@Composable
+private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val editing = existing.isNotEmpty()
+    val current = app.mcp.servers.value.firstOrNull { it.name == existing }
+    var name by remember { mutableStateOf(existing) }
+    var url by remember { mutableStateOf(current?.url ?: "http://") }
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<McpRegistry.Server?>(null) }
+    val effectiveToken = token.ifBlank { if (editing) app.config.serverToken(existing) ?: "" else "" }
+    val problem = app.mcp.validate(name.trim(), url.trim())
+    AlertDialog(onDismissRequest = { if (!busy) onClose() }, shape = Square,
+        title = { Text(if (editing) tr("MCP-Server „{0}“ ändern", existing) else tr("MCP-Server hinzufügen")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(420.dp)) {
+                OutlinedTextField(name, { name = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(32); result = null }, enabled = !editing,
+                    label = { Text(tr("Name")) }, placeholder = { Text("meshchosei-android") }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it.trim(); result = null }, label = { Text(tr("URL")) }, placeholder = { Text("http://192.168.178.163:47913/mcp") },
+                    singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(token, { token = it.trim(); result = null }, label = { Text(tr("Bearer-Token")) },
+                    placeholder = { Text(if (editing && app.config.serverToken(existing) != null) tr("leer = bisheriges behalten") else tr("optional")) },
+                    singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                if (name.isNotEmpty() && url.length > 7) problem?.let { Text(it, fontSize = 12.sp, color = b.red) }
+                result?.let { r ->
+                    Text(when (r.status) {
+                        McpRegistry.Status.CONNECTED -> "✓ " + tr("verbunden · {0} Werkzeuge", r.tools.size) + (r.note?.let { " ($it)" } ?: "")
+                        McpRegistry.Status.NEEDS_TOKEN -> "✕ " + tr("Token fehlt oder falsch")
+                        McpRegistry.Status.OFFLINE -> "✕ " + tr("nicht erreichbar") + (r.note?.let { " – $it" } ?: "")
+                    }, fontSize = 12.sp, color = if (r.status == McpRegistry.Status.CONNECTED) b.green else b.red)
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { busy = true; scope.launch { result = app.mcp.probe(name.trim(), url.trim(), effectiveToken); busy = false } },
+                    enabled = !busy && problem == null) { Text(if (busy) tr("Teste…") else tr("Testen")) }
+                TextButton(onClick = { busy = true; scope.launch { app.mcp.addServer(name.trim(), url.trim(), effectiveToken); busy = false; onClose() } },
+                    enabled = !busy && problem == null) { Text(tr("Speichern"), fontWeight = FontWeight.Bold) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Abbrechen")) } })
 }
 
 @Composable

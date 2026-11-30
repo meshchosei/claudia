@@ -232,6 +232,28 @@ object I18n {
         "Konfiguration" to "configuration",
         "Shell {0}" to "shell {0}",
         "gefunden" to "found",
+        // Externe MCP-Server per URL & Token
+        "Name: nur Kleinbuchstaben, Ziffern, - und _ (höchstens 32 Zeichen)" to "Name: lowercase letters, digits, - and _ only (max. 32 characters)",
+        "Ungültige URL" to "Invalid URL",
+        "URL muss mit http:// oder https:// beginnen" to "URL must start with http:// or https://",
+        "URL ohne Host" to "URL without host",
+        "Zugangsdaten gehören ins Token-Feld, nicht in die URL" to "Credentials belong in the token field, not in the URL",
+        "MCP-Server einbinden: {0} → {1}" to "Add MCP server: {0} → {1}",
+        "Token: {0}" to "Token: {0}",
+        "keins" to "none",
+        "Ersetzt bisherige Adresse: {0}" to "Replaces previous address: {0}",
+        "Wird in ~/.config/claudia/config.properties gespeichert." to "Saved in ~/.config/claudia/config.properties.",
+        "Bearbeiten" to "Edit",
+        "Standardadresse wiederherstellen" to "Restore default address",
+        "+ MCP-Server (URL & Token)" to "+ MCP server (URL & token)",
+        "MCP-Server „{0}“ ändern" to "Edit MCP server “{0}”",
+        "MCP-Server hinzufügen" to "Add MCP server",
+        "Name" to "Name",
+        "URL" to "URL",
+        "leer = bisheriges behalten" to "empty = keep current",
+        "optional" to "optional",
+        "Token fehlt oder falsch" to "Token missing or wrong",
+        "Teste…" to "Testing…",
     )
 }
 

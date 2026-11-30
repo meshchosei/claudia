@@ -460,6 +460,8 @@ class Claudia(
             Git-Repositories:
             $g
             Verbundene MCP-Server: $servers (Werkzeuge über mcp_list_tools / mcp_call).
+            Nennt der Nutzer eine MCP-URL (z. B. meshchōsei Android im WLAN, http://<IP>:47913/mcp) samt Token, binde sie direkt mit
+            mcp_add_server ein (CLAUDiA fragt den Nutzer selbst) und nutze die Werkzeuge danach über mcp_call.
             Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
             Schwester-Instanzen (gleichwertige CLAUDiAs auf diesem Rechner): $sisters
             ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an eine freie (ready) Schwester-Instanz übergeben und das Ergebnis mit delegate_result abholen." else ""}
