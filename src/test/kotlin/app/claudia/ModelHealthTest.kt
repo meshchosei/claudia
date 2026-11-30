@@ -152,7 +152,8 @@ class ModelHealthTest {
         c.selectModel(a)
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithContentDescription("Ausklappen: MODELL-ERKENNUNG").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Modelle & Katalog").performClick(); waitForIdle()
         onNodeWithContentDescription("Prüf-Intervall: 14 T").performScrollTo().performClick(); waitForIdle()
         assertEquals(14, cfg.healthIntervalDays)
         onNodeWithText("Noch nie geprüft", substring = true).assertExists()

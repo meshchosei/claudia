@@ -127,7 +127,7 @@ class I18nNetTest {
         assertTrue("Palettenbalken darunter", bar.top >= de.bottom - 1.dp)
         onNodeWithContentDescription("Sprache: English").performClick()
         waitForIdle()
-        listOf("CONVERSATION", "Send", "WORKSPACE & GIT", "MCP SERVERS (EXTERNAL)", "MODEL DISCOVERY", "CLAUDIA CLONES", "↻ Models").forEach { onNodeWithText(it, substring = true).assertExists() }
+        listOf("CONVERSATION", "Send", "WORKSPACE & GIT", "MCP SERVERS", "CLAUDIA CLONES", "Settings", "↻ Models").forEach { onNodeWithText(it, substring = true).assertExists() }
         onNodeWithText("GESPRÄCH").assertDoesNotExist()
         onNodeWithContentDescription("Theme: Dark").assertExists()
         onNodeWithContentDescription("Sprache: English").assertIsSelected()

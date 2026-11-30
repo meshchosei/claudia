@@ -132,7 +132,8 @@ class ConfigEditorTest {
         val c = claudia()
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithContentDescription("Ausklappen: GEDÄCHTNIS").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Klone & Gedächtnis").performClick(); waitForIdle()
         onNodeWithContentDescription("✎ Global: 0/40 Fakten").performClick(); waitForIdle()
         // Layer liegt groß über dem Gespräch (links), nicht in der Seitenleiste
         val layer = onNodeWithContentDescription(CONFIG_EDITOR).assertIsDisplayed().getBoundsInRoot()
@@ -165,7 +166,7 @@ class ConfigEditorTest {
         onNodeWithContentDescription(EDITOR_CANCEL).performClick(); waitForIdle()
         onNodeWithContentDescription(CONFIG_EDITOR).assertDoesNotExist()
         // Katalog-Quellen und CLI-Backends öffnen sich ebenfalls im Layer
-        kotlinx.coroutines.runBlocking { c.discoverModels() }; waitForIdle()   // Karte erscheint nach der Erkennung (ohne Modelle aufgeklappt)
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Modelle & Katalog").performClick(); waitForIdle()
         onNodeWithContentDescription("✎ CLI-Backends bearbeiten (lokale Programme)").performScrollTo().performClick(); waitForIdle()
         onNodeWithText("CLI-BACKENDS").assertExists()
         assertTrue(editorText().contains("Claude CLI (Abo)"))

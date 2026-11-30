@@ -147,7 +147,8 @@ class McpExternalServerTest {
     @Test fun cardOffersAddDialog() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         setContent { app.claudia.ui.ClaudiaTheme(false) { app.claudia.ui.ClaudiaApp(remote, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithContentDescription("Ausklappen: MCP-SERVER (EXTERN)").performClick()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "MCP & Vernetzung").performClick(); waitForIdle()
         waitForIdle()
         onNodeWithText("+ MCP-Server (URL & Token)").performClick()
         waitForIdle()

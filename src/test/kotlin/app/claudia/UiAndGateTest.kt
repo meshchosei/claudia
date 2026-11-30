@@ -54,7 +54,7 @@ class UiAndGateTest {
         rule.onNodeWithText("Ein Test.").assertExists()
         rule.onNodeWithText("Bitte Tests ergänzen.").assertExists()
         rule.onNodeWithText("EXTERNE HINWEISE (1)").assertExists()
-        rule.onNodeWithText("MCP-SERVER (EINGEHEND)").assertExists()
+        rule.onNodeWithText("MCP-SERVER").assertExists()
         rule.onNodeWithContentDescription("Design: Hell").assertIsDisplayed()
         dark = true
         rule.waitForIdle()

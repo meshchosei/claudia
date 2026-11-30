@@ -136,15 +136,17 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundatio
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
                palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> settingsShortcut(app, e) }) {
         TopBar(app)
         Box(Modifier.fillMaxWidth().height(3.dp).background(b.line))
         Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
             val editing by app.editing.collectAsState()
+            val settings by app.settings.collectAsState()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 ChatPane(app, Modifier.fillMaxSize())
-                editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }
+                settings?.let { SettingsLayer(app, it, theme, onTheme, palette, onPalette, pickFolder, Modifier.fillMaxSize()) }
+                editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
             }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
             SidePane(app, pickFolder, theme, onTheme, palette, onPalette, Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight())
@@ -435,17 +437,17 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
     val b = LocalBauhaus.current
     val scroll = rememberScrollState()
     Column(modifier) {
+        SettingsButton(app)
+        Spacer(Modifier.height(10.dp))
         // Nur der Kartenbereich scrollt (mit schmaler Bauhaus-Leiste rechts); der Fuß darunter bleibt fest unten mittig
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize().padding(end = SIDE_SCROLLBAR_GAP).verticalScroll(scroll).semantics { contentDescription = SIDE_CARDS },
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Live-Cockpit: nur Status – alle Formulare liegen im Einstellungs-Overlay
                 ReviewsCard(app)
                 WorkspaceCard(app, pickFolder)
-                McpServersCard(app)
-                MemoryCard(app)
-                IncomingMcpCard(app)
-                ModelNotesCard(app)
-                InstancesCard(app)
+                McpStatusCard(app)
+                ClonesStatusCard(app)
             }
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(scroll),
@@ -581,10 +583,12 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
  */
 @Composable
 fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, alert: Boolean = false, alertKey: Any? = null,
-         content: @Composable ColumnScope.() -> Unit) {
+         initiallyOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val b = LocalBauhaus.current
+    // Im Einstellungs-Overlay: großer, immer offener Abschnitt statt Karte
+    if (LocalCardSection.current) { SectionBlock(title, color, trailing, key, content); return }
     // Auf-/Zuklappen je Karte ([key] bleibt stabil, auch wenn sich der Titel z. B. durch eine Anzahl ändert)
-    var open by remember(key) { mutableStateOf(alert) }
+    var open by remember(key) { mutableStateOf(alert || initiallyOpen) }
     LaunchedEffect(alert, alertKey) { if (alert) open = true }
     Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(color).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -598,6 +602,28 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
         if (open) Column(Modifier.padding(12.dp), content = content)
     }
 }
+
+/** true = [Card] zeichnet sich als großer Abschnitt (Einstellungs-Overlay). */
+val LocalCardSection = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Abschnitt im Einstellungs-Overlay: Bauhaus-Balken links, Titel, Inhalt immer sichtbar. */
+@Composable
+fun SectionBlock(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, content: @Composable ColumnScope.() -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface).semantics { contentDescription = "$SECTION_PREFIX${tr(key)}" }) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(color.copy(alpha = 0.14f)), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(6.dp).fillMaxHeight().background(color))
+            Text(tr(key) + title.removePrefix(key), fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp))
+            // „↻“ & Co. in Kartenfarbe-auf-Farbe sind hier auf hellem Grund – in Textfarbe zeigen
+            trailing?.let { t -> CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides b.ink) { Box(Modifier.padding(end = 8.dp)) { t() } } }
+        }
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+/** Präfix der Barrierefreiheits-Kennung eines Abschnitts im Einstellungs-Overlay. */
+const val SECTION_PREFIX = "Abschnitt: "
 
 @Composable
 private fun ReviewsCard(app: Claudia) {
@@ -625,24 +651,16 @@ private fun ReviewsCard(app: Claudia) {
 }
 
 @Composable
-private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
+internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     val b = LocalBauhaus.current
     val ws by app.workspace.collectAsState()
     val git by app.git.collectAsState()
     val scope = rememberCoroutineScope()
-    Card("ARBEITSORDNER & GIT", b.blue, trailing = {
+    Card("ARBEITSORDNER & GIT", b.blue, initiallyOpen = true, trailing = {
         Text("↻", color = onColor(b.blue), modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
-        var auto by remember { mutableStateOf(app.config.autoAllowHome) }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = AUTO_ALLOW_SWITCH; selected = auto }
-            .clickable { auto = !auto; app.setAutoAllowHome(auto) }.padding(vertical = 2.dp)) {
-            Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (auto) b.green else Color.Transparent))
-            Text(tr("Im Nutzerverzeichnis automatisch erlauben"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        Text(if (auto) tr("Lesen, Schreiben, Bauen & Testen in ~ und im Arbeitsordner ohne Dialog. sudo, Systemordner, rm -r/dd/mkfs, Fernzugriff und Geräte-Werkzeuge fragen immer.")
-            else tr("Jede schreibende Aktion wird bestätigt."), fontSize = 10.sp, color = b.muted)
         if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
         git.forEach { g ->
             Spacer(Modifier.height(6.dp))
@@ -659,7 +677,7 @@ private fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
 }
 
 @Composable
-private fun McpServersCard(app: Claudia) {
+internal fun McpServersCard(app: Claudia) {
     val b = LocalBauhaus.current
     val servers by app.mcp.servers.collectAsState()
     val scope = rememberCoroutineScope()
@@ -759,7 +777,7 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
  * andere CLAUDiA-Klone): URL und Bearer-Token zum Kopieren, dazu eine allgemeine `mcpServers`-Konfiguration.
  */
 @Composable
-private fun IncomingMcpCard(app: Claudia) {
+internal fun IncomingMcpCard(app: Claudia) {
     val b = LocalBauhaus.current
     var copied by remember { mutableStateOf<String?>(null) }
     val running = app.server.running
@@ -791,14 +809,13 @@ const val INCOMING_MCP_CARD = "MCP-SERVER (EINGEHEND)"
 
 /** Modell-Erkennung: Hinweise, Anbieter des Free-LLM-Katalogs (Key-Feld, an/aus) und eigener Endpunkt. */
 @Composable
-private fun ModelNotesCard(app: Claudia) {
+internal fun ModelNotesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val notes by app.llmNotes.collectAsState()
     val models by app.models.collectAsState()
     val discovering by app.discovering.collectAsState()
     val providers by app.catalog.providers.collectAsState()
     val sources by app.keySources.collectAsState()
-    if (notes.isEmpty()) return
     var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
@@ -949,7 +966,7 @@ fun EditLink(label: String, onClick: () -> Unit) {
 
 /** Gedächtnis: Anzahl gemerkter Fakten (global/Projekt) und Archiv; Dateien öffnen sich im Editor-Layer. */
 @Composable
-private fun MemoryCard(app: Claudia) {
+internal fun MemoryCard(app: Claudia) {
     val b = LocalBauhaus.current
     val ws by app.workspace.collectAsState()
     val events by app.history.events.collectAsState()
@@ -992,7 +1009,7 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
 
 /** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Klon hinzufügen“. */
 @Composable
-private fun InstancesCard(app: Claudia) {
+internal fun InstancesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val peers by app.peers.peers.collectAsState()
     val found by app.lan.found.collectAsState()

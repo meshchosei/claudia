@@ -28,7 +28,7 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 
 ## Modelle – automatisch erkannt
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
-   **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“ in der Karte „Modell-Erkennung“, Standard aus,
+   **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“ unter „Einstellungen → Modelle & Katalog“, Standard aus,
    dauerhaft gespeichert): Ist er an, fragt CLAUDiA bei jeder Modellsuche `<URL>/models` ab – Standard `http://127.0.0.1:3001/v1`,
    im URL-Feld daneben änderbar (anderer Port oder ein Mini-Server im LAN, z. B. `192.168.178.20:3001` → wird zu
    `http://192.168.178.20:3001/v1` ergänzt; gespeichert als `freellmapi_url`). Achtung: Über das LAN geht ein gesetztes Token
@@ -38,7 +38,7 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    im kompakten Feld daneben eintragen (`config.properties`, 0600) und geht nur an diese Gateway-Adresse. Ist der Schalter aus,
    wird das Gateway gar nicht angesprochen.
 2. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, `~/.bashrc`/`~/.profile`/`~/.zshrc`, einem `sk-or-v1-…`-Token in `ANTHROPIC_AUTH_TOKEN` (z. B. Alias für Claude Code über OpenRouter) oder `~/.config/claudia/config.properties`
-   (alternativ in der Karte „Modell-Erkennung“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
+   (alternativ unter „Einstellungen → Modelle & Katalog“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
 3. **Anonym, ohne Anmeldung und ohne Key:** OVHcloud AI Endpoints (`oai.endpoints.kepler.ai.cloud.ovh.net`, z. B. `Qwen3.8-27B`)
    und LLM7.io (`api.llm7.io`, nur die kostenlosen Stufen). Damit startet und antwortet CLAUDiA auch ganz ohne Key und ohne
    Ollama. Die anonymen Kontingente sind klein (wenige Anfragen pro Minute) – bei 429 weicht CLAUDiA automatisch aus.
@@ -54,12 +54,12 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    Neben awesome-freellm-apis liest CLAUDiA auch **mnfst/awesome-free-llm-apis** (`data-json …/data.json`, standardmäßig aktiv,
    oder dessen README im Abschnitt-Format `### Anbieter` + `Base URL: …` + Modelltabelle) – so kommt z. B. **Kilo Code**
    (`https://api.kilo.ai/api/gateway`, ohne Key) automatisch hinzu.
-   **Katalog-Quellen** stehen frei editierbar in `~/.config/claudia/catalog_sources.txt` (bzw. Karte „Modell-Erkennung“ →
+   **Katalog-Quellen** stehen frei editierbar in `~/.config/claudia/catalog_sources.txt` (bzw. „Einstellungen → Modelle & Katalog“ →
    „Katalog-Quellen bearbeiten“ im großen Editor): eine Quelle je Zeile `status <url>` (JSON im `status.json`-Format) oder `readme <url>` (Markdown),
    `data-json <url>` (JSON im `data.json`-Format von mnfst), `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
    ist man offline, arbeitet CLAUDiA mit Cache, eigenen Endpunkten, Ollama/LM Studio und lokalen CLIs weiter.
 
-**Erreichbarkeits-Check (3 Strikes → ★):** In der Karte „Modell-Erkennung“ unter ERREICHBARKEIT das Intervall wählen
+**Erreichbarkeits-Check (3 Strikes → ★):** Unter „Einstellungen → Modelle & Katalog“ → ERREICHBARKEIT das Intervall wählen
 (**Aus / 7 / 14 / 30 Tage**, Standard 30) oder **Jetzt prüfen** (mit Fortschrittsbalken). Geprüft wird netzschonend: je
 Anbieter ein `GET /models` mit 300 ms Pause; anonyme Modelle, die dort nicht gelistet sind, bekommen einen minimalen Ping
 (`max_tokens = 1`); CLI-Programme werden auf ihre Programmdatei geprüft. `404`, `410`, Verbindungsfehler, Timeout oder „nicht
@@ -79,7 +79,7 @@ CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die W
 
 ### Lokale CLI-Programme (Claude CLI, Codex, Gemini, eigene Skripte)
 Lokale CLI-Programme lassen sich als Modelle nutzen – frei konfigurierbar in `~/.config/claudia/cli_backends.txt` (wird beim
-Start als Vorlage angelegt; auch über Karte „Modell-Erkennung“ → „CLI-Backends bearbeiten“ im großen Editor, Änderungen greifen sofort):
+Start als Vorlage angelegt; auch über „Einstellungen → Modelle & Katalog“ → „CLI-Backends bearbeiten“ im großen Editor, Änderungen greifen sofort):
 ```text
 Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} -- {prompt}
 # Codex CLI | gpt-5-codex | codex exec -m {model} {prompt}
@@ -98,9 +98,25 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
   Freigabe-Dialoge gelten dafür nicht; CLAUDiA meldet das beim Umschalten. Kein automatisches Ausweichen auf andere Modelle,
   `query_model` nutzt CLI-Modelle nicht.
 
+## Oberfläche: Cockpit & Einstellungen
+Die schmale rechte Spalte ist ein ruhiges **Live-Cockpit** mit kompakten Status-Karten: Arbeitsordner & Git-Branch (mit
+„Ordner wechseln“), MCP-Server (eingehend + externe, mit Status-Punkten), externe Hinweise (nur wenn vorhanden) und
+CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 2026 AHGH`. Oben der Knopf **Einstellungen**
+(Zahnrad, auch `Strg+,`) öffnet ein großes, zweispaltiges Overlay über dem Gespräch – links die Kategorien, rechts der Inhalt:
+1. **Modelle & Katalog** – Anbieter-Keys, FreeLLMAPI (Schalter, URL, Token), Erreichbarkeits-Check (★), Katalog-Quellen und
+   CLI-Backends im großen Editor, eigener Endpunkt.
+2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
+3. **Klone & Gedächtnis** – LAN-Modus, Team-Secret, Remote-Klone sowie `memory.md` (global & Projekt) im großen Editor.
+4. **Sicherheit & Arbeitsordner** – Arbeitsordner, Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
+   (ohne Dialog / immer mit Dialog) im Überblick.
+5. **Darstellung & Sprache** – Hell/Dunkel/System, die vier Paletten, Deutsch/Englisch.
+
+Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
+springen direkt in die passende Kategorie.
+
 ## Konfig-Editor
 Konfigurationsdateien öffnen sich aus der Seitenleiste nicht in kleinen Feldern, sondern als **großer Editor über dem
-Gespräch**: Katalog-Quellen und CLI-Backends (Karte „Modell-Erkennung“) sowie das globale und das Projekt-Gedächtnis (Karte
+Gespräch**: Katalog-Quellen und CLI-Backends („Einstellungen → Modelle & Katalog“) sowie das globale und das Projekt-Gedächtnis („Einstellungen → Klone & Gedächtnis“,
 „Gedächtnis“). Ruhiger Papier- bzw. Dunkel-Hintergrund, Monospace mit Zeilennummern und Bildlaufleisten; in der Kopfzeile
 **Rückgängig**, **Wiederholen**, **Kopieren** (Auswahl oder alles), **Einfügen** (System-Zwischenablage), **Abbrechen** und
 **Speichern** (prüft die Datei, lädt die Einstellung sofort neu und schließt den Editor). Tasten: `Strg+Z`, `Strg+Y`,
@@ -151,12 +167,12 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 | **Automatik aus:** Dateien schreiben/ändern, alle nicht lesenden Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
 
-Schalter **„Im Nutzerverzeichnis automatisch erlauben“** in der Karte „Arbeitsordner & Git“ (Standard an, gespeichert als
+Schalter **„Im Nutzerverzeichnis automatisch erlauben“** unter „Einstellungen → Sicherheit & Arbeitsordner“ (Standard an, gespeichert als
 `auto_allow_home` in `config.properties`). Ist der Arbeitsordner selbst ein Systemordner, gilt die Automatik dort nicht.
 
 ## MCP-Server (eingehend)
 CLAUDiA ist selbst ein MCP-Server auf `http://127.0.0.1:47920/mcp` (nur lokal, Bearer-Token, fremde Origins abgewiesen) –
-für **jedes** MCP-fähige Programm: Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiA-Klone. Die Karte
+für **jedes** MCP-fähige Programm: Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiA-Klone. „Einstellungen → MCP & Vernetzung“ →
 „MCP-SERVER (EINGEHEND)“ zeigt URL und Token (je mit Kopier-Knopf) und kopiert eine allgemeine `mcpServers`-JSON-Konfiguration.
 Beispiel Claude Code:
 ```bash
@@ -169,7 +185,7 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
 1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
    je höchstens 40 kurze Stichpunkte (älteste fallen weg, Geheimnisse geschwärzt). Beides steht kompakt im System-Prompt.
    Der Agent pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
-   Beide Dateien lassen sich über die Karte „Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
+   Beide Dateien lassen sich über „Einstellungen → Klone & Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
 2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
    vollständig (ältere Werkzeug-Ergebnisse darin als Einzeiler); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
    einer Zusammenfassung von höchstens 5 Zeilen verdichtet.
@@ -186,7 +202,7 @@ Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLA
 - **Auf einem Rechner:** Jeder weitere CLAUDiA-Klon nimmt automatisch den nächsten freien Port `127.0.0.1:47920..47929` und trägt
   Port + Token in `~/.config/claudia/instances/` ein (0600, tote Einträge per PID-Prüfung entfernt). Instanzen begrüßen
   sich per MCP-Handshake `claudia_hello` und übergeben einander Teilaufträge mit `delegate_task` / `delegate_result`.
-- **LAN-Modus** (Karte „CLAUDiA-KLONE“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
+- **LAN-Modus** („Einstellungen → Klone & Gedächtnis“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
   sonst nur auf `127.0.0.1`. Zugriff immer nur mit Bearer-Token; nach 20 falschen Tokens in 10 Minuten wird ein Absender
   vorübergehend abgewiesen.
 - **UDP-LAN-Discovery** auf Port `47930`: Instanzen im LAN-Modus kündigen sich alle 10 s per Broadcast an – nur

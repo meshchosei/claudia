@@ -162,6 +162,8 @@ class FreeLlmApiTest {
         runBlocking { c.discoverModels() }
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Modelle & Katalog").performClick(); waitForIdle()
         val sw = onNodeWithContentDescription(FREELLMAPI_SWITCH).performScrollTo()
         sw.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, false))
         sw.performClick(); waitForIdle()

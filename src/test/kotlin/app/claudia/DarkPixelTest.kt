@@ -62,11 +62,7 @@ class DarkPixelTest {
         c.history.add(HistoryEvent.Kind.ANSWER, "Antwort im Verlauf")
         rule.setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
         rule.waitForIdle()
-        // Karten starten eingeklappt – zum Prüfen der Schrift aufklappen
-        listOf("MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)").forEach { rule.onNodeWithContentDescription("Ausklappen: $it").performClick() }
-        rule.waitForIdle()
-        val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", c.server.url, "· Ollama nicht erreichbar",
-            "· LM Studio nicht erreichbar", "· Ohne Key:", "Cerebras", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
+        val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
         val node = { t: String -> if (t == "CLAUDiA") rule.onNodeWithText(t, substring = false, useUnmergedTree = true) else rule.onNodeWithText(t, substring = true, useUnmergedTree = true) }
         // Schmale rechte Spalte: untere Karten erst sichtbar scrollen (sonst kein Bild), Fehler beim Scrollen ignorieren
         val dark = targets.map { t -> t to runCatching { runCatching { node(t).performScrollTo() }; maxLum(node(t)) }.getOrElse { -1f } }.filter { it.second < 0.45f }
@@ -83,5 +79,12 @@ class DarkPixelTest {
         assertTrue(maxLum(rule.onNodeWithText("Eingetippt", useUnmergedTree = true)) > 0.45f)
         // Hinweis verschwindet beim Tippen
         rule.onNodeWithText(INPUT_HINT, useUnmergedTree = true).assertDoesNotExist()
+        // Einstellungs-Overlay: Modell-Hinweise, Anbieter und MCP-URL ebenfalls hell auf Dunkel
+        c.openSettings(Claudia.SettingsPage.MODELS); rule.waitForIdle()
+        val inSettings = listOf("· Ollama nicht erreichbar", "· LM Studio nicht erreichbar", "· Ohne Key:", "Cerebras", "EINSTELLUNGEN")
+            .map { t -> t to runCatching { runCatching { node(t).performScrollTo() }; maxLum(node(t)) }.getOrElse { -1f } }.filter { it.second < 0.45f }
+        assertTrue("zu dunkel (Einstellungen): $inSettings", inSettings.isEmpty())
+        c.openSettings(Claudia.SettingsPage.MCP); rule.waitForIdle()
+        assertTrue(maxLum(node(c.server.url)) > 0.45f)
     }
 }

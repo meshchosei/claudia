@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.claudia.ui.Signet
+import app.claudia.ui.settingsShortcut
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -37,6 +38,7 @@ fun main(args: Array<String>) {
     val systemDark = systemPrefersDark()
     application {
         Window(onCloseRequest = { app.shutdown(); exitApplication() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
+            onPreviewKeyEvent = { settingsShortcut(app, it) },
             state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))) {
             window.minimumSize = Dimension(1000, 640)
             var theme by remember { mutableStateOf(app.config.theme) }

@@ -35,6 +35,10 @@ import app.claudia.agent.HistoryEvent
 import app.claudia.ui.BauhausLight
 import app.claudia.ui.COPYLEFT
 import app.claudia.ui.SIDE_CARDS
+import app.claudia.ui.SETTINGS_BUTTON
+import app.claudia.ui.FREELLMAPI_SWITCH
+import app.claudia.ui.AUTO_ALLOW_SWITCH
+import app.claudia.ui.HEALTH_CHECK_NOW
 import app.claudia.ui.MODEL_MENU
 import app.claudia.ui.groupAccent
 import app.claudia.ui.MODEL_GROUP_HEADER
@@ -145,70 +149,59 @@ class LayoutAccentTest {
     }
 
     /**
-     * Karten der rechten Spalte starten eingeklappt; nur bei wichtiger Meldung klappen sie auf (externer Hinweis,
-     * gar kein LLM gefunden). Jede lässt sich einzeln ein- und ausklappen (nur die Kopfzeile bleibt).
+     * Rechte Spalte = ruhiges Live-Cockpit: offene Status-Karten (Arbeitsordner, MCP-Server, Klone), externe Hinweise bei
+     * Bedarf, oben der Knopf „Einstellungen“ – keine Formulare mehr (die liegen im Einstellungs-Overlay).
      */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    @Test fun sideCardsStartCollapsedAndOpenOnImportantNews() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
-        val c = claudia()
-        assertTrue(c.startServer())                                    // läuft der MCP-Server nicht, klappt MCP-SERVER (EINGEHEND) auf
-        c.addReview("Bitte Tests ergänzen.", "warning", "src/A.kt", 3)
-        kotlinx.coroutines.runBlocking { c.discoverModels() }           // kein LLM → MODELL-ERKENNUNG mit Hinweis
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
-        waitForIdle()
-        listOf("ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "CLAUDiA-KLONE").forEach {
-            onNodeWithContentDescription("Ausklappen: $it").assertExists()
-        }
-        // wichtige Meldungen: aufgeklappt
-        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").assertExists()
-        onNodeWithContentDescription("Einklappen: MODELL-ERKENNUNG").assertExists()
-        onNodeWithText("Bitte Tests ergänzen.").assertExists()
-        onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
-        onNodeWithText("MCP-SERVER (EXTERN)").assertExists()                 // Kopfzeile bleibt
-        onNodeWithContentDescription("Ausklappen: MCP-SERVER (EXTERN)").performClick()
-        waitForIdle()
-        onNodeWithText("Keine bekannten MCP-Server.").assertExists()
-        onNodeWithContentDescription("Einklappen: MCP-SERVER (EXTERN)").performClick()
-        waitForIdle()
-        onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
-        // Hinweis-Karte zuklappen → neuer Hinweis klappt sie wieder auf
-        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").performClick()
-        waitForIdle()
-        onNodeWithText("Bitte Tests ergänzen.").assertDoesNotExist()
-        c.addReview("Zweiter Hinweis.", "info", null, null)
-        waitForIdle()
-        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").assertExists()
-        onNodeWithText("Zweiter Hinweis.").assertExists()
-        // wichtige Meldungen zusätzlich als ruhige Systemzeile im Gespräch
-        onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
-        onNodeWithText("Externer Hinweis: Zweiter Hinweis.", substring = true).assertExists()
-    }
-
-    /** Kartenbereich scrollt mit eigener Leiste; der Fuß (Design, Flaggen, Paletten, Copyleft) bleibt unten fest. */
-    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    @Test fun sideCardsScrollWithScrollbarFooterStaysFixed() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
+    @Test fun cockpitShowsCompactStatusCardsWithoutForms() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         assertTrue(c.startServer())
+        c.addReview("Bitte Tests ergänzen.", "warning", "src/A.kt", 3)
         kotlinx.coroutines.runBlocking { c.discoverModels() }
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        listOf("ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "CLAUDiA-KLONE").forEach {
-            onNodeWithContentDescription("Ausklappen: $it").performScrollTo().performClick(); waitForIdle()
-        }
+        onNodeWithContentDescription(SETTINGS_BUTTON).assertIsDisplayed()
+        listOf("ARBEITSORDNER & GIT", "MCP-SERVER", "CLAUDiA-KLONE", "EXTERNE HINWEISE").forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
+        onNodeWithText("Bitte Tests ergänzen.").assertExists()
+        onNodeWithText("Eingehend").assertExists()                                    // Status-Punkt des eingehenden Servers
+        onNodeWithText("Diese: ${c.instances.selfId} · Port ${c.server.actualPort}").assertExists()
+        // keine Mini-Formulare mehr im Cockpit
+        listOf("+ MCP-Server (URL & Token)", "Remote-Klon (IP : Port) hinzufügen", "ANBIETER", "JSON-Konfiguration kopieren").forEach { onNodeWithText(it, substring = true).assertDoesNotExist() }
+        listOf(FREELLMAPI_SWITCH, AUTO_ALLOW_SWITCH, HEALTH_CHECK_NOW).forEach { onNodeWithContentDescription(it).assertDoesNotExist() }
+        // Hinweis-Karte zuklappen → neuer Hinweis klappt sie wieder auf; zusätzlich ruhige Systemzeile im Gespräch
+        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").performClick(); waitForIdle()
+        onNodeWithText("Bitte Tests ergänzen.").assertDoesNotExist()
+        c.addReview("Zweiter Hinweis.", "info", null, null); waitForIdle()
+        onNodeWithText("Zweiter Hinweis.").assertExists()
+        onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
+        onNodeWithText("Externer Hinweis: Zweiter Hinweis.", substring = true).assertExists()
+        // „Verwalten“-Links führen direkt in die passende Kategorie
+        onNodeWithText("Klone verwalten …").performScrollTo().performClick(); waitForIdle()
+        assertEquals(Claudia.SettingsPage.CLONES, c.settings.value)
+    }
+
+    /** Kartenbereich scrollt mit eigener Leiste; Einstellungen-Knopf oben und Fuß (Design, Flaggen, Paletten, Copyleft) bleiben fest. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun sideCardsScrollWithScrollbarFooterStaysFixed() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 600) {
+        val c = claudia()
+        assertTrue(c.startServer())
+        repeat(4) { c.addReview("Hinweis $it mit etwas längerem Text, damit die Spalte überläuft und gescrollt werden muss.", "info", "src/F$it.kt", it) }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
         val cards = onNodeWithContentDescription(SIDE_CARDS).getBoundsInRoot()
         val bar = onNodeWithContentDescription(SIDE_SCROLLBAR).assertIsDisplayed().getBoundsInRoot()
         assertTrue("Leiste rechts neben den Karten: $bar / $cards", bar.left >= cards.right - 1.dp && bar.right <= 1360.dp - 14.dp + 1.dp)
-        assertTrue("Leiste so hoch wie der Kartenbereich", bar.bottom - bar.top > 500.dp)
         val copy0 = onNodeWithText(COPYLEFT).getBoundsInRoot()
         val flag0 = onNodeWithContentDescription("Sprache: English").getBoundsInRoot()
-        onNodeWithText("Remote-Klon (IP : Port) hinzufügen", substring = true).performScrollTo()
-        waitForIdle()
-        val head = onNodeWithText("ARBEITSORDNER & GIT").getBoundsInRoot()
+        val gear0 = onNodeWithContentDescription(SETTINGS_BUTTON).getBoundsInRoot()
+        assertTrue("Einstellungen über den Karten", gear0.bottom <= cards.top + 1.dp)
+        onNodeWithText("Klone verwalten …").performScrollTo(); waitForIdle()
+        val head = onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").getBoundsInRoot()
         assertTrue("Karten weggescrollt: ${head.top}", head.top < cards.top)
         assertEquals("Fuß bleibt fest", copy0, onNodeWithText(COPYLEFT).getBoundsInRoot())
         assertEquals(flag0, onNodeWithContentDescription("Sprache: English").getBoundsInRoot())
-        assertTrue("Fuß unter dem Kartenbereich", copy0.top >= cards.bottom && copy0.bottom > 800.dp)
-        onNodeWithText("Remote-Klon (IP : Port) hinzufügen", substring = true).assertIsDisplayed()
+        assertEquals("Knopf bleibt fest", gear0, onNodeWithContentDescription(SETTINGS_BUTTON).getBoundsInRoot())
+        assertTrue("Fuß unter dem Kartenbereich", copy0.top >= cards.bottom)
     }
 
     /** Modell-Dropdown: höchstens 420 dp hoch, sichtbare Leiste, alle 40 Modelle erreichbar. */

@@ -302,7 +302,7 @@ class Claudia(
     suspend fun refreshMcp() {
         val before = mcp.servers.value.filter { it.status == McpRegistry.Status.NEEDS_TOKEN }.map { it.name }.toSet()
         mcp.refresh().filter { it.status == McpRegistry.Status.NEEDS_TOKEN && it.name !in before }.forEach {
-            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server „{0}“ braucht ein Token (rechte Leiste: MCP-SERVER).", it.name))
+            history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server „{0}“ braucht ein Token (Einstellungen → MCP & Vernetzung).", it.name))
         }
     }
 
@@ -327,7 +327,7 @@ class Claudia(
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
-                history.add(HistoryEvent.Kind.SYSTEM, tr("Kein LLM gefunden – Ollama oder LM Studio starten oder einen kostenlosen Key eintragen (rechte Leiste: MODELL-ERKENNUNG)."))
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Kein LLM gefunden – Ollama oder LM Studio starten oder einen kostenlosen Key eintragen (Einstellungen → Modelle & Katalog)."))
             } else if (r.models.isNotEmpty() && noModelNoted) {
                 noModelNoted = false
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Modell bereit: {0} ({1} erkannt)", _model.value?.id, r.models.size))
@@ -381,6 +381,21 @@ class Claudia(
         }
         return emptyList()
     }
+
+    // ------------------------------------------------------------------ Einstellungen (großes Overlay über dem Gespräch)
+
+    /** Kategorien des Einstellungs-Overlays (linke Navigation). */
+    enum class SettingsPage(val title: String) {
+        MODELS("Modelle & Katalog"), MCP("MCP & Vernetzung"), CLONES("Klone & Gedächtnis"),
+        SECURITY("Sicherheit & Arbeitsordner"), DISPLAY("Darstellung & Sprache")
+    }
+
+    private val _settings = MutableStateFlow<SettingsPage?>(null)
+    /** Geöffnete Einstellungs-Kategorie (null = Overlay zu). */
+    val settings: StateFlow<SettingsPage?> = _settings
+    fun openSettings(page: SettingsPage = _settings.value ?: lastSettingsPage) { lastSettingsPage = page; _settings.value = page }
+    fun closeSettings() { _settings.value = null }
+    @Volatile private var lastSettingsPage = SettingsPage.MODELS
 
     // ------------------------------------------------------------------ Konfig-Editor (großer Layer über dem Gespräch)
 
