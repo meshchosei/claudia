@@ -155,13 +155,9 @@ private fun TopBar(app: Claudia) {
     val discovering by app.discovering.collectAsState()
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Logo: Quadrat · Kreis · Dreieck in den drei Grundfarben
+        // Signet: geometrischer C-Ring mit Akzentpunkt
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(18.dp).background(b.red))
-            Spacer(Modifier.width(4.dp))
-            Box(Modifier.size(18.dp).background(b.blue, androidx.compose.foundation.shape.CircleShape))
-            Spacer(Modifier.width(4.dp))
-            Box(Modifier.size(18.dp).background(b.yellow))
+            SignetMark(24.dp)
             Spacer(Modifier.width(10.dp))
             Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp)
             Text("  v${app_version()}", fontSize = 11.sp, color = b.muted)
