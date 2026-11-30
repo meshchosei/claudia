@@ -3,6 +3,7 @@ package app.claudia.agent
 import app.claudia.i18n.tr
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.LlmModel
+import app.claudia.llm.TextToolCalls
 import app.claudia.tools.ConfirmationGate
 import app.claudia.tools.Forbidden
 import app.claudia.tools.ToolOutput
@@ -44,7 +45,13 @@ class AgentLoop(
         repeat(maxSteps) {
             coroutineContext.ensureActive()
             val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) + conversation
-            val reply = llm.complete(model, msgs, schemas)
+            val reply = llm.complete(model, msgs, schemas).let { r ->
+                // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
+                // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
+                if (r.toolCalls.isNotEmpty() || model.cli) r
+                else TextToolCalls.parse(r.content, tools.all.map { it.name }.toSet()).takeIf { it.isNotEmpty() }
+                    ?.let { calls -> r.copy(toolCalls = calls) } ?: r
+            }
             val assistant = JSONObject().put("role", "assistant").put("content", reply.content ?: "")
             if (reply.toolCalls.isNotEmpty()) assistant.put("tool_calls", JSONArray(reply.toolCalls.map { c ->
                 JSONObject().put("id", c.id).put("type", "function").put("function", JSONObject().put("name", c.name).put("arguments", c.arguments.toString()))

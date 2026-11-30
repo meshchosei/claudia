@@ -12,7 +12,8 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Die lokal installierte und angemeldete `claude` CLI (Claude Code mit bestehendem Claude-Abo) als LLM-Backend.
- * Aufgerufen wird ausschließlich die offizielle CLI (`claude -p --model <alias> --output-format text`) im Arbeitsordner;
+ * Aufgerufen wird ausschließlich die offizielle CLI (`claude -p --model <alias> --output-format text --permission-mode acceptEdits
+ * --add-dir <Arbeitsordner>`) im Arbeitsordner;
  * CLAUDiA liest dafür keinerlei Tokens oder Anmeldedaten aus Dateien. Werkzeugaufrufe (inkl. der in Claude Code
  * konfigurierten MCP-Server und Berechtigungen) führt die CLI selbst aus – CLAUDiAs eigene Werkzeuge und Freigaben
  * gelten für diese Modelle nicht.
@@ -45,9 +46,14 @@ object ClaudeCli {
     /** `claude-opus` → `opus`; unbekannte IDs unverändert (z. B. vollständige Modellnamen). */
     fun alias(id: String): String = MODELS.firstOrNull { it.first == id }?.second ?: id
 
-    /** Kommandozeile für [model]. */
-    fun command(model: LlmModel): List<String> =
-        listOf(model.provider.baseUrl, "-p", "--model", alias(model.id), "--output-format", "text")
+    /**
+     * Kommandozeile für [model] im Arbeitsordner [workDir]: `--permission-mode acceptEdits` und `--add-dir <Arbeitsordner>`,
+     * damit die CLI im gewählten Arbeitsordner Dateien anlegen und bearbeiten darf (Shell-Befehle o. Ä. regeln weiter die
+     * Berechtigungen von Claude Code).
+     */
+    fun command(model: LlmModel, workDir: File): List<String> =
+        listOf(model.provider.baseUrl, "-p", "--model", alias(model.id), "--output-format", "text",
+            "--permission-mode", "acceptEdits", "--add-dir", workDir.path)
 
     /**
      * Gespräch → ein Prompt für `claude -p` (stdin). Die CLI ist zustandslos; frühere Runden gehen als Verlauf mit.
@@ -84,7 +90,7 @@ class ClaudeCliChat(
         val prompt = ClaudeCli.prompt(messages).ifEmpty { throw LlmException("Leerer Prompt für die claude CLI") }
         val dir = workDir().takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))
         val proc = try {
-            ProcessBuilder(ClaudeCli.command(model)).directory(dir).redirectErrorStream(false).start()
+            ProcessBuilder(ClaudeCli.command(model, dir)).directory(dir).redirectErrorStream(false).start()
         } catch (e: Exception) { throw LlmException("claude CLI nicht startbar (${model.provider.baseUrl}): ${e.message}") }
         try {
             // stdout/stderr parallel lesen, damit volle Puffer den Prozess nicht blockieren

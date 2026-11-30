@@ -74,7 +74,8 @@ class ClaudeCliTest {
         val bin = tmp.newFolder("bin"); val claude = mockClaude(bin)
         val ws = tmp.newFolder("projekt")
         val opus = ClaudeCli.models(claude).single { it.id == "claude-opus" }
-        assertEquals(listOf(claude.path, "-p", "--model", "opus", "--output-format", "text"), ClaudeCli.command(opus))
+        assertEquals(listOf(claude.path, "-p", "--model", "opus", "--output-format", "text", "--permission-mode", "acceptEdits", "--add-dir", ws.path),
+            ClaudeCli.command(opus, ws))
         val msgs = listOf(
             JSONObject().put("role", "system").put("content", "CLAUDiA-Systemprompt"),
             JSONObject().put("role", "user").put("content", "Erste Frage"),
@@ -84,7 +85,7 @@ class ClaudeCliTest {
         assertEquals("Antwort von der CLI", reply.content)
         assertTrue(reply.toolCalls.isEmpty())
         val log = File(bin, "calls.log").readText()
-        assertTrue(log, log.contains("ARGS:-p --model opus --output-format text"))
+        assertTrue(log, log.contains("ARGS:-p --model opus --output-format text --permission-mode acceptEdits --add-dir ${ws.path}"))
         assertTrue(log, log.contains("PWD:${ws.canonicalPath}"))
         assertTrue(log, log.contains("[Nutzer]: Erste Frage") && log.contains("[Assistent]: Erste Antwort") && log.contains("Aktuelle Nachricht:\nWas steht in README.md?"))
         assertFalse("System-Prompt geht nicht an die CLI", log.contains("CLAUDiA-Systemprompt"))

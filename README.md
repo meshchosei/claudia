@@ -53,14 +53,21 @@ CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die W
 ### Claude CLI (Abo)
 Ist die `claude` CLI (Claude Code, angemeldet mit eigenem Claude-Abo) im `PATH` oder unter `~/.local/bin/claude` installiert,
 erscheint im Dropdown die Gruppe **CLAUDE CLI (ABO)** mit `claude-sonnet` (Standard), `claude-opus` und `claude-haiku`.
-CLAUDiA ruft dann ausschließlich die offizielle CLI auf – `claude -p --model <sonnet|opus|haiku> --output-format text` im
-aktuellen Arbeitsordner, Prompt über stdin – und liest dafür keine Tokens oder Anmeldedaten aus Dateien.
+CLAUDiA ruft dann ausschließlich die offizielle CLI auf – `claude -p --model <sonnet|opus|haiku> --output-format text
+--permission-mode acceptEdits --add-dir <Arbeitsordner>` im aktuellen Arbeitsordner, Prompt über stdin – und liest dafür keine
+Tokens oder Anmeldedaten aus Dateien. Durch `acceptEdits` darf die CLI im gewählten Arbeitsordner Dateien anlegen und
+bearbeiten; Shell-Befehle und Weiteres regeln weiterhin die Berechtigungen von Claude Code.
 **Wichtig:** Mit einem dieser Modelle führt die `claude` CLI Werkzeugaufrufe selbst aus – mit ihren eigenen Werkzeugen,
 den in Claude Code konfigurierten MCP-Servern und ihren Berechtigungen. CLAUDiAs Werkzeuge und Freigabe-Dialoge gelten dafür
 nicht (CLAUDiA meldet das beim Umschalten im Gespräch). Kein automatisches Ausweichen auf andere Modelle; `query_model` nutzt
 die Abo-Modelle nicht. Der Stopp-Knopf beendet den laufenden `claude`-Prozess.
 
 ## Werkzeuge des Agenten
+Kleine lokale Modelle (z. B. `qwen2.5-coder:7b` über Ollama) liefern Werkzeugaufrufe oft als Text statt als `tool_calls`.
+Steht in der Antwort ein JSON-Objekt `{"name": "<Werkzeug>", "arguments": {…}}` – nackt, als ```` ```json ````-Block oder in
+`<tool_call>…</tool_call>` – und ist das Werkzeug bekannt, führt CLAUDiA es wie einen normalen Aufruf aus (mit derselben
+Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
+
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
 `mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`, `delegate_task`, `delegate_result`,
 `list_available_models`, `query_model`.
