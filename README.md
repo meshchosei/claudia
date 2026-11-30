@@ -1,5 +1,16 @@
 # CLAUDiA v0.1
 
+```text
+   ({[cCC©🄯c]}) |lL1|  L/a^∆^a\       |uU|   |Uu|  |dDÐÞ)    (¡i!)        L/a^∆^a\
+  ({[cC     Cc]}|lL1| L/aA^ ^Aa\      |uU|   |Uu|  |dD  ÐÞ)   (:)        L/aA^ ^Aa\
+ ({[cC          |lL1|L/aA^   ^Aa\     |uU|   |Uu|  |dD   ÐÞ)            L/aA^   ^Aa\
+ ({[cC          |lL1|/aA^     ^Aa\    |uU|   |Uu|  |dD   ÐÞ) |i!¡|     L/aA^     ^Aa\
+ ({[cC          |lL1|aA^=======^Aa\   |uU|   |Uu|  |dD   ÐÞ) |i!¡|    L/aA^=======^Aa\
+ ({[cC©🄯©       |lL1|L_L=-|   @@@Aa\  |uU|   |Uu|  |dD@@ÐÞ)  |i!¡|   L/aA@@@     @@@Aa\
+  ({[c©🄯©©Cc]}  |lL1⌊L_L=-|    @@AaL\ \uUµ___µUu/  |dD@ÐÞ)   |i!¡|  L/aA@@@@    @@@@AaL\
+   ({[©🄯©🄯©c]}) |lL1⌊L_L=-|     @@AaL\ (uUµ_µUu)   |dDÐÞ)    |i!¡| L/aA@@@@@    @@@@@AaL\
+```
+
 Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
 **bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für Claude Code.
 
@@ -12,6 +23,8 @@ exit
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
+`claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim ersten Start (je Version) erscheint ein
+kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 
 ## Modelle – automatisch erkannt
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.

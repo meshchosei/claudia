@@ -3,6 +3,7 @@ package app.claudia.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -392,4 +393,34 @@ private fun ConfirmDialog(app: Claudia) {
             }
         },
         dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text("Ablehnen") } })
+}
+
+// ------------------------------------------------------------------ Start-Hinweis (erster Start je Version)
+
+const val DISCLAIMER_ACCEPT = "Verstanden – CLAUDiA starten"
+
+/** Start-Hinweis mit dem CLAUDiA-Banner. Erscheint, bis er für diese Version bestätigt wurde. */
+@Composable
+fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
+    val b = LocalBauhaus.current
+    AlertDialog(onDismissRequest = {}, shape = Square,
+        title = { Text("Willkommen bei CLAUDiA ${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp)
+                    .horizontalScroll(rememberScrollState())) {
+                    Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                        softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(app.claudia.Banner.DISCLAIMER, fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onAccept, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.blue, contentColor = onColor(b.blue))) {
+                Text(DISCLAIMER_ACCEPT)
+            }
+        },
+        dismissButton = { OutlinedButton(onClick = onQuit, shape = Square) { Text("Beenden") } })
 }

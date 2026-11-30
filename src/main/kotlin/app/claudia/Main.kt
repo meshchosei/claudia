@@ -14,14 +14,17 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
+import app.claudia.ui.StartDisclaimer
 import app.claudia.ui.systemPrefersDark
 import java.awt.Dimension
 import java.io.File
 import javax.swing.JFileChooser
 
 fun main(args: Array<String>) {
-    if ("--version" in args) { println("claudia ${AppVersion.NAME}"); return }
+    if ("--help" in args || "-h" in args) { Banner.print(Banner.help()); return }
+    if ("--version" in args) { Banner.print(Banner.version()); return }
     if ("--selftest" in args) { kotlin.system.exitProcess(SelfTest.run()) }
+    Banner.print(Banner.startText())
     val app = Claudia()
     app.start()
     val systemDark = systemPrefersDark()
@@ -32,6 +35,9 @@ fun main(args: Array<String>) {
             var theme by remember { mutableStateOf(app.config.theme) }
             val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
             ClaudiaTheme(dark) {
+                var showDisclaimer by remember { mutableStateOf(!app.config.disclaimerAccepted) }
+                if (showDisclaimer) StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; showDisclaimer = false },
+                    onQuit = { app.shutdown(); exitApplication() })
                 ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = {
                     val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Arbeitsordner wählen" }
                     if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
