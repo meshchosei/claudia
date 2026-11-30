@@ -1,14 +1,14 @@
 # CLAUDiA v0.1
 
 ```text
-   ({[cCC©🄯c]}) |lL1|   /a^∆^a\       |uU|   |Uu| |dDDÐÞ)    (¡i!        /a^∆^a\ 🄯
-  ({[cC     Cc]}|lL1|  /aA^ ^Aa\      |uU|   |Uu| |dD   ÐÞ)   (:)       /aA^ ^Aa\ 
- ({[cC          |lL1| /aA^   ^Aa\     |uU|   |Uu| |dD    ÐÞ)           /aA^   ^Aa\
- ({[cC          |lL1|/aA^     ^Aa\    |uU|   |Uu| |dD    ÐÞ) |i!¡|    /aA^     ^Aa\
- ({[cC          |lL1|aA^=======^Aa\   |uU|   |Uu| |dD    ÐÞ) |i!¡|   /aA^=======^Aa\
- ({[cC©🄯©       |lL1|L_L=-|   @@@Aa\  |uU|   |Uu| |dDD@@ÐÞ)  |i!¡|  /aA@@@     @@@Aa\
-  ({[c©🄯©©Cc]}  |lL1⌊L_L=-|  @@@@AaL\ \uUµ___µUu/ |dDD@ÐÞ)   |i!¡| /aA@@@@    @@@@AaL\
-   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\ (uUµ_µUu)  |dDDÐÞ)    |i!¡|/aA@@@@@    @@@@@AaL\
+   ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)    (¡i!    /a^∆^a\ 🄯
+  ({[cC     Cc]}|lL1|  /aA^ ^Aa\     |uU|   |Uu| |dD   ÐÞ)   (:)   /aA^ ^Aa\
+ ({[cC          |lL1| /aA^   ^Aa\    |uU|   |Uu| |dD    ÐÞ)       /aA^   ^Aa\
+ ({[cC          |lL1|/aA^     ^Aa\   |uU|   |Uu| |dD    ÐÞ) |i!¡|/aA^     ^Aa\
+ ({[cC          |lL1|aA^=======^Aa\  |uU|   |Uu| |dD    ÐÞ) |i!¡|aA^=======^Aa\
+ ({[cC©🄯©       |lL1|L_L=-|   @@@Aa\ |uU|   |Uu| |dD   ÐÞ)  |i!¡|A@@@     @@@Aa\
+  ({[c©🄯©©Cc]}  |lL1⌊L_L=-|  @@@@AaL\\uUµ___µUu/ |dDD@ÐÞ)   |i!¡|@@@@    @@@@AaL\
+   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\(uUµ_µUu)  |dDDÐÞ)    |i!¡|@@@@    @@@@@AaL\
 ```
 
 Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
