@@ -51,7 +51,7 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
         if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
         val headers = buildMap {
             // Keys gehen nur an genau ihren Anbieter; lokale Server bekommen keinen – außer dem eigenen Token des freellmapi-Gateways
-            if (!model.provider.local || model.provider == Provider.FREELLMAPI) {
+            if (!model.provider.local || model.provider.name == Provider.FREELLMAPI_NAME) {
                 val key = keyFor(model.provider)
                 if (key == null && model.provider == Provider.OPENROUTER) throw LlmException("Kein OpenRouter-Key")
                 key?.let { put("Authorization", "Bearer $it") }

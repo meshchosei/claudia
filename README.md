@@ -28,12 +28,15 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
 
 ## Modelle – automatisch erkannt
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
-   **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI (:3001) erkennen“ in der Karte „Modell-Erkennung“, Standard aus,
-   dauerhaft gespeichert): Ist er an, fragt CLAUDiA bei jeder Modellsuche `http://127.0.0.1:3001/v1/models` ab und zeigt die
+   **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“ in der Karte „Modell-Erkennung“, Standard aus,
+   dauerhaft gespeichert): Ist er an, fragt CLAUDiA bei jeder Modellsuche `<URL>/models` ab – Standard `http://127.0.0.1:3001/v1`,
+   im URL-Feld daneben änderbar (anderer Port oder ein Mini-Server im LAN, z. B. `192.168.178.20:3001` → wird zu
+   `http://192.168.178.20:3001/v1` ergänzt; gespeichert als `freellmapi_url`). Achtung: Über das LAN geht ein gesetztes Token
+   unverschlüsselt per HTTP. Gezeigt werden die
    Modelle des `freellmapi`-Routers als eigene Gruppe **LOKALES GATEWAY · FREELLMAPI** – Router-Modelle (`auto`, `auto:fast`,
    `auto:smart`, `fusion`) zuerst, dann die freigeschalteten Anbieter-Modelle. Ein optionales Token (`freellmapi-…`) lässt sich
-   im kompakten Feld daneben eintragen (`config.properties`, 0600) und geht nur an dieses Gateway. Ist der Schalter aus, wird
-   `:3001` gar nicht angesprochen.
+   im kompakten Feld daneben eintragen (`config.properties`, 0600) und geht nur an diese Gateway-Adresse. Ist der Schalter aus,
+   wird das Gateway gar nicht angesprochen.
 2. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, `~/.bashrc`/`~/.profile`/`~/.zshrc`, einem `sk-or-v1-…`-Token in `ANTHROPIC_AUTH_TOKEN` (z. B. Alias für Claude Code über OpenRouter) oder `~/.config/claudia/config.properties`
    (alternativ in der Karte „Modell-Erkennung“ eintragen). Angeboten werden alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
 3. **Anonym, ohne Anmeldung und ohne Key:** OVHcloud AI Endpoints (`oai.endpoints.kepler.ai.cloud.ovh.net`, z. B. `Qwen3.8-27B`)
@@ -48,9 +51,12 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    `ZAI_API_KEY`, `OPENROUTER_API_KEY` …, allgemein `<ANBIETER>_API_KEY`), aus Shell-Dateien oder in der Karte
    „Modell-Erkennung“ → ANBIETER (gespeichert als `provider.<slug>.key` in `config.properties`, 0600). Dort auch:
    Anbieter an/aus und **Eigener Endpunkt** (OpenAI-kompatible URL + optional Key + Modell).
+   Neben awesome-freellm-apis liest CLAUDiA auch **mnfst/awesome-free-llm-apis** (`data-json …/data.json`, standardmäßig aktiv,
+   oder dessen README im Abschnitt-Format `### Anbieter` + `Base URL: …` + Modelltabelle) – so kommt z. B. **Kilo Code**
+   (`https://api.kilo.ai/api/gateway`, ohne Key) automatisch hinzu.
    **Katalog-Quellen** stehen frei editierbar in `~/.config/claudia/catalog_sources.txt` (bzw. Karte „Modell-Erkennung“ →
    „Katalog-Quellen bearbeiten“ im großen Editor): eine Quelle je Zeile `status <url>` (JSON im `status.json`-Format) oder `readme <url>` (Markdown),
-   `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
+   `data-json <url>` (JSON im `data.json`-Format von mnfst), `https://…` oder lokale Datei `file:///…`; mit `#` abschalten, eigene Quellen einfach ergänzen. Fällt eine Quelle weg oder
    ist man offline, arbeitet CLAUDiA mit Cache, eigenen Endpunkten, Ollama/LM Studio und lokalen CLIs weiter.
 
 **Erreichbarkeits-Check (3 Strikes → ★):** In der Karte „Modell-Erkennung“ unter ERREICHBARKEIT das Intervall wählen
@@ -73,12 +79,14 @@ CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die W
 Lokale CLI-Programme lassen sich als Modelle nutzen – frei konfigurierbar in `~/.config/claudia/cli_backends.txt` (wird beim
 Start als Vorlage angelegt; auch über Karte „Modell-Erkennung“ → „CLI-Backends bearbeiten“ im großen Editor, Änderungen greifen sofort):
 ```text
-Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} {prompt}
+Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} -- {prompt}
 # Codex CLI | gpt-5-codex | codex exec -m {model} {prompt}
 # Gemini CLI | gemini-2.5-pro | gemini -p {prompt} -m {model}
 ```
 - Je Zeile `Name | Modelle | Befehl`; `anzeige=wert` zeigt `anzeige` im Dropdown und setzt `wert` für `{model}` ein.
   Platzhalter: `{model}`, `{prompt}` (fehlt er, geht der Prompt über stdin), `{dir}` (Arbeitsordner). `#` schaltet eine Zeile ab.
+  `--` vor `{prompt}` verhindert, dass Optionen mit mehreren Werten (z. B. `--add-dir`) den Prompt als weiteren Wert schlucken;
+  fehlt es in einer älteren Datei hinter einer solchen Option, ergänzt CLAUDiA es beim Aufruf (und „Prüfen“ weist darauf hin).
 - Nur Programme, die im `PATH`, unter `~/.local/bin` oder am angegebenen Pfad (`/…`, `~/…`) ausführbar sind, erscheinen im
   Dropdown – jedes als eigene Gruppe unter seinem Namen (z. B. **CLAUDE CLI (ABO)**).
 - Aufruf ohne Shell im aktuellen Arbeitsordner (der Prompt kann also nie als Befehl ausgewertet werden); CLAUDiA liest dafür

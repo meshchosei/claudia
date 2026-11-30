@@ -80,13 +80,13 @@ class HeadlessAndCatalogSourcesTest {
         val s = CatalogSources(File(tmp.newFolder(), "catalog_sources.txt"))
         assertTrue(s.text().contains(CatalogSources.STATUS_URL))
         assertTrue(s.file.isFile)
-        assertEquals(listOf(CatalogSources.Type.STATUS, CatalogSources.Type.README), s.enabled().map { it.type })
+        assertEquals(listOf(CatalogSources.Type.STATUS, CatalogSources.Type.README, CatalogSources.Type.DATA_JSON), s.enabled().map { it.type })
         assertEquals("status.json", s.enabled().first().label)
     }
 
     @Test fun sourcesCanBeEditedDisabledAndValidated() {
         val s = CatalogSources(File(tmp.newFolder(), "catalog_sources.txt"))
-        assertEquals(listOf("Zeile 2: erwartet „status <url>“ oder „readme <url>“"), s.save("# Kommentar\nunsinn\n"))
+        assertEquals(listOf("Zeile 2: erwartet „status <url>“, „readme <url>“ oder „data-json <url>“"), s.save("# Kommentar\nunsinn\n"))
         assertEquals(1, s.save("status http://example.org/x.json\n").size)  // kein https
         assertTrue(s.save("# status ${CatalogSources.STATUS_URL}\nstatus https://llm.example.org/status.json\nreadme file:///tmp/r.md\n").isEmpty())
         assertEquals(listOf("https://llm.example.org/status.json", "file:///tmp/r.md"), s.enabled().map { it.url })

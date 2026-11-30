@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.core.Config
 import app.claudia.core.HttpResult
@@ -64,9 +65,9 @@ class FreeLlmApiTest {
         assertTrue(off.notes.none { it.contains("FreeLLMAPI") })
         val on = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover()
         assertEquals(6, on.models.count { it.provider == Provider.FREELLMAPI })
-        assertTrue(on.notes.contains("FreeLLMAPI (:3001): 6 Modell(e)"))
+        assertTrue(on.notes.toString(), on.notes.contains("FreeLLMAPI (127.0.0.1:3001): 6 Modell(e)"))
         // läuft nicht / verlangt Token
-        assertTrue(LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover().notes.contains("FreeLLMAPI (:3001) nicht erreichbar"))
+        assertTrue(LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover().notes.contains("FreeLLMAPI (127.0.0.1:3001) nicht erreichbar"))
         assertTrue(LlmDiscovery(FakeHttp(mapOf(url to HttpResult(401, "{}"))), tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }).discover()
             .notes.any { it.contains("Token nötig") && it.contains("401") })
     }
@@ -105,6 +106,54 @@ class FreeLlmApiTest {
         assertFalse(Config(cfg.dir).freeLlmApi); assertNull(Config(cfg.dir).freeLlmApiKey)
     }
 
+    // ------------------------------------------------------------------ editierbare URL (anderer Port, Mini-Server im LAN)
+
+    @Test fun gatewayUrlIsNormalizedAndValidated() {
+        fun n(s: String) = Provider.normalizeGatewayUrl(s)
+        assertEquals(Provider.FREELLMAPI_DEFAULT_URL to null, n(""))
+        assertEquals("http://127.0.0.1:3002/v1" to null, n("http://127.0.0.1:3002/v1/"))
+        assertEquals("http://192.168.178.5:3001/v1" to null, n("192.168.178.5:3001"))                  // Schema und /v1 ergänzt
+        assertEquals("http://192.168.178.5:3001/v1" to null, n("http://192.168.178.5:3001/v1/models"))
+        assertEquals("https://gw.example/api/v1" to null, n("https://gw.example/api/v1/chat/completions"))
+        assertEquals("URL muss mit http:// oder https:// beginnen", n("ftp://x/v1").second)
+        assertEquals("Zugangsdaten gehören ins Token-Feld, nicht in die URL", n("http://user:pw@host:3001/v1").second)
+        assertEquals("192.168.178.5:3001", Provider.hostPort("http://192.168.178.5:3001/v1"))
+        // Gateway bleibt Gateway – auch unter anderer Adresse
+        val lan = Provider.freeLlmApi("http://192.168.178.5:3001/v1")
+        assertEquals("FreeLLMAPI (192.168.178.5:3001)", lan.label)
+        assertEquals(Tier.GATEWAY, LlmModel(lan, "auto").tier)
+        assertEquals("FREELLMAPI:auto", LlmModel(lan, "auto").key)
+    }
+
+    @Test fun lanGatewayIsQueriedAndGetsTheTokenOnlyThere() = runBlocking {
+        val lanModels = "http://192.168.178.5:3001/v1/models"
+        val http = FakeHttp(mapOf(lanModels to HttpResult(200, models), url to HttpResult(200, models),
+            "http://192.168.178.5:3001/v1/chat" to HttpResult(200, """{"choices":[{"message":{"content":"hi"}}]}""")))
+        val r = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), freeLlmApi = { true }, freeLlmApiKey = { "freellmapi-lan" },
+            freeLlmApiUrl = { "192.168.178.5:3001" }).discover()
+        assertTrue(http.requests.none { it.first == url })                      // Standardadresse nicht angesprochen
+        assertEquals("Bearer freellmapi-lan", http.requests.single { it.first == lanModels }.third["Authorization"])
+        val gw = r.models.filter { it.gateway }
+        assertEquals(6, gw.size); assertTrue(gw.all { it.provider.baseUrl == "http://192.168.178.5:3001/v1" })
+        assertTrue(r.notes.contains("FreeLLMAPI (192.168.178.5:3001): 6 Modell(e)"))
+        ChatClient(http, { p -> r.keys[p.name] }).complete(gw.first(), listOf(JSONObject().put("role", "user").put("content", "x")), JSONArray())
+        assertEquals("Bearer freellmapi-lan", http.requests.single { it.first.startsWith("http://192.168.178.5:3001/v1/chat") }.third["Authorization"])
+    }
+
+    @Test fun claudiaSavesTheUrlPersistently() {
+        val cfg = Config(tmp.newFolder("cfg"))
+        assertEquals(Provider.FREELLMAPI_DEFAULT_URL, cfg.freeLlmApiUrl)
+        val home = tmp.newFolder("home")
+        val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it }
+        assertEquals("URL ohne Host", c.setFreeLlmApiUrl("http:///v1"))
+        assertEquals(Provider.FREELLMAPI_DEFAULT_URL, Config(cfg.dir).freeLlmApiUrl)
+        assertNull(c.setFreeLlmApiUrl("http://192.168.178.20:3001"))
+        assertEquals("http://192.168.178.20:3001/v1", Config(cfg.dir).freeLlmApiUrl)
+        assertNull(c.setFreeLlmApiUrl(""))                                      // leer = zurück zum Standard
+        assertEquals(Provider.FREELLMAPI_DEFAULT_URL, Config(cfg.dir).freeLlmApiUrl)
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun switchInModelDiscoveryCard() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val cfg = Config(tmp.newFolder("cfg")); val home = tmp.newFolder("home")
@@ -119,5 +168,11 @@ class FreeLlmApiTest {
         onNodeWithContentDescription(FREELLMAPI_SWITCH).assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true))
         assertTrue(cfg.freeLlmApi)
         onNodeWithContentDescription(app.claudia.ui.FREELLMAPI_TOKEN).performClick(); waitForIdle()   // kompaktes Token-Feld
+        // URL-Feld: Standard vorbelegt, Änderung übernehmen → gespeichert und vereinheitlicht
+        onNodeWithContentDescription(app.claudia.ui.FREELLMAPI_URL).performScrollTo().performTextReplacement("192.168.178.7:3001")
+        waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.FREELLMAPI_URL_SAVE).performClick(); waitForIdle()
+        assertEquals("http://192.168.178.7:3001/v1", cfg.freeLlmApiUrl)
+        onNodeWithContentDescription(app.claudia.ui.FREELLMAPI_URL_SAVE).assertDoesNotExist()
     }
 }

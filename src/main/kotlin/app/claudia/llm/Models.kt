@@ -12,8 +12,34 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
         val OLLAMA = Provider("OLLAMA", "Ollama (lokal)", "http://127.0.0.1:11434/v1", local = true)
         val LMSTUDIO = Provider("LMSTUDIO", "LM Studio (lokal)", "http://127.0.0.1:1234/v1", local = true)
         val OPENROUTER = Provider("OPENROUTER", "OpenRouter", "https://openrouter.ai/api/v1")
-        /** Lokales freellmapi-Gateway (Router über viele kostenlose Anbieter) – nur bei eingeschaltetem Schalter abgefragt. */
-        val FREELLMAPI = Provider("FREELLMAPI", "FreeLLMAPI (lokal :3001)", "http://127.0.0.1:3001/v1", local = true)
+        /** freellmapi-Gateway (Router über viele kostenlose Anbieter) – nur bei eingeschaltetem Schalter abgefragt. */
+        const val FREELLMAPI_NAME = "FREELLMAPI"
+        const val FREELLMAPI_DEFAULT_URL = "http://127.0.0.1:3001/v1"
+        val FREELLMAPI = freeLlmApi(FREELLMAPI_DEFAULT_URL)
+
+        /** Gateway unter [url] (lokal oder z. B. Mini-Server im LAN); gilt als „lokal“ (eigenes Netz, kein Ausweichen). */
+        fun freeLlmApi(url: String) = Provider(FREELLMAPI_NAME, "FreeLLMAPI (${hostPort(url)})", url, local = true)
+
+        /** `http://127.0.0.1:3001/v1` → `127.0.0.1:3001`. */
+        fun hostPort(url: String): String = runCatching { java.net.URI(url).let { u -> u.host + (if (u.port > 0) ":${u.port}" else "") } }.getOrNull()
+            ?.takeIf { !it.startsWith("null") } ?: url
+
+        /**
+         * Eingabe für die Gateway-URL prüfen und vereinheitlichen: http(s) mit Host, ohne Zugangsdaten; `/models` bzw.
+         * `/chat/completions` am Ende werden entfernt, eine URL ohne Pfad bekommt `/v1`. Liefert (URL, null) oder (null, Fehler).
+         */
+        fun normalizeGatewayUrl(input: String): Pair<String?, String?> {
+            var s = input.trim().trimEnd('/')
+            if (s.isEmpty()) return FREELLMAPI_DEFAULT_URL to null
+            if (!s.contains("://")) s = "http://$s"
+            s = s.removeSuffix("/chat/completions").removeSuffix("/models").trimEnd('/')
+            val u = runCatching { java.net.URI(s) }.getOrNull() ?: return null to "Ungültige URL"
+            if (u.scheme?.lowercase() !in setOf("http", "https")) return null to "URL muss mit http:// oder https:// beginnen"
+            if (u.host.isNullOrBlank()) return null to "URL ohne Host"
+            if (!u.userInfo.isNullOrEmpty()) return null to "Zugangsdaten gehören ins Token-Feld, nicht in die URL"
+            if (u.path.isNullOrEmpty()) s += "/v1"
+            return s to null
+        }
     }
 }
 
@@ -22,7 +48,7 @@ enum class Tier(val title: String) {
     LOCAL("LOKAL"),
     /** Lokale CLI-Programme ([CliBackends]); im Dropdown je Programm eine eigene Gruppe mit dessen Namen. */
     CLI("CLI-PROGRAMME"),
-    /** Lokales freellmapi-Gateway auf :3001. */
+    /** freellmapi-Gateway (Standard 127.0.0.1:3001, auch im LAN). */
     GATEWAY("LOKALES GATEWAY · FREELLMAPI"),
     KEY_TOOLS("KOSTENLOS MIT KEY · TOOLS & CODING"),
     ANONYMOUS("ANONYM · OHNE ANMELDUNG"),
@@ -52,9 +78,11 @@ data class LlmModel(
     val coder: Boolean get() = CODER.containsMatchIn(id)
     /** Läuft über ein lokales CLI-Programm (Werkzeuge führt das Programm selbst aus). */
     val cli: Boolean get() = provider.cli != null
+    /** Läuft über das freellmapi-Gateway (Adresse frei einstellbar). */
+    val gateway: Boolean get() = provider.name == Provider.FREELLMAPI_NAME
 
     val tier: Tier get() = when {
-        provider == Provider.FREELLMAPI -> Tier.GATEWAY
+        gateway -> Tier.GATEWAY
         local -> Tier.LOCAL
         cli -> Tier.CLI
         !free -> Tier.PAID

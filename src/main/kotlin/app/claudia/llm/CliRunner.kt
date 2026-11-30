@@ -39,8 +39,9 @@ object CliBackends {
         # Platzhalter: {model}, {prompt} (fehlt er, geht der Prompt über stdin), {dir} (aktueller Arbeitsordner).
         # Das Programm (erstes Wort) muss im PATH, unter ~/.local/bin oder als Pfad (/…, ~/…) ausführbar sein – sonst erscheint es nicht.
         # Kein Shell-Aufruf: Argumente gehen direkt an das Programm ("…" gruppiert). # am Zeilenanfang = abgeschaltet.
+        # „--“ vor {prompt}: Optionen mit mehreren Werten (z. B. --add-dir) können den Prompt sonst als weiteren Wert schlucken.
         # Werkzeugaufrufe führt das CLI-Programm selbst aus (eigene Werkzeuge, MCP-Server, Berechtigungen).
-        Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} {prompt}
+        Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} -- {prompt}
         # Codex CLI | gpt-5-codex | codex exec -m {model} {prompt}
         # Gemini CLI | gemini-2.5-pro | gemini -p {prompt} -m {model}
     """.trimIndent() + "\n"
@@ -123,12 +124,28 @@ object CliBackends {
         return models to notes
     }
 
+    /** Optionen, die mehrere Werte annehmen (claude CLI) – ein folgendes `{prompt}` würde sonst als weiterer Wert gelesen. */
+    val VARIADIC = setOf("--add-dir", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--mcp-config", "--betas", "--tools")
+
+    /**
+     * Befehls-Vorlage absichern: steht `{prompt}` als eigenes Argument hinter einer Mehrwert-Option (z. B. `--add-dir {dir}`)
+     * und fehlt `--`, wird `--` davor eingefügt (auch für ältere `cli_backends.txt`).
+     */
+    fun guardPrompt(command: List<String>): List<String> {
+        val i = command.indexOf("{prompt}")
+        val prev = command.getOrNull(i - 1) ?: return command
+        // „-p {prompt}“: {prompt} ist Wert einer Option → unverändert; „--add-dir=/a {prompt}“ trägt den Wert schon selbst
+        if (i <= 0 || prev == "--" || (prev.startsWith("-") && '=' !in prev)) return command
+        if (command.subList(0, i).none { it in VARIADIC || it.substringBefore('=') in VARIADIC }) return command
+        return command.subList(0, i) + "--" + command.subList(i, command.size)
+    }
+
     /** Argumentliste für [model]; `null` für den Prompt = über stdin. */
     fun command(model: LlmModel, dir: File, prompt: String): Pair<List<String>, String?> {
         val spec = model.provider.cli ?: error("${model.id} ist kein CLI-Modell")
         val arg = spec.modelArgs[model.id] ?: model.id
         var viaArg = false
-        val cmd = spec.command.mapIndexed { i, t ->
+        val cmd = guardPrompt(spec.command).mapIndexed { i, t ->
             if (i == 0) t else {
                 if ("{prompt}" in t) viaArg = true
                 t.replace("{model}", arg).replace("{dir}", dir.path).replace("{prompt}", prompt)

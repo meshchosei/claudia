@@ -23,10 +23,12 @@ class LlmDiscovery(
     private val catalog: () -> List<CatalogProvider> = { FreeCatalog.DEFAULTS },
     /** Inhalt von `cli_backends.txt` (lokale CLI-Programme als Backends). */
     private val cliText: () -> String = { CliBackends.DEFAULT_TEXT },
-    /** Lokales freellmapi-Gateway (:3001) abfragen? Aus = `:3001` wird gar nicht angesprochen. */
+    /** freellmapi-Gateway abfragen? Aus = die Adresse wird gar nicht angesprochen. */
     private val freeLlmApi: () -> Boolean = { false },
     /** Optionales Token des Gateways (`freellmapi-…`); geht nur an genau dieses Gateway. */
     private val freeLlmApiKey: () -> String? = { null },
+    /** Adresse des Gateways (Standard `http://127.0.0.1:3001/v1`, z. B. auch ein Mini-Server im LAN). */
+    private val freeLlmApiUrl: () -> String = { Provider.FREELLMAPI_DEFAULT_URL },
 ) {
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
@@ -46,7 +48,9 @@ class LlmDiscovery(
         try {
             val local = listOf(pool.submit<List<LlmModel>?> { ollama() }, pool.submit<List<LlmModel>?> { lmStudio() })
             val gwKey = freeLlmApiKey()?.trim()?.takeIf { it.isNotEmpty() }
-            val gateway = if (freeLlmApi()) pool.submit<Pair<List<LlmModel>?, Int?>> { freeLlmApiModels(gwKey) } else null
+            val gwProvider = Provider.freeLlmApi(Provider.normalizeGatewayUrl(freeLlmApiUrl()).first ?: Provider.FREELLMAPI_DEFAULT_URL)
+            val gwHost = Provider.hostPort(gwProvider.baseUrl)
+            val gateway = if (freeLlmApi()) pool.submit<Pair<List<LlmModel>?, Int?>> { freeLlmApiModels(gwKey, gwProvider) } else null
             // OpenRouter (eigene Logik: :free-Modelle + kleine Auswahl Standard-Modelle)
             val orEnabled = providers.firstOrNull { it.slug == "openrouter" }?.enabled ?: true
             val orKey = if (orEnabled) openRouterKey(configKey ?: configKeys("openrouter")) else null
@@ -61,9 +65,9 @@ class LlmDiscovery(
             local[1].get()?.let { models += it; notes += tr("LM Studio: {0} Modell(e)", it.size) } ?: notes.add(tr("LM Studio nicht erreichbar"))
             gateway?.get()?.let { (list, status) ->
                 when {
-                    list != null -> { models += list; notes += tr("FreeLLMAPI (:3001): {0} Modell(e)", list.size); gwKey?.let { keys[Provider.FREELLMAPI.name] = it } }
-                    status == 401 || status == 403 -> notes += tr("FreeLLMAPI (:3001): Token nötig oder falsch (HTTP {0})", status)
-                    else -> notes += tr("FreeLLMAPI (:3001) nicht erreichbar")
+                    list != null -> { models += list; notes += tr("FreeLLMAPI ({0}): {1} Modell(e)", gwHost, list.size); gwKey?.let { keys[Provider.FREELLMAPI_NAME] = it } }
+                    status == 401 || status == 403 -> notes += tr("FreeLLMAPI ({0}): Token nötig oder falsch (HTTP {1})", gwHost, status)
+                    else -> notes += tr("FreeLLMAPI ({0}) nicht erreichbar", gwHost)
                 }
             }
             if (orKey != null) {
@@ -112,11 +116,11 @@ class LlmDiscovery(
     }
 
     /** Modelle des lokalen freellmapi-Gateways: (Liste oder null, HTTP-Status falls abgelehnt). */
-    fun freeLlmApiModels(key: String?): Pair<List<LlmModel>?, Int?> {
-        val r = http.get("${Provider.FREELLMAPI.baseUrl}/models", key?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap(), timeoutMs = 2500)
+    fun freeLlmApiModels(key: String?, p: Provider = Provider.FREELLMAPI): Pair<List<LlmModel>?, Int?> {
+        val r = http.get("${p.baseUrl}/models", key?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap(), timeoutMs = 2500)
             ?: return null to null
         if (r.status != 200) return null to r.status
-        return runCatching { parseFreeLlmApi(r.body) }.getOrNull() to 200
+        return runCatching { parseFreeLlmApi(r.body, p) }.getOrNull() to 200
     }
 
     fun ollama(): List<LlmModel>? {
@@ -184,14 +188,14 @@ class LlmDiscovery(
          * `/v1/models` des freellmapi-Gateways → Modelle. Router-Modelle (`auto`, `auto:fast`, `auto:smart`, `fusion` …)
          * zuerst, danach die freigeschalteten Anbieter-Modelle in Server-Reihenfolge; Embeddings u. Ä. fallen weg.
          */
-        fun parseFreeLlmApi(body: String): List<LlmModel> {
+        fun parseFreeLlmApi(body: String, p: Provider = Provider.FREELLMAPI): List<LlmModel> {
             val root = body.trim()
             val a = if (root.startsWith("[")) JSONArray(root) else JSONObject(root).let { it.optJSONArray("data") ?: it.optJSONArray("models") ?: JSONArray() }
             val ids = (0 until a.length()).mapNotNull { i -> (a.opt(i) as? JSONObject)?.optString("id")?.ifBlank { null } ?: (a.opt(i) as? String) }
                 .map { it.trim() }.filter { it.isNotEmpty() && !NON_CHAT.containsMatchIn(it) }.distinct()
             val router = Regex("""^(auto|fusion)(\b|[:_-])""", RegexOption.IGNORE_CASE)
             return (ids.filter { router.containsMatchIn(it) } + ids.filterNot { router.containsMatchIn(it) }).map { id ->
-                LlmModel(Provider.FREELLMAPI, id, free = true, reasoning = LlmModel.guessReasoning(id) || id.contains("smart", true),
+                LlmModel(p, id, free = true, reasoning = LlmModel.guessReasoning(id) || id.contains("smart", true),
                     vision = LlmModel.guessVision(id))
             }
         }

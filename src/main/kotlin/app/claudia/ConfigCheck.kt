@@ -64,12 +64,16 @@ class ConfigChecker(
                 }
             }) ?: continue
             val n = runCatching {
-                if (s.type == CatalogSources.Type.STATUS) FreeCatalog.parseStatus(body).size else FreeCatalog.parseReadmeProviders(body).size
+                when (s.type) {
+                    CatalogSources.Type.STATUS -> FreeCatalog.parseStatus(body).size
+                    CatalogSources.Type.DATA_JSON -> FreeCatalog.parseDataJson(body).size
+                    CatalogSources.Type.README -> (FreeCatalog.parseReadmeProviders(body) + FreeCatalog.parseReadmeSections(body)).distinctBy { it.slug }.size
+                }
             }.getOrDefault(-1)
             out += when {
                 n > 0 -> Finding(Level.OK, "${s.label}: erreichbar, $n Anbieter lesbar", line)
-                n == 0 -> Finding(Level.WARN, "${s.label}: erreichbar, aber keine Anbieter erkannt (Format „${s.type.name.lowercase()}“ passend?)", line)
-                else -> Finding(Level.ERROR, "${s.label}: erreichbar, aber nicht im Format „${s.type.name.lowercase()}“ lesbar", line)
+                n == 0 -> Finding(Level.WARN, "${s.label}: erreichbar, aber keine Anbieter erkannt (Format „${s.type.keyword}“ passend?)", line)
+                else -> Finding(Level.ERROR, "${s.label}: erreichbar, aber nicht im Format „${s.type.keyword}“ lesbar", line)
             }
         }
         return out
@@ -87,6 +91,8 @@ class ConfigChecker(
             val cmd = b.command.joinToString(" ")
             if ("{model}" !in cmd) out += Finding(Level.WARN, "${b.name}: kein {model} im Befehl – alle Modelle dieser Zeile rufen dasselbe auf", line)
             if ("{prompt}" !in cmd) out += Finding(Level.INFO, "${b.name}: kein {prompt} – der Prompt geht über stdin", line)
+            if (CliBackends.guardPrompt(b.command) != b.command)
+                out += Finding(Level.WARN, "${b.name}: {prompt} steht hinter einer Option mit mehreren Werten (z. B. --add-dir) – „--“ davor setzen (CLAUDiA ergänzt es beim Aufruf automatisch)", line)
         }
         return out
     }

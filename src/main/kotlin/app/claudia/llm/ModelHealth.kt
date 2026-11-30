@@ -123,7 +123,7 @@ class HealthChecker(private val http: Http, private val keyFor: (Provider) -> St
     }
 
     private fun headers(p: Provider): Map<String, String> =
-        if (p.local && p != Provider.FREELLMAPI) emptyMap() else keyFor(p)?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+        if (p.local && p.name != Provider.FREELLMAPI_NAME) emptyMap() else keyFor(p)?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
 
     private fun ids(body: String): Set<String> {
         val root = body.trim()

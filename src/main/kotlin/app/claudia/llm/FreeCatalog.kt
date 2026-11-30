@@ -114,14 +114,14 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
             else http.get(src.url, timeoutMs = 8000)?.takeIf { it.status == 200 }?.body)
         // Statusquellen: Anbieter aller erreichbaren Quellen zusammenführen (frühere Quelle gewinnt je Slug)
         var updated: String? = null
-        val fromStatus = active.filter { it.type == CatalogSources.Type.STATUS }.flatMap { src ->
+        val fromStatus = active.filter { it.type != CatalogSources.Type.README }.flatMap { src ->
             val body = fetch(src) ?: return@flatMap emptyList()
-            val list = runCatching { parseStatus(body) }.getOrNull().orEmpty()
+            val list = runCatching { if (src.type == CatalogSources.Type.DATA_JSON) parseDataJson(body) else parseStatus(body) }.getOrNull().orEmpty()
             if (list.isNotEmpty()) { loaded += src.label; updated = updated ?: runCatching { JSONObject(body).optString("catalog_updated_at") }.getOrNull()?.takeIf { it.isNotBlank() } }
             list
         }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val readmes = active.filter { it.type == CatalogSources.Type.README }.mapNotNull { src -> fetch(src)?.also { loaded += src.label } }
-        val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
+        val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it) + parseReadmeSections(it) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val base = fromStatus ?: fromReadme ?: return false
         val models = readmes.map { runCatching { parseReadmeModels(it) }.getOrNull().orEmpty() }.fold(emptyMap<String, List<CatalogModel>>()) { a, m -> m + a }
         val fresh = base.map { p ->
@@ -185,7 +185,60 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         )
 
         /** Ohne Anmeldung nutzbar (geprüft; zusätzlich alles, wozu der Katalog „anonymous“ angibt). */
-        val ANONYMOUS = setOf("ovhcloud-ai-endpoints", "llm7-io")
+        val ANONYMOUS = setOf("ovhcloud-ai-endpoints", "llm7-io", "kilo-code")
+
+        /** Beschreibung deutet auf Nutzung ohne Key hin (z. B. „no API key required“, „answer with no key“). */
+        private val NO_KEY = Regex("""(?i)\bno (api )?key\b|without (an? )?(api )?key|keyless|no account needed""")
+
+        /** Erste Modell-ID in Backticks; reine Anzeigenamen („Command A+“) sind keine API-IDs und fallen weg. */
+        private fun codeId(cell: String): String? = Regex("`([^`]+)`").find(cell)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+        /**
+         * `data.json` von mnfst/awesome-free-llm-apis: `providers[]` mit `name`, `baseUrl`, `url` (Key-Seite), `description`
+         * und `models[]` (`id`, `context`, `rateLimit`).
+         */
+        fun parseDataJson(json: String): List<CatalogProvider> {
+            val a = JSONObject(json).getJSONArray("providers")
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+                val name = o.optString("name").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val url = o.optString("baseUrl").ifBlank { o.optString("base_url") }.trim().trimEnd('/')
+                val anon = NO_KEY.containsMatchIn(o.optString("description"))
+                val ms = o.optJSONArray("models")?.let { m -> (0 until m.length()).mapNotNull { m.optJSONObject(it) } }.orEmpty().mapNotNull { mo ->
+                    val id = mo.optString("id").trim().takeIf { it.isNotEmpty() && ' ' !in it } ?: return@mapNotNull null
+                    CatalogModel(id, parseContext(mo.optString("context")), mo.optString("rateLimit").takeIf { it.isNotBlank() && it != "—" }, anon)
+                }
+                normalize(CatalogProvider(slug(name), name, url, anonymous = anon, apiKeyUrl = o.optString("url").takeIf { it.startsWith("https://") },
+                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = url.isNotEmpty()))
+            }
+        }
+
+        /**
+         * README im Abschnitt-Format (mnfst/awesome-free-llm-apis): `### [Anbieter](key-url)`, Beschreibung,
+         * `Base URL: `…`` bzw. `OpenAI-compatible base URL: `…`` (hat Vorrang vor „Native API base URL“) und eine
+         * Tabelle „Model Name | Context | Max Output | Modality | Rate Limit“.
+         */
+        fun parseReadmeSections(md: String): List<CatalogProvider> {
+            val lines = md.lines()
+            val starts = lines.indices.filter { lines[it].startsWith("### ") }
+            return starts.mapIndexedNotNull { n, s ->
+                val end = (lines.subList(s + 1, lines.size).indexOfFirst { it.startsWith("## ") || it.startsWith("### ") }.takeIf { it >= 0 }?.plus(s + 1)) ?: lines.size
+                val body = lines.subList(s + 1, end)
+                val head = lines[s].removePrefix("### ").trim()
+                val link = Regex("""^\[([^\]]+)\]\(([^)]+)\)""").find(head)
+                val name = (link?.groupValues?.get(1) ?: head.replace(Regex("""[^\p{L}\p{N} ()._+-]"""), "")).trim().takeIf { it.isNotEmpty() } ?: return@mapIndexedNotNull null
+                fun url(prefix: Regex) = body.firstOrNull { prefix.containsMatchIn(it) }?.let { Regex("`([^`]+)`").find(it)?.groupValues?.get(1) }?.trim()?.trimEnd('/')
+                val base = url(Regex("""(?i)^OpenAI-compatible base URL:""")) ?: url(Regex("""(?i)^Base URL:""")) ?: return@mapIndexedNotNull null
+                val text = body.takeWhile { !it.trimStart().startsWith("|") }.joinToString(" ")
+                val anon = NO_KEY.containsMatchIn(text)
+                val tableStart = body.indexOfFirst { it.trimStart().startsWith("|") && cells(it).firstOrNull()?.equals("Model Name", true) == true }
+                val ms = if (tableStart < 0) emptyList() else body.drop(tableStart + 2).takeWhile { it.trimStart().startsWith("|") }.map(::cells).mapNotNull { c ->
+                    val id = codeId(c.getOrNull(0).orEmpty()) ?: return@mapNotNull null
+                    CatalogModel(id, c.getOrNull(1)?.let(::parseContext), c.getOrNull(4)?.takeIf { it.isNotBlank() && it != "—" }, anon)
+                }
+                normalize(CatalogProvider(slug(name), name, base, anonymous = anon, apiKeyUrl = link?.groupValues?.get(2)?.takeIf { it.startsWith("https://") },
+                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = true))
+            }
+        }
 
         fun envFor(slug: String): List<String> = (KEY_ENV[slug].orEmpty() + (slug.uppercase().replace('-', '_') + "_API_KEY")).distinct()
 

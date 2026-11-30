@@ -882,7 +882,7 @@ private fun HealthRow(app: Claudia) {
 const val HEALTH_CHECK_NOW = "Erreichbarkeit jetzt prüfen"
 const val HEALTH_PROGRESS = "Erreichbarkeits-Fortschritt"
 
-/** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ mit kompaktem, optionalem Token-Feld. */
+/** Schalter „Lokales FreeLLMAPI erkennen“ mit editierbarer Gateway-URL und kompaktem, optionalem Token-Feld. */
 @Composable
 private fun FreeLlmApiRow(app: Claudia) {
     val b = LocalBauhaus.current
@@ -890,13 +890,27 @@ private fun FreeLlmApiRow(app: Claudia) {
     var hasKey by remember { mutableStateOf(app.config.freeLlmApiKey != null) }
     var keyOpen by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(app.config.freeLlmApiUrl) }
+    var urlErr by remember { mutableStateOf<String?>(null) }
+    var urlSaved by remember { mutableStateOf(app.config.freeLlmApiUrl) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.semantics { contentDescription = FREELLMAPI_SWITCH; selected = on }.clickable { on = !on; app.setFreeLlmApi(on) }
             .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
-        Text(tr("Lokales FreeLLMAPI (:3001) erkennen"), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).clickable { on = !on; app.setFreeLlmApi(on) })
+        Text(tr("Lokales FreeLLMAPI erkennen"), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).clickable { on = !on; app.setFreeLlmApi(on) })
         if (on) Text(if (hasKey) "Token ✓" else "Token", fontSize = 11.sp, color = if (hasKey) b.green else b.blue,
             modifier = Modifier.semantics { contentDescription = FREELLMAPI_TOKEN }.clickable { keyOpen = !keyOpen; key = "" }.padding(start = 6.dp))
     }
+    if (on) Row(Modifier.padding(start = 16.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(url, { url = it; urlErr = null }, singleLine = true, shape = Square, colors = fieldColors(),
+            textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+            placeholder = { Text(Provider.FREELLMAPI_DEFAULT_URL, fontSize = 11.sp) },
+            modifier = Modifier.weight(1f).semantics { contentDescription = FREELLMAPI_URL })
+        if (url.trim() != urlSaved) TextButton(onClick = {
+            urlErr = app.setFreeLlmApiUrl(url)
+            if (urlErr == null) { urlSaved = app.config.freeLlmApiUrl; url = urlSaved }
+        }, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.semantics { contentDescription = FREELLMAPI_URL_SAVE }) { Text(tr("Übernehmen"), fontSize = 11.sp) }
+    }
+    if (on) urlErr?.let { Text(tr(it), fontSize = 11.sp, color = b.red, modifier = Modifier.padding(start = 16.dp)) }
     if (on && keyOpen) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(tr("Optional – nur nötig, wenn das Gateway ein Token verlangt (freellmapi-…)."), fontSize = 10.sp, color = b.muted)
         OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
@@ -913,6 +927,8 @@ private fun FreeLlmApiRow(app: Claudia) {
 /** Kennungen für Tests. */
 const val FREELLMAPI_SWITCH = "FreeLLMAPI-Schalter"
 const val FREELLMAPI_TOKEN = "FreeLLMAPI-Token"
+const val FREELLMAPI_URL = "FreeLLMAPI-URL"
+const val FREELLMAPI_URL_SAVE = "FreeLLMAPI-URL übernehmen"
 
 /** Link in einer Karte, der eine Konfigurationsdatei im großen Editor-Layer öffnet. */
 @Composable

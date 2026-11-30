@@ -38,10 +38,14 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     /** Gemeinsames LAN-Team-Secret (gleich auf allen Rechnern → automatische Kopplung). */
     var teamSecret: String? get() = this["team_secret"]; set(v) { this["team_secret"] = v?.takeIf { it.isNotBlank() } }
 
-    /** Lokales freellmapi-Gateway (127.0.0.1:3001) bei der Modellsuche abfragen. */
+    /** freellmapi-Gateway (Standard 127.0.0.1:3001) bei der Modellsuche abfragen. */
     var freeLlmApi: Boolean get() = this["freellmapi"] == "on"; set(v) { this["freellmapi"] = if (v) "on" else null }
     /** Optionales Token des freellmapi-Gateways (`freellmapi-…`); Datei hat Rechte 0600. */
     var freeLlmApiKey: String? get() = this["freellmapi_key"]; set(v) { this["freellmapi_key"] = v?.trim()?.takeIf { it.isNotEmpty() } }
+    /** Adresse des freellmapi-Gateways (Standard `http://127.0.0.1:3001/v1`; z. B. auch `http://192.168.178.x:3001/v1`). */
+    var freeLlmApiUrl: String
+        get() = this["freellmapi_url"] ?: app.claudia.llm.Provider.FREELLMAPI_DEFAULT_URL
+        set(v) { this["freellmapi_url"] = v.takeIf { it != app.claudia.llm.Provider.FREELLMAPI_DEFAULT_URL } }
 
     /** Intervall des Modell-Erreichbarkeits-Checks in Tagen (0 = Aus, 7, 14, 30 = Standard). */
     var healthIntervalDays: Int

@@ -49,6 +49,13 @@ object I18n {
         CliNotice to "{0} active: tool calls are executed directly by the CLI program {1} – with its own tools, " +
             "configured MCP servers and permissions. CLAUDiA's tools and approval dialogs do not apply.",
         "CLI-PROGRAMME" to "CLI PROGRAMS",
+        "FreeLLMAPI ({0}): {1} Modell(e)" to "FreeLLMAPI ({0}): {1} model(s)",
+        "FreeLLMAPI ({0}): Token nötig oder falsch (HTTP {1})" to "FreeLLMAPI ({0}): token required or wrong (HTTP {1})",
+        "FreeLLMAPI ({0}) nicht erreichbar" to "FreeLLMAPI ({0}) not reachable",
+        "FreeLLMAPI ({0}) wird bei der Modellsuche abgefragt." to "FreeLLMAPI ({0}) is now queried during model discovery.",
+        "FreeLLMAPI ({0}) ausgeschaltet – wird nicht mehr abgefragt." to "FreeLLMAPI ({0}) switched off – no longer queried.",
+        "Lokales FreeLLMAPI erkennen" to "Detect local FreeLLMAPI",
+        "Übernehmen" to "Apply",
         "NICHT ERREICHBAR (★)" to "UNREACHABLE (★)",
         "ERREICHBARKEIT" to "REACHABILITY",
         "Aus" to "Off",
@@ -172,8 +179,8 @@ object I18n {
         "{0} in die Zwischenablage kopiert." to "{0} copied to the clipboard.",
         "▲ Katalog-Quellen" to "▲ Catalog sources",
         "▼ Katalog-Quellen (URLs bearbeiten)" to "▼ Catalog sources (edit URLs)",
-        "Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab." to
-            "One source per line: status <url> or readme <url> (https:// or file:///). # disables a source.",
+        "Eine Quelle je Zeile: status <url>, data-json <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab." to
+            "One source per line: status <url>, data-json <url> or readme <url> (https:// or file:///). # disables a source.",
         "Quellen speichern & neu laden" to "Save sources & reload",
         "Katalog-Quellen gespeichert: {0} aktiv" to "Catalog sources saved: {0} active",
         "Katalog-Quellen nicht erreichbar – CLAUDiA nutzt Cache, eigene Endpunkte, Ollama und lokale CLIs." to

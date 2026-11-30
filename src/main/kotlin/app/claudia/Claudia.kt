@@ -118,7 +118,7 @@ class Claudia(
     /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
-        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }) }
+        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -401,7 +401,7 @@ class Claudia(
     fun openConfig(kind: ConfigKind) {
         val (title, text, hint) = when (kind) {
             ConfigKind.CATALOG_SOURCES -> Triple("KATALOG-QUELLEN", catalogSourcesText(),
-                tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."))
+                tr("Eine Quelle je Zeile: status <url>, data-json <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."))
             ConfigKind.CLI_BACKENDS -> Triple("CLI-BACKENDS", cliBackendsText(),
                 tr("Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen."))
             ConfigKind.MEMORY_GLOBAL -> Triple("GEDÄCHTNIS · GLOBAL", memory.text(MemoryStore.Scope.GLOBAL),
@@ -479,11 +479,21 @@ class Claudia(
         }
     }
 
-    /** Schalter „Lokales FreeLLMAPI (:3001) erkennen“ – dauerhaft gespeichert, danach sofort neu suchen. */
+    /** Schalter „Lokales FreeLLMAPI erkennen“ – dauerhaft gespeichert, danach sofort neu suchen. */
     fun setFreeLlmApi(on: Boolean) {
         config.freeLlmApi = on
-        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("FreeLLMAPI (:3001) wird bei der Modellsuche abgefragt.") else tr("FreeLLMAPI (:3001) ausgeschaltet – wird nicht mehr abgefragt."))
+        val hp = app.claudia.llm.Provider.hostPort(config.freeLlmApiUrl)
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("FreeLLMAPI ({0}) wird bei der Modellsuche abgefragt.", hp) else tr("FreeLLMAPI ({0}) ausgeschaltet – wird nicht mehr abgefragt.", hp))
         scope.launch { discoverModels() }
+    }
+
+    /** Adresse des Gateways setzen (leer = Standard); liefert eine Fehlermeldung oder null (gespeichert, neu gesucht). */
+    fun setFreeLlmApiUrl(input: String): String? {
+        val (url, err) = app.claudia.llm.Provider.normalizeGatewayUrl(input)
+        if (url == null) return err
+        config.freeLlmApiUrl = url
+        if (config.freeLlmApi) scope.launch { discoverModels() }
+        return null
     }
 
     /** Token des freellmapi-Gateways speichern (leer = löschen) und neu suchen. */
