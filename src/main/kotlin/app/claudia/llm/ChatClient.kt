@@ -14,6 +14,9 @@ data class ChatReply(val content: String?, val toolCalls: List<ToolCall>, val ra
 /** Austauschbar für Tests: ein Schritt „Nachrichten + Werkzeuge → Antwort“. */
 interface ChatBackend {
     suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply
+
+    /** Einzelne Anfrage ohne Werkzeuge mit kurzem Timeout (z. B. `query_model`); Standard: [complete] ohne Werkzeuge. */
+    suspend fun ask(model: LlmModel, messages: List<JSONObject>, timeoutMs: Long): ChatReply = complete(model, messages, JSONArray())
 }
 
 /** Fehler vom Modell-Server; [status] = HTTP-Status (429 = Rate-Limit), null = keine Verbindung o. Ä. */
@@ -41,7 +44,9 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
         }
     }
 
-    private suspend fun send(model: LlmModel, messages: List<JSONObject>, tools: JSONArray?): ChatReply {
+    override suspend fun ask(model: LlmModel, messages: List<JSONObject>, timeoutMs: Long): ChatReply = send(model, messages, null, timeoutMs)
+
+    private suspend fun send(model: LlmModel, messages: List<JSONObject>, tools: JSONArray?, timeoutMs: Long = 300_000): ChatReply {
         val body = JSONObject().put("model", model.id).put("messages", JSONArray(messages)).put("stream", false)
         if (tools != null) body.put("tools", tools).put("tool_choice", "auto")
         val headers = buildMap {
@@ -53,7 +58,7 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
             if (model.provider == Provider.OPENROUTER) put("X-Title", "CLAUDiA")
         }
         val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            http.post("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = 300_000)
+            http.post("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)
         } ?: throw LlmException("${model.provider.label} nicht erreichbar")
         if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
         return parseReply(r.body)

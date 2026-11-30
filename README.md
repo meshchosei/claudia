@@ -52,7 +52,15 @@ CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die W
 
 ## Werkzeuge des Agenten
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
-`mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`.
+`mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`, `delegate_task`, `delegate_result`,
+`list_available_models`, `query_model`.
+
+- **`list_available_models`** (nur lesend) listet alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle: ID, Anbieter,
+  Zugang (lokal / anonym / Key), Fähigkeiten (`Tools`, `Coding`, `Reasoning`, `Vision`) und Kontext.
+- **`query_model(model_id, prompt)`** schickt einen kurzen Prompt direkt an genau dieses Modell – ohne Werkzeug-Schleife,
+  ohne Ausweichen, Timeout 15 s – und liefert die Antwort oder den Status (`HTTP 429`, nicht erreichbar, Zeitüberschreitung).
+  So kann CLAUDiA freie Modelle nacheinander befragen, vergleichen oder eine zweite Meinung einholen. Erkennbare Geheimnisse
+  im Prompt werden vorher geschwärzt; kostenpflichtige Modelle sind ausgeschlossen.
 
 - **`mcp_watch`** beobachtet ein lesendes MCP-Werkzeug über Zeit (z. B. meshchosei → `get_logs`, 15 Min alle 30 s) als
   Hintergrundjob in CLAUDiA, speichert nur neue Einträge als JSONL und meldet sich am Ende automatisch – der Agent wertet dann aus.

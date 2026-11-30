@@ -204,10 +204,13 @@ class Claudia(
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner)) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
+        app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
         listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)))
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
-    val fallback = FallbackChat(llmOverride ?: ChatClient(http, { p -> llmKeys[p.name] }, note), { _models.value }, note, maxAlternatives = 5)
+    /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
+    private val rawLlm: ChatBackend = llmOverride ?: ChatClient(http, { p -> llmKeys[p.name] }, note)
+    val fallback = FallbackChat(rawLlm, { _models.value }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
@@ -450,6 +453,8 @@ class Claudia(
             Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
             Schwester-Instanzen (gleichwertige CLAUDiAs auf diesem Rechner): $sisters
             ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an eine freie (ready) Schwester-Instanz übergeben und das Ergebnis mit delegate_result abholen." else ""}
+            Eigene Modelle: list_available_models zeigt alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle; mit query_model
+            kannst du einem davon direkt einen kurzen Prompt schicken (zweite Meinung, Vergleich mehrerer Modelle).
             Scratch-Ordner für Hilfsdateien: ${scratchDir.path} (lesen/schreiben ohne Rückfrage).
             Arbeitsweise für Beobachten und Auswerten – keine eigenen Monitor- oder Auswerte-Skripte schreiben:
             - Etwas über Zeit beobachten (z. B. Funk/Logs 15 Minuten mitlesen): mcp_watch. Es läuft im Hintergrund und meldet
