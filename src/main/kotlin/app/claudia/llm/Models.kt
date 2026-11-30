@@ -5,7 +5,9 @@ package app.claudia.llm
  * Anbieter kommen aus dem Free-LLM-Katalog (`providers.json`) bzw. als eigener Endpunkt des Nutzers.
  * [name] ist Teil des Modell-Schlüssels (`NAME:modell`) und für Katalog-Anbieter der Slug (z. B. `groq`).
  */
-data class Provider(val name: String, val label: String, val baseUrl: String, val local: Boolean = false) {
+data class Provider(val name: String, val label: String, val baseUrl: String, val local: Boolean = false,
+                    /** Gesetzt bei lokalen CLI-Programmen ([CliBackends]); [baseUrl] ist dann der Programmpfad. */
+                    val cli: CliSpec? = null) {
     companion object {
         val OLLAMA = Provider("OLLAMA", "Ollama (lokal)", "http://127.0.0.1:11434/v1", local = true)
         val LMSTUDIO = Provider("LMSTUDIO", "LM Studio (lokal)", "http://127.0.0.1:1234/v1", local = true)
@@ -16,7 +18,8 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
 /** Gruppen im Modell-Dropdown – in dieser Reihenfolge. */
 enum class Tier(val title: String) {
     LOCAL("LOKAL"),
-    CLAUDE_CLI("CLAUDE CLI (ABO)"),
+    /** Lokale CLI-Programme ([CliBackends]); im Dropdown je Programm eine eigene Gruppe mit dessen Namen. */
+    CLI("CLI-PROGRAMME"),
     KEY_TOOLS("KOSTENLOS MIT KEY · TOOLS & CODING"),
     ANONYMOUS("ANONYM · OHNE ANMELDUNG"),
     FREE_OTHER("WEITERE KOSTENLOSE"),
@@ -43,12 +46,12 @@ data class LlmModel(
     val key: String get() = "${provider.name}:$id"
     val local: Boolean get() = provider.local
     val coder: Boolean get() = CODER.containsMatchIn(id)
-    /** Läuft über die lokale `claude` CLI (Werkzeuge führt die CLI selbst aus). */
-    val cli: Boolean get() = ClaudeCli.isCli(provider)
+    /** Läuft über ein lokales CLI-Programm (Werkzeuge führt das Programm selbst aus). */
+    val cli: Boolean get() = provider.cli != null
 
     val tier: Tier get() = when {
         local -> Tier.LOCAL
-        cli -> Tier.CLAUDE_CLI
+        cli -> Tier.CLI
         !free -> Tier.PAID
         anonymous -> Tier.ANONYMOUS
         tools -> Tier.KEY_TOOLS
@@ -89,6 +92,6 @@ data class LlmModel(
                 .thenBy { it.index }
         ).map { it.value }
 
-        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID && tier != Tier.CLAUDE_CLI
+        private val LlmModel.ranked: Boolean get() = tier != Tier.LOCAL && tier != Tier.PAID && tier != Tier.CLI
     }
 }

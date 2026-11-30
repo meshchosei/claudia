@@ -251,7 +251,7 @@ class FreeLlmTest {
         val sorted = LlmModel.sortByCapability(all)
         assertEquals(listOf(local, localCoder, keyCoder, keyChat, anon, anonNoTools, keyNoTools, paid), sorted)
         assertEquals(listOf(Tier.LOCAL, Tier.KEY_TOOLS, Tier.ANONYMOUS, Tier.FREE_OTHER, Tier.PAID).map { it.title }, ModelGroups(all).map { it.first })
-        assertEquals(listOf("LOKAL", "CLAUDE CLI (ABO)", "KOSTENLOS MIT KEY · TOOLS & CODING", "ANONYM · OHNE ANMELDUNG", "WEITERE KOSTENLOSE"), Tier.values().take(5).map { it.title })
+        assertEquals(listOf("LOKAL", "CLI-PROGRAMME", "KOSTENLOS MIT KEY · TOOLS & CODING", "ANONYM · OHNE ANMELDUNG", "WEITERE KOSTENLOSE"), Tier.values().take(5).map { it.title })
         assertEquals(listOf("Tools", "Coding", "256K"), keyCoder.badges)
         assertEquals(listOf("Tools", "Reasoning", "256K"), anon.badges)
         assertEquals(listOf("Tools", "Vision", "1M"), LlmModel(p("g"), "gemini-3.8-flash", contextLength = 1_048_576, vision = true).badges)

@@ -28,7 +28,7 @@ object I18n {
         return if (args.isEmpty()) s else args.foldIndexed(s) { i, acc, a -> acc.replace("{$i}", a.toString()) }
     }
 
-    private const val ClaudeCliNotice = app.claudia.llm.ClaudeCli.NOTICE
+    private const val CliNotice = app.claudia.llm.CliBackends.NOTICE
 
     val EN: Map<String, String> = mapOf(
         // Kopfzeile & Modelle
@@ -46,8 +46,15 @@ object I18n {
         "CLAUDE CLI (ABO)" to "CLAUDE CLI (SUBSCRIPTION)",
         "Claude CLI (Abo)" to "Claude CLI (subscription)",
         "Claude CLI (Abo): {0}" to "Claude CLI (subscription): {0}",
-        ClaudeCliNotice to "Claude CLI (subscription) active: tool calls are executed directly by the claude CLI – with its own tools, " +
+        CliNotice to "{0} active: tool calls are executed directly by the CLI program {1} – with its own tools, " +
             "configured MCP servers and permissions. CLAUDiA's tools and approval dialogs do not apply.",
+        "CLI-PROGRAMME" to "CLI PROGRAMS",
+        "CLI-Backends gespeichert: {0} aktiv" to "CLI backends saved: {0} active",
+        "▲ CLI-Backends" to "▲ CLI backends",
+        "▼ CLI-Backends (lokale Programme bearbeiten)" to "▼ CLI backends (edit local programs)",
+        "Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen." to
+            "One line per program: Name | models | command with {model}, {prompt}, {dir}. # disables. Only installed programs appear.",
+        "Speichern & neu erkennen" to "Save & re-detect",
         "KOSTENLOS MIT KEY · TOOLS & CODING" to "FREE WITH KEY · TOOLS & CODING",
         "ANONYM · OHNE ANMELDUNG" to "ANONYMOUS · NO SIGN-UP",
         "WEITERE KOSTENLOSE" to "MORE FREE MODELS",

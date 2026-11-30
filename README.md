@@ -54,17 +54,24 @@ Bei HTTP 429 weicht CLAUDiA auf das nächste kostenlose, möglichst Tool-fähige
 (z. B. OpenRouter → Groq → OVHcloud anonym). Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wartet
 CLAUDiA notfalls einmal so lange. Umschalten über die Modell-Leiste oben; die Wahl wird gemerkt.
 
-### Claude CLI (Abo)
-Ist die `claude` CLI (Claude Code, angemeldet mit eigenem Claude-Abo) im `PATH` oder unter `~/.local/bin/claude` installiert,
-erscheint im Dropdown die Gruppe **CLAUDE CLI (ABO)** mit `claude-sonnet` (Standard), `claude-opus` und `claude-haiku`.
-CLAUDiA ruft dann ausschließlich die offizielle CLI auf – `claude -p --model <sonnet|opus|haiku> --output-format text
---permission-mode acceptEdits --add-dir <Arbeitsordner>` im aktuellen Arbeitsordner, Prompt über stdin – und liest dafür keine
-Tokens oder Anmeldedaten aus Dateien. Durch `acceptEdits` darf die CLI im gewählten Arbeitsordner Dateien anlegen und
-bearbeiten; Shell-Befehle und Weiteres regeln weiterhin die Berechtigungen von Claude Code.
-**Wichtig:** Mit einem dieser Modelle führt die `claude` CLI Werkzeugaufrufe selbst aus – mit ihren eigenen Werkzeugen,
-den in Claude Code konfigurierten MCP-Servern und ihren Berechtigungen. CLAUDiAs Werkzeuge und Freigabe-Dialoge gelten dafür
-nicht (CLAUDiA meldet das beim Umschalten im Gespräch). Kein automatisches Ausweichen auf andere Modelle; `query_model` nutzt
-die Abo-Modelle nicht. Der Stopp-Knopf beendet den laufenden `claude`-Prozess.
+### Lokale CLI-Programme (Claude CLI, Codex, Gemini, eigene Skripte)
+Lokale CLI-Programme lassen sich als Modelle nutzen – frei konfigurierbar in `~/.config/claudia/cli_backends.txt` (wird beim
+Start als Vorlage angelegt; auch in der Karte „Modell-Erkennung“ → „CLI-Backends“ bearbeitbar, Änderungen greifen sofort):
+```text
+Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | claude -p --model {model} --output-format text --permission-mode acceptEdits --add-dir {dir} {prompt}
+# Codex CLI | gpt-5-codex | codex exec -m {model} {prompt}
+# Gemini CLI | gemini-2.5-pro | gemini -p {prompt} -m {model}
+```
+- Je Zeile `Name | Modelle | Befehl`; `anzeige=wert` zeigt `anzeige` im Dropdown und setzt `wert` für `{model}` ein.
+  Platzhalter: `{model}`, `{prompt}` (fehlt er, geht der Prompt über stdin), `{dir}` (Arbeitsordner). `#` schaltet eine Zeile ab.
+- Nur Programme, die im `PATH`, unter `~/.local/bin` oder am angegebenen Pfad (`/…`, `~/…`) ausführbar sind, erscheinen im
+  Dropdown – jedes als eigene Gruppe unter seinem Namen (z. B. **CLAUDE CLI (ABO)**).
+- Aufruf ohne Shell im aktuellen Arbeitsordner (der Prompt kann also nie als Befehl ausgewertet werden); CLAUDiA liest dafür
+  keine Tokens oder Anmeldedaten aus Dateien. Der Stopp-Knopf beendet den laufenden Prozess.
+- **Wichtig:** Mit einem CLI-Modell führt das jeweilige Programm Werkzeugaufrufe selbst aus – mit seinen eigenen Werkzeugen,
+  MCP-Servern und Berechtigungen (bei Claude: `acceptEdits` erlaubt Dateiänderungen im Arbeitsordner). CLAUDiAs Werkzeuge und
+  Freigabe-Dialoge gelten dafür nicht; CLAUDiA meldet das beim Umschalten. Kein automatisches Ausweichen auf andere Modelle,
+  `query_model` nutzt CLI-Modelle nicht.
 
 ## Werkzeuge des Agenten
 Kleine lokale Modelle (z. B. `qwen2.5-coder:7b` über Ollama) liefern Werkzeugaufrufe oft als Text statt als `tool_calls`.

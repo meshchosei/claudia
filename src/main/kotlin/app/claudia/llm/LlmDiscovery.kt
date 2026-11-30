@@ -21,6 +21,8 @@ class LlmDiscovery(
     private val env: Map<String, String> = System.getenv(),
     /** Anbieter aus dem Free-LLM-Katalog (`providers.json`); Standard: eingebaute Grundausstattung. */
     private val catalog: () -> List<CatalogProvider> = { FreeCatalog.DEFAULTS },
+    /** Inhalt von `cli_backends.txt` (lokale CLI-Programme als Backends). */
+    private val cliText: () -> String = { CliBackends.DEFAULT_TEXT },
 ) {
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
@@ -63,15 +65,12 @@ class LlmDiscovery(
                 if (list.isNullOrEmpty()) notes += tr("{0} ({1}): nicht erreichbar", p.name, how)
                 else { models += list; notes += tr("{0} ({1}): {2} Modell(e)", p.name, how, list.size) }
             }
-            claudeCli()?.let { bin -> models += ClaudeCli.models(bin); notes += tr("Claude CLI (Abo): {0}", bin.path) }
+            CliBackends.detect(cliText(), env, home).let { (ms, ns) -> models += ms; notes += ns }
             val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
             if (missing.isNotEmpty()) notes += tr("Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen", missing.size)
         } finally { pool.shutdownNow() }
         return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources)
     }
-
-    /** Lokal installierte `claude` CLI (PATH oder `~/.local/bin/claude`) – es wird nur das Binary gesucht, keine Anmeldedaten gelesen. */
-    fun claudeCli(): File? = ClaudeCli.find(env, home)
 
     private fun orKey(keys: Map<String, String>) = keys[Provider.OPENROUTER.name]
 

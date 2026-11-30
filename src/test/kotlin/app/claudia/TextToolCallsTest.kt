@@ -5,7 +5,6 @@ import app.claudia.agent.History
 import app.claudia.agent.HistoryEvent.Kind
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.ChatReply
-import app.claudia.llm.ClaudeCli
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
 import app.claudia.llm.TextToolCalls
@@ -120,7 +119,7 @@ class TextToolCallsTest {
         val text = "{\"name\": \"read_file\", \"arguments\": {\"path\": \"main.kt\"}}"
         val s = Script(ChatReply(text, emptyList()))
         val (agent, h, _) = loop(s, mutableListOf())
-        assertEquals(text, agent.run("Zeig ein Beispiel", ClaudeCli.models(File("/usr/bin/claude")).first()))
+        assertEquals(text, agent.run("Zeig ein Beispiel", LlmModel(Provider("CLAUDE_CLI", "Claude CLI (Abo)", "/usr/bin/claude", cli = app.claudia.llm.CliSpec(listOf("/usr/bin/claude"))), "claude-sonnet", free = false)))
         assertTrue(h.events.value.none { it.kind == Kind.TOOL_CALL })
     }
 }

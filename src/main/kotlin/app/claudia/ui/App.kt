@@ -223,7 +223,11 @@ const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas
  */
 fun ModelGroups(models: List<LlmModel>): List<Pair<String, List<LlmModel>>> {
     val sorted = LlmModel.sortByCapability(models)
-    return app.claudia.llm.Tier.values().map { t -> t.title to sorted.filter { it.tier == t } }.filter { it.second.isNotEmpty() }
+    // CLI-Programme: je Programm eine eigene Gruppe unter seinem Namen aus cli_backends.txt (z. B. „CLAUDE CLI (ABO)“)
+    return app.claudia.llm.Tier.values().flatMap { t ->
+        val ms = sorted.filter { it.tier == t }
+        if (t == app.claudia.llm.Tier.CLI) ms.groupBy { it.provider.label }.map { (label, list) -> label.uppercase() to list } else listOf(t.title to ms)
+    }.filter { it.second.isNotEmpty() }
 }
 
 /**
@@ -776,6 +780,9 @@ private fun ModelNotesCard(app: Claudia) {
     var sourcesOpen by remember { mutableStateOf(false) }
     var sourcesText by remember { mutableStateOf("") }
     var sourcesErr by remember { mutableStateOf<List<String>>(emptyList()) }
+    var cliOpen by remember { mutableStateOf(false) }
+    var cliText by remember { mutableStateOf("") }
+    var cliErr by remember { mutableStateOf<List<String>>(emptyList()) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
     Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
@@ -819,8 +826,15 @@ private fun ModelNotesCard(app: Claudia) {
         Spacer(Modifier.height(4.dp))
         Text(if (sourcesOpen) tr("▲ Katalog-Quellen") else tr("▼ Katalog-Quellen (URLs bearbeiten)"), fontSize = 12.sp, color = b.blue,
             modifier = Modifier.clickable { sourcesOpen = !sourcesOpen; if (sourcesOpen) { sourcesText = app.catalogSourcesText(); sourcesErr = emptyList() } })
-        if (sourcesOpen) CatalogSourcesEditor(sourcesText, { sourcesText = it }, sourcesErr) {
+        if (sourcesOpen) ConfigTextEditor(tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."),
+            CATALOG_SOURCES_FIELD, tr("Quellen speichern & neu laden"), sourcesText, { sourcesText = it }, sourcesErr) {
             sourcesErr = app.saveCatalogSources(sourcesText); if (sourcesErr.isEmpty()) sourcesOpen = false
+        }
+        Text(if (cliOpen) tr("▲ CLI-Backends") else tr("▼ CLI-Backends (lokale Programme bearbeiten)"), fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.clickable { cliOpen = !cliOpen; if (cliOpen) { cliText = app.cliBackendsText(); cliErr = emptyList() } })
+        if (cliOpen) ConfigTextEditor(tr("Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen."),
+            CLI_BACKENDS_FIELD, tr("Speichern & neu erkennen"), cliText, { cliText = it }, cliErr) {
+            cliErr = app.saveCliBackends(cliText); if (cliErr.isEmpty()) cliOpen = false
         }
         Spacer(Modifier.height(6.dp))
         Text(tr("Katalog: awesome-freellm-apis") + (app.catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: tr(" · eingebaut")) +
@@ -829,19 +843,22 @@ private fun ModelNotesCard(app: Claudia) {
     }
 }
 
-/** Editor für `catalog_sources.txt`: eine Quelle je Zeile (`status|readme <url>`), `#` schaltet ab. */
+/** Kompakter Editor für eine Konfigurationsdatei (`catalog_sources.txt`, `cli_backends.txt`): Hinweis, Textfeld, Fehler, Speichern. */
 @Composable
-private fun CatalogSourcesEditor(text: String, onText: (String) -> Unit, errors: List<String>, onSave: () -> Unit) {
+private fun ConfigTextEditor(hint: String, id: String, saveLabel: String, text: String, onText: (String) -> Unit, errors: List<String>, onSave: () -> Unit) {
     val b = LocalBauhaus.current
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("Eine Quelle je Zeile: status <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."), fontSize = 10.sp, color = b.muted)
+        Text(hint, fontSize = 10.sp, color = b.muted)
         OutlinedTextField(text, onText, shape = Square, colors = fieldColors(), minLines = 4, maxLines = 10,
             textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = CATALOG_SOURCES_FIELD })
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = id })
         errors.forEach { Text(it, fontSize = 11.sp, color = b.red) }
-        OutlinedButton(onClick = onSave, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Quellen speichern & neu laden"), fontSize = 12.sp) }
+        OutlinedButton(onClick = onSave, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(saveLabel, fontSize = 12.sp) }
     }
 }
+
+/** Kennung des Editors für die CLI-Backends (Tests). */
+const val CLI_BACKENDS_FIELD = "CLI-Backends"
 
 /** Kennung des Editors für die Katalog-Quellen (Tests). */
 const val CATALOG_SOURCES_FIELD = "Katalog-Quellen"

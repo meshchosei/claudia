@@ -113,7 +113,9 @@ class Claudia(
 
     /** Free-LLM-Katalog (awesome-freellm-apis) mit bearbeitbarer Kopie in `providers.json`. */
     val catalog = app.claudia.llm.FreeCatalog(File(config.dir, "providers.json"), http)
-    private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }) }
+    /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
+    val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
+    private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -223,7 +225,7 @@ class Claudia(
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
-        app.claudia.llm.ClaudeCliChat({ _workspace.value }))
+        app.claudia.llm.CliChat({ _workspace.value }))
     val fallback = FallbackChat(rawLlm, { _models.value }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
@@ -245,6 +247,7 @@ class Claudia(
     }
 
     fun start() {
+        runCatching { cliBackends.text() }                     // Vorlage cli_backends.txt anlegen, falls noch nicht da
         startServer()
         scope.launch {
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
@@ -328,13 +331,13 @@ class Claudia(
 
     fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset(); cliNotice(m) }
 
-    /** Beim Wechsel auf ein Modell der `claude` CLI einmal klar sagen, dass Werkzeuge dann von der CLI ausgeführt werden. */
+    /** Beim Wechsel auf ein CLI-Modell einmal klar sagen, dass Werkzeuge dann vom CLI-Programm ausgeführt werden. */
     @Volatile private var cliNoticeFor: String? = null
     private fun cliNotice(m: LlmModel) {
         if (!m.cli) { cliNoticeFor = null; return }
         if (cliNoticeFor == m.key) return
         cliNoticeFor = m.key
-        history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.ClaudeCli.NOTICE))
+        history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.CliBackends.NOTICE, m.provider.label, File(m.provider.baseUrl).name))
     }
 
     /** OpenRouter-Key eintragen (nur nötig, wenn keiner in Umgebung/Shell-Dateien steht) und neu erkennen. */
@@ -368,6 +371,18 @@ class Claudia(
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Katalog-Quellen nicht erreichbar – CLAUDiA nutzt Cache, eigene Endpunkte, Ollama und lokale CLIs."))
             discoverModels()
         }
+        return emptyList()
+    }
+
+    /** CLI-Backends (`cli_backends.txt`) als Text. */
+    fun cliBackendsText(): String = cliBackends.text()
+
+    /** CLI-Backends speichern und Modelle sofort neu erkennen (ohne Neustart); liefert Fehlermeldungen (leer = gespeichert). */
+    fun saveCliBackends(text: String): List<String> {
+        val errors = cliBackends.save(text)
+        if (errors.isNotEmpty()) return errors
+        history.add(HistoryEvent.Kind.SYSTEM, tr("CLI-Backends gespeichert: {0} aktiv", app.claudia.llm.CliBackends.parse(text).count { it.enabled }))
+        scope.launch { discoverModels() }
         return emptyList()
     }
 

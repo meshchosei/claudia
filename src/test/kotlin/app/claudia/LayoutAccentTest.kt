@@ -26,6 +26,7 @@ import app.claudia.llm.ChatReply
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
+import app.claudia.llm.CliSpec
 import app.claudia.ui.Palette
 import app.claudia.ui.BauhausDark
 import app.claudia.ui.CHAT_BANNER
@@ -37,7 +38,6 @@ import app.claudia.ui.SIDE_CARDS
 import app.claudia.ui.MODEL_MENU
 import app.claudia.ui.groupAccent
 import app.claudia.ui.MODEL_GROUP_HEADER
-import app.claudia.llm.ClaudeCli
 import androidx.compose.ui.graphics.toAwtImage
 import app.claudia.ui.MODEL_MENU_SCROLLBAR
 import app.claudia.ui.MODEL_MENU_MAX_HEIGHT
@@ -244,7 +244,7 @@ class LayoutAccentTest {
         val nordic = Palette.NORDIC.applyTo(b, dark = false)
         assertEquals(listOf(Palette.NORDIC.primary, Palette.NORDIC.secondary, Palette.NORDIC.tertiary, Palette.NORDIC.primary), (0..3).map { groupAccent(it, nordic) })
         val c = claudia()
-        val ms = listOf(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"), ClaudeCli.models(java.io.File("/usr/bin/claude")).first(),
+        val ms = listOf(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"), LlmModel(Provider("CLAUDE_CLI", "Claude CLI (Abo)", "/usr/bin/claude", cli = CliSpec(listOf("/usr/bin/claude"))), "claude-sonnet", free = false),
             LlmModel(Provider("groq", "Groq", "https://g.example/v1"), "llama-3.3-70b"),
             LlmModel(Provider("ovh", "OVH", "https://o.example/v1"), "Qwen3-32B", anonymous = true),
             LlmModel(Provider("cohere", "Cohere", "https://c.example/v1"), "command-r7b", tools = false))
