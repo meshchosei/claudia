@@ -277,7 +277,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val list = rememberLazyListState()
     val chatFrom by app.chatFrom.collectAsState()
     // Nur das aktuelle Gespräch (ab Start bzw. letztem „Neu“); der vollständige Verlauf bleibt für MCP erhalten
-    // Hinweise von Claude Code erscheinen hier als ruhige Zeile (Details in der rechten Leiste)
+    // Externe Hinweise (post_claudia_review) erscheinen hier als ruhige Zeile (Details in der rechten Leiste)
     val shown = events.filter { it.seq >= chatFrom }
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
@@ -354,12 +354,12 @@ fun eventLabel(e: HistoryEvent): String = when (e.kind) {
     HistoryEvent.Kind.TOOL_RESULT -> tr("ERGEBNIS · {0}", e.tool)
     HistoryEvent.Kind.FILE_CHANGE -> tr("DATEI GEÄNDERT")
     HistoryEvent.Kind.ERROR -> tr("FEHLER")
-    HistoryEvent.Kind.REVIEW -> tr("HINWEIS VON CLAUDE CODE")
+    HistoryEvent.Kind.REVIEW -> tr("EXTERNER HINWEIS")
     else -> "SYSTEM"
 }
 
 /** Ruhige Systemzeile: erste Zeile, Hinweise mit Herkunft. */
-fun calmLine(e: HistoryEvent): String = (if (e.kind == HistoryEvent.Kind.REVIEW) tr("Hinweis von Claude Code: ") else "") + e.text.lineSequence().first()
+fun calmLine(e: HistoryEvent): String = (if (e.kind == HistoryEvent.Kind.REVIEW) tr("Externer Hinweis: ") else "") + e.text.lineSequence().first()
 
 /** Ganzes Gespräch als Text (für „Alles kopieren“). */
 fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n") { e ->
@@ -583,7 +583,7 @@ private fun ReviewsCard(app: Claudia) {
     val b = LocalBauhaus.current
     val reviews by app.reviews.collectAsState()
     if (reviews.isEmpty()) return
-    Card("HINWEISE VON CLAUDE CODE (${reviews.size})", b.red, key = "HINWEISE VON CLAUDE CODE", alert = true, alertKey = reviews.size) {
+    Card("EXTERNE HINWEISE (${reviews.size})", b.red, key = "EXTERNE HINWEISE", alert = true, alertKey = reviews.size) {
         reviews.asReversed().forEach { r ->
             Row(verticalAlignment = Alignment.Top) {
                 Box(Modifier.padding(top = 4.dp).size(8.dp).background(when (r.severity) { "critical" -> b.red; "warning" -> b.yellow; else -> b.blue }))
@@ -593,7 +593,7 @@ private fun ReviewsCard(app: Claudia) {
                         fontSize = 10.sp, color = b.muted, fontWeight = FontWeight.Bold)
                     SelectionContainer { Text(r.text, fontSize = 13.sp) }
                     Row {
-                        TextButton(onClick = { app.send(tr("Hinweis von Claude Code{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen.", r.file?.let { tr(" zu {0}", it) } ?: "", r.text)) }) { Text(tr("An CLAUDiA geben"), fontSize = 12.sp) }
+                        TextButton(onClick = { app.send(tr("Externer Hinweis{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen.", r.file?.let { tr(" zu {0}", it) } ?: "", r.text)) }) { Text(tr("An CLAUDiA geben"), fontSize = 12.sp) }
                         TextButton(onClick = { app.dismissReview(r) }) { Text(tr("Erledigt"), fontSize = 12.sp) }
                     }
                 }

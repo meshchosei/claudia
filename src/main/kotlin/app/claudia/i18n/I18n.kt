@@ -68,8 +68,8 @@ object I18n {
         "ERGEBNIS · {0}" to "RESULT · {0}",
         "DATEI GEÄNDERT" to "FILE CHANGED",
         "FEHLER" to "ERROR",
-        "HINWEIS VON CLAUDE CODE" to "NOTE FROM CLAUDE CODE",
-        "Hinweis von Claude Code: " to "Note from Claude Code: ",
+        "EXTERNER HINWEIS" to "EXTERNAL NOTE",
+        "Externer Hinweis: " to "External note: ",
         // Fußbereich
         "Design: {0}" to "Theme: {0}",
         "System" to "System",
@@ -80,10 +80,10 @@ object I18n {
         "Einklappen: " to "Collapse: ",
         "Ausklappen: " to "Expand: ",
         // Karten
-        "HINWEISE VON CLAUDE CODE" to "NOTES FROM CLAUDE CODE",
+        "EXTERNE HINWEISE" to "EXTERNAL NOTES",
         "An CLAUDiA geben" to "Hand to CLAUDiA",
         "Erledigt" to "Done",
-        "Hinweis von Claude Code{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen." to "Note from Claude Code{0}:\n{1}\n\nPlease review and apply if appropriate.",
+        "Externer Hinweis{0}:\n{1}\n\nBitte prüfen und ggf. umsetzen." to "External note{0}:\n{1}\n\nPlease review and apply if appropriate.",
         " zu {0}" to " on {0}",
         "ARBEITSORDNER & GIT" to "WORKSPACE & GIT",
         "Ordner wechseln …" to "Change folder …",

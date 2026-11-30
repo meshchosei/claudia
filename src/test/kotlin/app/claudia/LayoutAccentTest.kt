@@ -145,7 +145,7 @@ class LayoutAccentTest {
     }
 
     /**
-     * Karten der rechten Spalte starten eingeklappt; nur bei wichtiger Meldung klappen sie auf (Hinweis von Claude Code,
+     * Karten der rechten Spalte starten eingeklappt; nur bei wichtiger Meldung klappen sie auf (externer Hinweis,
      * gar kein LLM gefunden). Jede lässt sich einzeln ein- und ausklappen (nur die Kopfzeile bleibt).
      */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
@@ -160,7 +160,7 @@ class LayoutAccentTest {
             onNodeWithContentDescription("Ausklappen: $it").assertExists()
         }
         // wichtige Meldungen: aufgeklappt
-        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").assertExists()
+        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").assertExists()
         onNodeWithContentDescription("Einklappen: MODELL-ERKENNUNG").assertExists()
         onNodeWithText("Bitte Tests ergänzen.").assertExists()
         onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
@@ -172,16 +172,16 @@ class LayoutAccentTest {
         waitForIdle()
         onNodeWithText("Keine bekannten MCP-Server.").assertDoesNotExist()
         // Hinweis-Karte zuklappen → neuer Hinweis klappt sie wieder auf
-        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").performClick()
+        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").performClick()
         waitForIdle()
         onNodeWithText("Bitte Tests ergänzen.").assertDoesNotExist()
         c.addReview("Zweiter Hinweis.", "info", null, null)
         waitForIdle()
-        onNodeWithContentDescription("Einklappen: HINWEISE VON CLAUDE CODE").assertExists()
+        onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").assertExists()
         onNodeWithText("Zweiter Hinweis.").assertExists()
         // wichtige Meldungen zusätzlich als ruhige Systemzeile im Gespräch
         onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
-        onNodeWithText("Hinweis von Claude Code: Zweiter Hinweis.", substring = true).assertExists()
+        onNodeWithText("Externer Hinweis: Zweiter Hinweis.", substring = true).assertExists()
     }
 
     /** Kartenbereich scrollt mit eigener Leiste; der Fuß (Design, Flaggen, Paletten, Copyleft) bleibt unten fest. */

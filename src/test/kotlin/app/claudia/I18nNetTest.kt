@@ -95,7 +95,7 @@ class I18nNetTest {
             }
         }
         assertTrue("zu wenige Schlüssel gefunden: ${keys.size}", keys.size > 120)
-        keys += listOf("HINWEISE VON CLAUDE CODE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
+        keys += listOf("EXTERNE HINWEISE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
             app.claudia.ui.COPY_ALL, app.claudia.ui.CLEAR_CHAT, app.claudia.ui.COPY_ONE, app.claudia.ui.COPIED, app.claudia.ui.CHAT_SUBLINE, app.claudia.ui.INPUT_HINT,
             app.claudia.ui.DISCLAIMER_ACCEPT, Banner.DISCLAIMER, "System", "Hell", "Dunkel", "fertig", "abgebrochen", "fehlgeschlagen", "Konfiguration", Provider.OLLAMA.label, Provider.LMSTUDIO.label) +
             Tier.values().map { it.title }

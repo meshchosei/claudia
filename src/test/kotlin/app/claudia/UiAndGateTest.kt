@@ -53,7 +53,7 @@ class UiAndGateTest {
         rule.setContent { ClaudiaTheme(dark) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, if (dark) "DARK" else "LIGHT", {}, { null }) } } }
         rule.onNodeWithText("Ein Test.").assertExists()
         rule.onNodeWithText("Bitte Tests ergänzen.").assertExists()
-        rule.onNodeWithText("HINWEISE VON CLAUDE CODE (1)").assertExists()
+        rule.onNodeWithText("EXTERNE HINWEISE (1)").assertExists()
         rule.onNodeWithText("MCP-SERVER (EINGEHEND)").assertExists()
         rule.onNodeWithContentDescription("Design: Hell").assertIsDisplayed()
         dark = true

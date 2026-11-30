@@ -109,7 +109,7 @@ Beispiel Claude Code:
 ```bash
 claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
 ```
-Werkzeuge: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review` (erscheint als Hinweis
+Werkzeuge: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review` (erscheint in der Karte „Externe Hinweise“
 in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_hello`, `delegate_task`.
 
 ## Gedächtnis (3 Stufen, token-sparsam)

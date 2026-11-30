@@ -61,7 +61,7 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 
-/** Ein Prüfhinweis, den Claude Code über `post_claudia_review` geschickt hat. */
+/** Ein externer Prüfhinweis, den ein MCP-Client (z. B. Claude Code, Codex, ein Klon) über `post_claudia_review` geschickt hat. */
 data class Review(val timeMs: Long, val text: String, val severity: String, val file: String?, val line: Int?)
 
 /**
@@ -538,7 +538,7 @@ class Claudia(
         """.trimIndent()
     }
 
-    // ------------------------------------------------------------------ Reviews (von Claude Code)
+    // ------------------------------------------------------------------ Reviews (externe Hinweise über MCP)
 
     fun addReview(text: String, severity: String, file: String?, line: Int?): Review {
         val r = Review(System.currentTimeMillis(), Redact.text(text.trim()), severity, file, line)
@@ -566,7 +566,7 @@ class Claudia(
                     .putOpt("tool", e.tool).putOpt("file", e.file).putOpt("severity", e.severity)
             }))
         },
-        ServedTool("post_claudia_review", "Schreibt einen Prüfhinweis oder Verbesserungsvorschlag sichtbar in CLAUDiAs Oberfläche (Karte „Hinweise von Claude Code“).",
+        ServedTool("post_claudia_review", "Schreibt einen Prüfhinweis oder Verbesserungsvorschlag sichtbar in CLAUDiAs Oberfläche (Karte „Externe Hinweise“).",
             JSONObject().put("type", "object").put("properties", JSONObject()
                 .put("text", JSONObject().put("type", "string").put("description", "Hinweis/Vorschlag (Markdown erlaubt)"))
                 .put("severity", JSONObject().put("type", "string").put("enum", JSONArray(listOf("info", "warning", "critical"))))
