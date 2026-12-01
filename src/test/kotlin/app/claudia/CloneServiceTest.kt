@@ -101,12 +101,10 @@ class CloneServiceTest {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         // Token kopieren in den aufgeklappten Details des Klons
-        onNodeWithContentDescription(CLONE_ADMIN + "claudia-clone-probe").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick(); waitForIdle()     // Zugang & Paket im Admin-Overlay
+        // Paket & Befehle stehen direkt unter der Klon-Zeile
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "probe").performScrollTo().performClick(); waitForIdle()
         assertEquals(secret, clip)
-        onNodeWithText("sudo ./claudia-clone-probe/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-probe").assertExists()
-        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
+        onNodeWithText("sudo ./claudia-clone-probe/install-service.sh && sudo systemctl enable --now claudia-clone-probe").assertExists()
         // ✎ neben ✕ beim (nicht erreichbaren) Remote-Klon → Dialog mit Host/Port
         onNodeWithContentDescription(CLONE_EDIT + "claudia-clone-probe").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(REMOTE_PORT).performTextClearance()

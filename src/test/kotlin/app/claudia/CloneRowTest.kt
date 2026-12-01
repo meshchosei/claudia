@@ -146,7 +146,8 @@ class CloneRowTest {
         assertEquals("47922", cmd[cmd.indexOf("--port") + 1])
         assertEquals("http://127.0.0.1:47922/mcp", c.remotes.list.value.single().url)
         assertEquals("claudia-clone-lokal-test (lokal)", c.remotes.list.value.single().name)
-        assertEquals("cd ~/claudia-clones && tar xzf claudia-clone-lokal-test.tar.gz && ./claudia-clone-lokal-test/bin/claudia-clone-lokal-test --port 47922 --daemon", sc.localCommand)
+        assertEquals("./claudia-clone-lokal-test/bin/claudia-clone-lokal-test --port 47922 --daemon", sc.startCommand)
+        assertEquals("sudo ./claudia-clone-lokal-test/install-service.sh --port 47922 && sudo systemctl enable --now claudia-clone-lokal-test", sc.serviceCommand)
         // Server-Ziel bleibt beim Tunnel-Port 47950 und Server-Port 47920 (kein --port)
         runBlocking { c.buildSecureClone("server-test", CloneBuild.Expiry.HOUR, "amd64", false, tmp.newFolder("o2"))!!.join() }
         val srv = c.secureClones.list.value.first { it.name == "server-test" }

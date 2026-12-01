@@ -27,9 +27,18 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     /** Startbefehl auf dem Server. */
     val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort --daemon"
     /** Dauerhaft als systemd-Dienst (Unit und install-service.sh liegen im Paket). */
-    /** Lokaler Test-Klon: aus ~/claudia-clones entpacken und im Hintergrund starten – danach sofort verbunden. */
-    val localCommand: String get() = "cd ~/claudia-clones && tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $localPort --daemon"
-    val serviceCommand: String get() = "sudo ./$pkg/install-service.sh --port $remotePort && sudo systemctl enable --now $pkg"
+    /** Lokaler Test-Klon: in ~/claudia-clones entpacken (einmal). */
+    val unpackCommand: String get() = "cd ~/claudia-clones && tar xzf $pkg.tar.gz"
+    /** Lokaler Test-Klon: direkt im Hintergrund starten – danach sofort verbunden. */
+    val localCommand: String get() = "./$pkg/bin/$pkg --port $localPort --daemon"
+    /** Startbefehl je Ziel: lokal direkt, Server mit Entpacken. */
+    val startCommand: String get() = if (local) localCommand else serverCommand
+    /** systemd-Dienst (Port nur, wenn er vom Standard 47920 abweicht). */
+    val serviceCommand: String get() = "sudo ./$pkg/install-service.sh" + (if (remotePort != 47920) " --port $remotePort" else "") + " && sudo systemctl enable --now $pkg"
+
+    /** Paketpfade zum Anzeigen (~ statt Home); ältere Einträge ohne Liste → Standardablage. */
+    fun packagePaths(home: String = System.getProperty("user.home")): List<String> =
+        packages.ifEmpty { listOf("$home/claudia-clones/$pkg.tar.gz") }.map { if (it.startsWith("$home/")) "~" + it.removePrefix(home) else it }
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
         .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host).put("local", local)

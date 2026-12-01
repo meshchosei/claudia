@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -417,25 +418,42 @@ internal fun SecureCloneBuildForm(app: Claudia) {
 
 /** Gebauter abgesicherter Klon: Ablauf, Kopier-Befehle (SSH-Tunnel, Start, Dienst), Token, Pakete. */
 @Composable
-internal fun SecureCloneDetails(c: SecureClone) {
+internal fun SecureCloneDetails(c: SecureClone, tokenAllowed: Boolean = true) {
     val b = LocalBauhaus.current
     Text(when { c.expiresAt == 0L -> tr("unbegrenzt"); c.expired() -> tr("abgelaufen")
         else -> tr("bis {0}", java.time.Instant.ofEpochMilli(c.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0).withSecond(0).toString().replace('T', ' ')) } +
-        " · ${c.arch} · ${c.url}", fontSize = 11.sp, color = b.muted)
-    (if (c.local) listOf(tr("Start") to c.localCommand)
-     else listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand, tr("Dienst") to c.serviceCommand)).forEach { (label, cmd) ->
-        var copied by remember(cmd) { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).clickable { copied = copy(cmd) }) {
-            Text("$label: ", fontSize = 11.sp, color = b.muted)
-            Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(if (copied) "  ✓ " + tr("kopiert") else "  ⧉", fontSize = 11.sp, color = if (copied) b.green else b.muted)
+        " · ${c.arch} · " + tr(if (c.local) "Lokal" else "Server") + " · ${c.url}", fontSize = 11.sp, color = b.muted)
+    val rows = buildList {
+        c.packagePaths().forEach { add(tr("Paket") to it) }
+        if (c.local) add(tr("Entpacken") to c.unpackCommand)
+        add(tr("Start") to c.startCommand)
+        if (!c.local) add(tr("SSH-Tunnel") to c.sshCommand)
+        add(tr("Dienst") to c.serviceCommand)
+    }
+    rows.forEach { (label, cmd) -> CommandRow(label, cmd, c.name) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        var tokenCopied by remember(c.secret) { mutableStateOf(false) }
+        RowButton("⧉ " + tr("Token kopieren"), CLONE_COPY_TOKEN + c.name, enabled = tokenAllowed) { tokenCopied = copy(c.secret) }
+        Text("  " + if (tokenCopied) "✓ " + tr("kopiert") else tr("für secure_clones.json / Remote-Eintrag"), fontSize = 11.sp, color = if (tokenCopied) b.green else b.muted)
+    }
+}
+
+/** Eine kompakte Befehlszeile: Beschriftung, Befehl (Monospace, einzeilig), Kopier-Button. */
+@Composable
+private fun CommandRow(label: String, cmd: String, clone: String) {
+    val b = LocalBauhaus.current
+    var copied by remember(cmd) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 3.dp).semantics { contentDescription = CLONE_CMD + label + ": " + clone }) {
+        Text(label, fontSize = 11.sp, color = b.muted, modifier = Modifier.width(86.dp))
+        Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        // kompaktes Bauhaus-Kästchen statt Material-Button (der wäre 40 dp hoch)
+        Box(Modifier.semantics { contentDescription = CLONE_COPY + label + ": " + clone; role = androidx.compose.ui.semantics.Role.Button }
+            .border(1.dp, if (copied) b.green else b.muted).clickable { copied = copy(cmd) }.padding(horizontal = 10.dp, vertical = 4.dp)) {
+            Text(if (copied) "✓ " + tr("kopiert") else "⧉ " + tr("Kopieren"), fontSize = 11.sp, color = if (copied) b.green else MaterialTheme.colorScheme.onSurface)
         }
     }
-    var tokenCopied by remember(c.secret) { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        OutlinedButton(onClick = { tokenCopied = copy(c.secret) }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.semantics { contentDescription = CLONE_COPY_TOKEN + c.name }) { Text("⧉ " + tr("Token kopieren"), fontSize = 11.sp) }
-        if (tokenCopied) Text("  ✓ " + tr("kopiert"), fontSize = 11.sp, color = b.green)
-    }
-    c.packages.forEach { Text(tr("Paket: {0}", it), fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace) }
 }
+const val CLONE_CMD = "Befehl "
+const val CLONE_COPY = "Kopieren "
+const val CLONE_COMMANDS_TOGGLE = "Paket & Befehle: "

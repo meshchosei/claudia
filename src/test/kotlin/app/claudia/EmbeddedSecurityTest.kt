@@ -227,10 +227,7 @@ class EmbeddedSecurityTest {
         assertEquals("arm64", c.secureClones.list.value.single().arch)
         assertTrue(fake.cmd.containsAll(listOf("--name", "vps-frankfurt", "--arch", "arm64")) && "--deb" !in fake.cmd)
         onNodeWithText("claudia-clone-vps-frankfurt").assertExists()                       // in der einen Klon-Liste
-        onNodeWithContentDescription(CLONE_ADMIN + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick(); waitForIdle()
-        onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
-        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
+        onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()                 // direkt unter der Zeile
         onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
         assertTrue(c.secureClones.list.value.isEmpty()); assertTrue(c.remotes.list.value.isEmpty())

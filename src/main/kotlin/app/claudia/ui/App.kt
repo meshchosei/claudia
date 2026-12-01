@@ -1280,6 +1280,13 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
         }
         checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = CLONE_CHECK_RESULT + e.name }) }
+        // gebauter abgesicherter Klon: Paketpfad und kopierbare Befehle direkt unter der Zeile (aufklappbar)
+        e.secure?.let { sc ->
+            var cmdsOpen by remember(e.name) { mutableStateOf(true) }
+            Text((if (cmdsOpen) "▾ " else "▸ ") + tr("Paket & Befehle"), fontSize = 12.sp, color = b.blue, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp).semantics { contentDescription = CLONE_COMMANDS_TOGGLE + e.name }.clickable { cmdsOpen = !cmdsOpen }.padding(vertical = 2.dp))
+            if (cmdsOpen) Column(Modifier.padding(top = 2.dp, start = 4.dp).fillMaxWidth()) { SecureCloneDetails(sc, tokenAllowed = admin) }
+        }
     }
 }
 
