@@ -76,6 +76,14 @@ Key für den Anbieter ein, wird dieser Zähler zurückgesetzt. Ab 3 Fehlversuche
 und das Modell wandert im Dropdown ganz nach unten in die Gruppe **NICHT ERREICHBAR (★)**; es wird nicht mehr vorgewählt und
 nicht als Ausweichmodell genutzt. Antwortet es wieder, ist es automatisch zurück. Stand: `~/.config/claudia/model_health.json`.
 
+**Modelle je Anbieter & einzelne LLMs ausschließen:** Unter „Einstellungen → Modelle & Katalog“ → ANBIETER klappt ein Klick
+auf den Anbieternamen (`▸`/`▾`, mit Anzahl wie `14 Modelle · 2 ausgeschlossen`) die Liste seiner erkannten Modelle auf –
+auch für Quellen ohne Katalog-Eintrag (Ollama, LM Studio, FreeLLMAPI-Gateway, CLI-Backends). Jede Zeile zeigt die ID und
+kompakte Kennzeichen `Tools`, `Vision`, Kontext (`32K`, `128K`, `1M`), `Anonym` bzw. `★ Nicht erreichbar` sowie einen Schalter
+**Aktiv ↔ Ausgeschlossen**. Ausgeschlossene Modelle fehlen im Modell-Dropdown, werden nie vorgewählt und nie als
+Ausweichmodell (`429`/`401`) genutzt, bleiben aber in der Anbieter-Liste zum Wiedereinschalten. Gespeichert in
+`~/.config/claudia/excluded_models.txt` (ein `ANBIETER:modell` je Zeile).
+
 Das Modell-Dropdown ist nach Fähigkeit und Verfügbarkeit gruppiert: **Lokal** → **Kostenlos mit Key · Tools & Coding** →
 **Anonym · ohne Anmeldung** → **Weitere kostenlose** → kostenpflichtig; je Modell Kennzeichen `Tools`, `Coding`, `Reasoning`,
 `Vision` und Kontext (`128K`, `1M`). Vorwahl ohne Einstellung: lokal → kostenlos mit Key (Coder zuerst) → anonym.

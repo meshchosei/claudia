@@ -341,7 +341,7 @@ class Claudia(
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
         app.claudia.llm.CliChat({ _workspace.value }))
-    val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value } }, note, maxAlternatives = 5)
+    val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5)
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
@@ -453,7 +453,7 @@ class Claudia(
             _models.value = r.models
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
-            _model.value = keep ?: LlmDiscovery.pickDefault(r.models.filter { it.key !in _down.value }, config.lastModel)
+            _model.value = keep ?: LlmDiscovery.pickDefault(r.models.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
@@ -604,6 +604,20 @@ class Claudia(
     private val _healthProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     /** Laufender Check: (geprüft, gesamt); null = kein Check. */
     val healthProgress: StateFlow<Pair<Int, Int>?> = _healthProgress
+    /** Vom Nutzer ausgeschlossene Modelle (`excluded_models.txt`): nicht im Dropdown, nie Ausweichmodell. */
+    val excludedModels = app.claudia.llm.ExcludedModels(File(config.dir, app.claudia.llm.ExcludedModels.FILE_NAME))
+    private val _excluded = MutableStateFlow(excludedModels.all())
+    val excluded: StateFlow<Set<String>> = _excluded
+
+    /** Modell [m] ausschließen (true) bzw. wieder aktivieren (false) – dauerhaft; ein aktives Ausweichmodell wird verworfen. */
+    fun setModelExcluded(m: LlmModel, exclude: Boolean) {
+        if (!excludedModels.set(m.key, exclude)) return
+        _excluded.value = excludedModels.all()
+        fallback.reset()
+        history.add(HistoryEvent.Kind.SYSTEM, if (exclude) tr("Modell ausgeschlossen: {0} (nicht mehr im Dropdown, kein Ausweichmodell)", m.id)
+            else tr("Modell wieder aktiv: {0}", m.id))
+    }
+
     /** Prüfer (Tests: ohne Pause). */
     var healthChecker = app.claudia.llm.HealthChecker(http, { p -> llmKeys[p.name] })
 

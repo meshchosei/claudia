@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -179,6 +180,7 @@ private fun TopBar(app: Claudia) {
     val models by app.models.collectAsState()
     val discovering by app.discovering.collectAsState()
     val down by app.down.collectAsState()
+    val excluded by app.excluded.collectAsState()
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Signet: geometrischer C-Ring mit Akzentpunkt
@@ -206,7 +208,7 @@ private fun TopBar(app: Claudia) {
               val menuScroll = rememberScrollState()
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                ModelGroups(models, down).forEachIndexed { gi, (title, list) ->
+                ModelGroups(models, down, excluded).forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
                         DropdownMenuItem(text = {
@@ -248,7 +250,9 @@ const val CHAT_SUBLINE = "Persönliche KI-Coding- & System-Schwester – frag et
  * Gruppen der Modell-Leiste nach Fähigkeit & Verfügbarkeit: lokal → kostenlos mit Key (Tools & Coding) → anonym ohne
  * Anmeldung → weitere kostenlose → kostenpflichtig. Innerhalb nach [LlmModel.sortByCapability].
  */
-fun ModelGroups(models: List<LlmModel>, down: Set<String> = emptySet()): List<Pair<String, List<LlmModel>>> {
+fun ModelGroups(models: List<LlmModel>, down: Set<String> = emptySet(), excluded: Set<String> = emptySet()): List<Pair<String, List<LlmModel>>> {
+    // Ausgeschlossene Modelle (Einstellungen → Anbieter) erscheinen gar nicht – auch nicht unter „nicht erreichbar“
+    val models = app.claudia.llm.ExcludedModels.filter(models, excluded)
     val sorted = LlmModel.sortByCapability(models.filter { it.key !in down })
     // CLI-Programme: je Programm eine eigene Gruppe unter seinem Namen aus cli_backends.txt (z. B. „CLAUDE CLI (ABO)“)
     return app.claudia.llm.Tier.values().flatMap { t ->
@@ -294,7 +298,7 @@ fun sourceLabel(src: String): String = when {
 @Composable
 private fun Badge(text: String) {
     val b = LocalBauhaus.current
-    val c = when (text) { "Tools" -> b.green; "Coding" -> b.blue; "Reasoning" -> b.red; "Vision" -> b.yellow; else -> b.muted }
+    val c = if (text.startsWith("★")) b.red else when (text) { "Tools" -> b.green; "Coding" -> b.blue; "Reasoning" -> b.red; "Vision" -> b.yellow; else -> b.muted }
     Spacer(Modifier.width(6.dp))
     Text(text, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1, softWrap = false,
         modifier = Modifier.border(1.dp, c, Square).padding(horizontal = 4.dp, vertical = 1.dp))
@@ -944,6 +948,9 @@ internal fun ModelNotesCard(app: Claudia) {
     var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
+    val down by app.down.collectAsState()
+    val excluded by app.excluded.collectAsState()
+    var expanded by remember { mutableStateOf(setOf<String>()) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
     Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
@@ -957,15 +964,18 @@ internal fun ModelNotesCard(app: Claudia) {
         FreeLlmApiRow(app)
         Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
-        providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
-            .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() }).forEach { p ->
+        val shown = providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
+            .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() })
+        val byProvider = providerModels(models, shown.map { it.slug })
+        fun toggle(id: String) { expanded = if (id in expanded) expanded - id else expanded + id }
+        shown.forEach { p ->
             val src = sources[p.slug]
+            val own = byProvider.catalog[p.slug.lowercase()].orEmpty()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 // An/aus: gefülltes Quadrat = aktiv
                 Box(Modifier.semantics { contentDescription = tr("Anbieter {0}", p.name); selected = p.enabled }.clickable { app.setProviderEnabled(p.slug, !p.enabled) }
                     .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (p.enabled) (if (src != null || p.anonymous) b.green else b.muted) else Color.Transparent))
-                Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                    .alpha(if (p.enabled) 1f else INACTIVE_ALPHA))
+                ProviderHeader(p.name, p.slug, own, excluded, p.slug in expanded, Modifier.weight(1f).alpha(if (p.enabled) 1f else INACTIVE_ALPHA)) { toggle(p.slug) }
                 Text(when { src != null -> "Key ✓"; p.anonymous -> tr("anonym"); else -> "Key" }, fontSize = 11.sp,
                     color = if (src != null) b.green else b.blue,
                     modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
@@ -983,6 +993,16 @@ internal fun ModelNotesCard(app: Claudia) {
                     if (src == "Konfiguration") TextButton(onClick = { app.setProviderKey(p.slug, ""); keyFor = null }) { Text(tr("Löschen"), fontSize = 12.sp) }
                 }
             }
+            if (p.slug in expanded) ProviderModelList(app, own, down, excluded)
+        }
+        // Weitere Quellen ohne Katalog-Eintrag: lokale Server (Ollama, LM Studio), FreeLLMAPI-Gateway, CLI-Backends …
+        byProvider.other.forEach { (prov, own) ->
+            val id = "#" + prov.name
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(b.green))
+                ProviderHeader(tr(prov.label), prov.name, own, excluded, id in expanded, Modifier.weight(1f)) { toggle(id) }
+            }
+            if (id in expanded) ProviderModelList(app, own, down, excluded)
         }
         Spacer(Modifier.height(6.dp))
         Text(if (custom) tr("▲ Eigener Endpunkt") else tr("▼ Eigener Endpunkt (URL + Key + Modell)"), fontSize = 12.sp, color = b.blue,
@@ -997,6 +1017,68 @@ internal fun ModelNotesCard(app: Claudia) {
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/** Modelle je Anbieter: [catalog] = Katalog-Slug (klein) → Modelle; [other] = Quellen ohne Katalog-Eintrag (lokal, Gateway, CLI). */
+internal class ProviderModels(val catalog: Map<String, List<LlmModel>>, val other: List<Pair<Provider, List<LlmModel>>>)
+
+/** Erkannte Modelle den Anbietern zuordnen (Modell-Anbieter `name` = Katalog-Slug, OpenRouter `OPENROUTER` = `openrouter`). */
+internal fun providerModels(models: List<LlmModel>, slugs: List<String>): ProviderModels {
+    val known = slugs.map { it.lowercase() }.toSet()
+    val (cat, rest) = models.partition { it.provider.name.lowercase() in known }
+    return ProviderModels(cat.groupBy { it.provider.name.lowercase() },
+        rest.groupBy { it.provider.name }.map { (_, list) -> list.first().provider to list })
+}
+
+/** „14 Modelle · 2 ausgeschlossen“. */
+internal fun modelCountText(total: Int, excluded: Int): String =
+    (if (total == 1) tr("1 Modell") else tr("{0} Modelle", total)) + (if (excluded > 0) tr(" · {0} ausgeschlossen", excluded) else "")
+
+/** Anbietername mit Pfeil ▸/▾ und Modellanzahl – Klick klappt die Modell-Liste auf. */
+@Composable
+private fun ProviderHeader(name: String, id: String, own: List<LlmModel>, excluded: Set<String>, open: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    val b = LocalBauhaus.current
+    Row(modifier.semantics(mergeDescendants = true) { contentDescription = PROVIDER_EXPAND + id; selected = open }.clickable(onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (open) "▾ " else "▸ ", fontSize = 11.sp, color = b.muted)
+        Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text("  " + modelCountText(own.size, own.count { it.key in excluded }), fontSize = 10.sp, color = b.muted, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Aufgeklappte Modell-Liste eines Anbieters: ID, Fähigkeiten (Tools, Vision, Kontext), Zustand (Anonym / ★) und Aktiv ↔ Ausgeschlossen. */
+@Composable
+private fun ProviderModelList(app: Claudia, own: List<LlmModel>, down: Set<String>, excluded: Set<String>) {
+    val b = LocalBauhaus.current
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 2.dp, bottom = 6.dp).border(1.dp, b.line, Square).padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (own.isEmpty()) Text(tr("Keine Modelle erkannt (Key fehlt, Anbieter aus oder nicht erreichbar)"), fontSize = 11.sp, color = b.muted)
+        LlmModel.sortByCapability(own).forEach { m ->
+            val off = m.key in excluded
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = MODEL_ROW + m.key }) {
+                Text(m.id, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (off) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    color = if (off) b.muted else Color.Unspecified, modifier = Modifier.weight(1f))
+                modelStatusBadges(m, m.key in down).forEach { Badge(it) }
+                Spacer(Modifier.width(6.dp))
+                val c = if (off) b.red else b.green
+                Text(if (off) tr("Ausgeschlossen") else tr("Aktiv"), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = if (off) onColor(b.red) else c, maxLines = 1, softWrap = false,
+                    modifier = Modifier.semantics { contentDescription = MODEL_EXCLUDE + m.key; selected = !off; role = androidx.compose.ui.semantics.Role.Switch }
+                        .border(1.dp, c, Square).background(if (off) b.red else Color.Transparent)
+                        .clickable { app.setModelExcluded(m, !off) }.padding(horizontal = 5.dp, vertical = 1.dp))
+            }
+        }
+    }
+}
+
+/** Kompakte Kennzeichen einer Modellzeile: Tools, Vision, Kontext, Anonym bzw. ★ Nicht erreichbar. */
+internal fun modelStatusBadges(m: LlmModel, down: Boolean): List<String> = listOfNotNull(
+    "Tools".takeIf { m.tools }, "Vision".takeIf { m.vision }, m.contextLength?.let { LlmModel.contextLabel(it) },
+    if (down) tr("★ Nicht erreichbar") else tr("Anonym").takeIf { m.anonymous })
+
+/** Kennungen für Tests. */
+const val PROVIDER_EXPAND = "Modelle von "
+const val MODEL_ROW = "Modell "
+const val MODEL_EXCLUDE = "Ausschließen "
 
 /** Erreichbarkeits-Check: Intervall (Aus / 7 / 14 / 30 Tage), „Jetzt prüfen“ mit Fortschritt, Stand. */
 @Composable
