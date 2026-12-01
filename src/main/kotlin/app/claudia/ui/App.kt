@@ -145,7 +145,7 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
             val settings by app.settings.collectAsState()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 ChatPane(app, Modifier.fillMaxSize())
-                settings?.let { SettingsLayer(app, it, pickFolder, Modifier.fillMaxSize()) }
+                settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
                 editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
             }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz

@@ -127,7 +127,7 @@ fun ClonesStatusCard(app: Claudia) {
  * Formulare als Abschnitte). Schließen mit „Fertig“ oder Esc.
  */
 @Composable
-fun SettingsLayer(app: Claudia, page: SettingsPage, pickFolder: () -> File?, modifier: Modifier = Modifier) {
+fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -176,7 +176,7 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, pickFolder: () -> File?, mod
                             SettingsPage.MODELS -> ModelNotesCard(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
                             SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app) }
-                            SettingsPage.SECURITY -> SecuritySection(app, pickFolder)
+                            SettingsPage.SECURITY -> SecuritySection(app)
                         }
                     }
                 }
@@ -189,15 +189,10 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, pickFolder: () -> File?, mod
 
 const val SETTINGS_CONTENT = "Einstellungen-Inhalt"
 
-/** 4. Sicherheit: Arbeitsordner, Schalter Auto-Freigabe und die Regeln im Überblick. */
+/** 4. Sicherheit: Schalter Auto-Freigabe und die Regeln im Überblick. */
 @Composable
-private fun SecuritySection(app: Claudia, pickFolder: () -> File?) {
+private fun SecuritySection(app: Claudia) {
     val b = LocalBauhaus.current
-    val ws by app.workspace.collectAsState()
-    SectionBlock("ARBEITSORDNER", b.blue) {
-        Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-        OutlinedButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
-    }
     var auto by remember { mutableStateOf(app.config.autoAllowHome) }
     SectionBlock("FREIGABEN", b.red) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = AUTO_ALLOW_SWITCH; selected = auto }

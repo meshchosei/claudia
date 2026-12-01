@@ -93,6 +93,7 @@ class SettingsOverlayTest {
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit").performClick(); waitForIdle()
         onNodeWithContentDescription(AUTO_ALLOW_SWITCH).assert(selected(true))
         onNodeWithText("IMMER MIT DIALOG").assertExists()
+        onNodeWithContentDescription(SECTION_PREFIX + "ARBEITSORDNER").assertDoesNotExist()   // Arbeitsordner nur im Cockpit
         onNodeWithText("sudo, su, pkexec, doas – jeder Aufruf", substring = true).assertExists()
         // nur vier Kategorien: Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
         assertEquals(listOf("Modelle & Katalog", "MCP & Vernetzung", "Klone & Gedächtnis", "Sicherheit"), SettingsPage.values().map { it.title })

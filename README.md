@@ -107,7 +107,7 @@ CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 20
    CLI-Backends im großen Editor, eigener Endpunkt.
 2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
 3. **Klone & Gedächtnis** – LAN-Modus, Team-Secret, Remote-Klone sowie `memory.md` (global & Projekt) im großen Editor.
-4. **Sicherheit** – Arbeitsordner, Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
+4. **Sicherheit** – Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
    (ohne Dialog / immer mit Dialog) im Überblick.
 Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereich um.
 
