@@ -184,7 +184,9 @@ class Claudia(
         val t = team()
         val lanTeam = if (t == null) emptyList() else lan.found.value.filter { it.sameTeam && it.id !in local }
             .map { app.claudia.peer.PeerTarget(it.url, t.token, app.claudia.peer.PeerKind.LAN, it.id, it.announce.host) }
-        return lanTeam + remotes.list.value.map { app.claudia.peer.PeerTarget(it.url, it.token, app.claudia.peer.PeerKind.REMOTE, label = it.name) }
+        val secure = secureClones.list.value.map { it.url }.toSet()
+        return lanTeam + remotes.list.value.map { app.claudia.peer.PeerTarget(it.url, it.token,
+            if (it.url in secure) app.claudia.peer.PeerKind.SECURE else app.claudia.peer.PeerKind.REMOTE, label = it.name) }
     }
 
     /** LAN-Modus umschalten: Server neu binden (0.0.0.0 bzw. 127.0.0.1) und Instanz-Eintrag aktualisieren. */
@@ -229,8 +231,11 @@ class Claudia(
         return r
     }
 
+    /** Klon vollständig löschen: Remote-Eintrag, gebauter Klon (secure_clones.json mit Schlüssel) und Eintrag in der Klon-Liste. */
     fun removeRemote(r: app.claudia.peer.RemoteInstance) {
         remotes.remove(r.url)
+        secureClones.list.value.filter { it.url == r.url }.forEach { secureClones.remove(it.name) }
+        peers.drop(r.url)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} entfernt", r.url))
         scope.launch { runCatching { peers.refresh() } }
     }
@@ -247,7 +252,7 @@ class Claudia(
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
-        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers)) +
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers)) +
         memory.tools() + archive.SearchTool())
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
@@ -297,7 +302,8 @@ class Claudia(
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
         startHealthSchedule()
-        peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
+        // abgesicherter Klon (Tarnkappe): grüßt niemanden – er wird nur von seiner CLAUDiA direkt angesprochen
+        if (!lock.active) peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
         if (!lock.active) lan.start()                          // abgesicherter Klon: keine UDP-Broadcasts (Rechenzentrum)
         // Neue LAN-Instanzen melden; Team-Mitglieder sofort koppeln
         lanJob = scope.launch {
@@ -669,9 +675,17 @@ class Claudia(
         }
     }
 
+    /** Einheitliche Klon-Liste: ein Löschen entfernt den Klon überall (Remote-Eintrag, secure_clones.json, Liste). */
+    fun deleteClone(e: app.claudia.peer.CloneEntry) {
+        when {
+            e.remote != null -> removeRemote(e.remote)
+            e.secure != null -> forgetSecureClone(e.secure.name)
+        }
+    }
+
     /** Gebauten Klon vergessen (Schlüssel und Remote-Eintrag löschen). */
     fun forgetSecureClone(name: String) {
-        secureClones.list.value.firstOrNull { it.name == name }?.let { c -> remotes.remove(c.url) }
+        secureClones.list.value.firstOrNull { it.name == name }?.let { c -> remotes.remove(c.url); peers.drop(c.url) }
         secureClones.remove(name)
         _cloneBuild.update { if (it.done?.name == name) CloneBuildState() else it }
     }
@@ -868,7 +882,68 @@ class Claudia(
 
     // ------------------------------------------------------------------ MCP-Server-Werkzeuge (für Claude Code)
 
-    fun servedTools(): List<ServedTool> = listOf(
+    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools()
+
+    /** Fern-Abschaltung angefordert (`clone_shutdown`): Headless beendet den Prozess, die Oberfläche das Fenster. */
+    @Volatile var onRemoteShutdown: () -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Abschaltung angefordert")) }
+
+    /**
+     * Abgesicherter Klon: mit dem eincompilierten Schlüssel ist alles direkt erlaubt (der Aufrufer hat ihn ja). Sonst
+     * (normale CLAUDiA, Bearer-Token oder Team-Token) fragt die Freigabe den Menschen; headless ohne Mensch → abgelehnt.
+     */
+    private fun adminAllowed(req: ConfirmRequest): Boolean = lock.active || kotlinx.coroutines.runBlocking { gate.confirm(req) }
+
+    private fun adminTools(): List<ServedTool> = listOf(
+        ServedTool(app.claudia.peer.CloneAdmin.STATUS, "Server-Zustand dieses Klons: Hostname, OS, Uptime, CPU-Last, freier RAM und Speicherplatz, Arbeitsordner, Port, " +
+            "Modell, Status und Restlaufzeit des Schlüssels.", JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { cloneStatusJson() },
+        ServedTool(app.claudia.peer.CloneAdmin.EXEC, "Führt einen Administrationsbefehl (sh -c) auf dem Rechner dieses Klons aus und liefert exitCode, stdout und stderr. " +
+            "Auf abgesicherten Klonen mit gültigem Schlüssel direkt erlaubt, sonst nur nach Freigabe durch den Menschen.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("command", JSONObject().put("type", "string").put("description", "Befehl, z. B. df -h"))
+                .put("workdir", JSONObject().put("type", "string").put("description", "Arbeitsordner (Standard: Arbeitsordner des Klons)"))
+                .put("timeout_seconds", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", app.claudia.peer.CloneAdmin.MAX_TIMEOUT_S)))
+                .put("required", JSONArray(listOf("command"))), readOnly = false) { a ->
+            val cmd = a.optString("command").trim()
+            require(cmd.isNotEmpty()) { "command fehlt" }
+            val dir = a.optString("workdir").trim().takeIf { it.isNotEmpty() }?.let(::File) ?: _workspace.value
+            if (!adminAllowed(ConfirmRequest("clone_exec", tr("Fern-Befehl ausführen: {0}", cmd), dir.path, critical = true))) error("abgelehnt (keine Freigabe)")
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Befehl: {0}", cmd))
+            app.claudia.peer.CloneAdmin.exec(cmd, dir, a.optLong("timeout_seconds", app.claudia.peer.CloneAdmin.DEFAULT_TIMEOUT_S))
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.SHUTDOWN, "Beendet diesen Klon sofort und sauber (Fern-Abschaltung / Widerruf).",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = false) {
+            if (!adminAllowed(ConfirmRequest("clone_shutdown", tr("Fern-Abschaltung dieser CLAUDiA"), critical = true))) error("abgelehnt (keine Freigabe)")
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Abschaltung angefordert"))
+            Thread({ runCatching { Thread.sleep(300) }; onRemoteShutdown() }, "claudia-remote-shutdown").apply { isDaemon = true }.start()
+            JSONObject().put("ok", true).put("shutting_down", true).put("instance_id", instances.selfId)
+        },
+    )
+
+    /** Antwort von `clone_status`. */
+    fun cloneStatusJson(now: Long = System.currentTimeMillis()): JSONObject = app.claudia.peer.CloneAdmin.systemInfo(_workspace.value)
+        .put("instance_id", instances.selfId).put("version", AppVersion.NAME).put("port", server.actualPort)
+        .put("workspace", _workspace.value.path).putOpt("model", _model.value?.id)
+        .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY)
+        .put("secured", lock.active).put("expires_at_ms", lock.expiresAt).putOpt("expires_at", if (lock.expiresAt > 0) Instant.ofEpochMilli(lock.expiresAt).toString() else null)
+        .putOpt("remaining_ms", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now))
+        .put("remaining", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now)?.let { app.claudia.peer.CloneAdmin.duration(it) } ?: "unbegrenzt")
+        .put("process_uptime_s", java.lang.management.ManagementFactory.getRuntimeMXBean().uptime / 1000)
+
+    // ---- Fern-Administration verbundener Klone (Buttons in der Klon-Karte)
+    suspend fun cloneStatus(peerId: String): JSONObject = peers.call(peerId, app.claudia.peer.CloneAdmin.STATUS, JSONObject())
+    suspend fun cloneExec(peerId: String, command: String, timeoutS: Long = app.claudia.peer.CloneAdmin.DEFAULT_TIMEOUT_S): JSONObject {
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Befehl an Klon {0}: {1}", peerId, command))
+        return peers.call(peerId, app.claudia.peer.CloneAdmin.EXEC, JSONObject().put("command", command).put("timeout_seconds", timeoutS), (timeoutS + 15) * 1000)
+    }
+    suspend fun cloneShutdown(peerId: String): JSONObject {
+        val url = peers.peers.value.firstOrNull { it.id == peerId }?.url
+        val r = peers.call(peerId, app.claudia.peer.CloneAdmin.SHUTDOWN, JSONObject())
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} aus der Ferne beendet", peerId))
+        url?.let { peers.drop(it) }
+        return r
+    }
+
+    private fun baseTools(): List<ServedTool> = listOf(
         ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob CLAUDiA gerade arbeitet.",
             JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { statusJson() },
         ServedTool("get_claudia_history", "Letzte Prompts, Werkzeugaufrufe, Dateiänderungen und Antworten von CLAUDiA (neueste zuletzt). Geheimnisse sind geschwärzt.",

@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.Claudia.SettingsPage
 import app.claudia.core.Config
@@ -18,7 +20,9 @@ import app.claudia.peer.SecureCloneStore
 import app.claudia.ui.CLONE_ARCH
 import app.claudia.ui.CLONE_BUILD
 import app.claudia.ui.CLONE_EXPIRY
-import app.claudia.ui.CLONE_FORGET
+import app.claudia.ui.CLONE_DELETE
+import app.claudia.ui.CLONE_EXPAND
+import app.claudia.ui.BUILD_CLONE_TOGGLE
 import app.claudia.ui.CLONE_NAME
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
@@ -209,6 +213,8 @@ class EmbeddedSecurityTest {
         val fake = FakeRunner(); c.cloneRunner = fake
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
+        onNodeWithContentDescription(CLONE_NAME).assertDoesNotExist()                         // Aktion ist zugeklappt
+        onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_NAME).performScrollTo().performTextInput("vps-frankfurt")
         onNodeWithContentDescription(CLONE_EXPIRY + "24 Stunden").performScrollTo().performClick()
         onNodeWithContentDescription(CLONE_ARCH + "arm64").performScrollTo().performClick()
@@ -217,10 +223,12 @@ class EmbeddedSecurityTest {
         waitForIdle()
         assertEquals("arm64", c.secureClones.list.value.single().arch)
         assertTrue(fake.cmd.containsAll(listOf("--name", "vps-frankfurt", "--arch", "arm64")) && "--deb" !in fake.cmd)
-        onNodeWithText("claudia-clone-vps-frankfurt").assertExists()
+        onNodeWithText("claudia-clone-vps-frankfurt").assertExists()                       // in der einen Klon-Liste
+        onNodeWithContentDescription(CLONE_EXPAND + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
-        onNodeWithContentDescription(CLONE_FORGET + "vps-frankfurt").performScrollTo().performClick(); waitForIdle()
-        assertTrue(c.secureClones.list.value.isEmpty())
+        onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        assertTrue(c.secureClones.list.value.isEmpty()); assertTrue(c.remotes.list.value.isEmpty())
+        onNodeWithText("claudia-clone-vps-frankfurt").assertDoesNotExist()
     }
 
     @Test fun scriptValidatesInputsAndNeverPrintsTheKeyInDryRun() {

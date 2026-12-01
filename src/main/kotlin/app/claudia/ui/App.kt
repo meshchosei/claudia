@@ -58,6 +58,9 @@ import app.claudia.llm.ModelHealth
 import app.claudia.i18n.tr
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
+import app.claudia.peer.CloneEntry
+import app.claudia.peer.CloneList
+import app.claudia.peer.Peer
 import app.claudia.peer.PeerKind
 import app.claudia.peer.STATUS_READY
 import app.claudia.peer.Team
@@ -866,7 +869,7 @@ const val REMOTE_SAVE = "Klon-Adresse speichern"
 
 /** IP/Host und Port eines eingetragenen Remote-/Tunnel-Klons ändern (Token und Name bleiben). */
 @Composable
-internal fun EditRemoteDialog(app: Claudia, r: app.claudia.peer.RemoteInstance, onClose: () -> Unit) {
+internal fun EditRemoteDialog(app: Claudia, r: RemoteInstance, onClose: () -> Unit) {
     val b = LocalBauhaus.current
     var host by remember { mutableStateOf(r.host) }
     var port by remember { mutableStateOf(r.port.toString()) }
@@ -1128,59 +1131,46 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
 }
 
 /** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Klon hinzufügen“. */
+const val CLONE_ROW = "Klon: "
+const val CLONE_DELETE = "Klon löschen: "
+const val CLONE_EXPAND = "Klon-Details: "
+const val ADMIN_STATUS = "Status: "
+const val ADMIN_EXEC_OPEN = "Befehl senden: "
+const val ADMIN_EXEC_INPUT = "Befehl für "
+const val ADMIN_EXEC_RUN = "Ausführen: "
+const val ADMIN_SHUTDOWN = "Klon beenden: "
+const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
+const val BUILD_CLONE_TOGGLE = "+ Abgesicherten Headless-Klon bauen"
+
+/**
+ * Die eine Klon-Karte: oben alle Klone (LAN, Remote, abgesichert) in einer Liste mit Kennzeichnung, ✎ und ✕ (löscht
+ * überall), aufklappbar Details (Kopier-Befehle, Token) und Admin (Status, Befehl senden, Klon beenden); darunter LAN
+ * und die Aktionen „+ Remote-Klon hinzufügen“ und „+ Abgesicherten Headless-Klon bauen“.
+ */
 @Composable
 internal fun InstancesCard(app: Claudia) {
     val b = LocalBauhaus.current
     val peers by app.peers.peers.collectAsState()
     val found by app.lan.found.collectAsState()
     val remotes by app.remotes.list.collectAsState()
+    val secure by app.secureClones.list.collectAsState()
     val scope = rememberCoroutineScope()
     var lanOn by remember { mutableStateOf(app.server.boundLan) }
     var secret by remember { mutableStateOf("") }
     var hasSecret by remember { mutableStateOf(app.team() != null) }
     var copied by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
-    var editRemote by remember { mutableStateOf<app.claudia.peer.RemoteInstance?>(null) }
+    var buildOpen by remember { mutableStateOf(false) }
+    var editRemote by remember { mutableStateOf<RemoteInstance?>(null) }
     editRemote?.let { r -> EditRemoteDialog(app, r) { editRemote = null } }
-    Card("CLAUDiA-KLONE (${peers.size + 1})", b.green, key = "CLAUDiA-KLONE", trailing = {
+    val entries = CloneList.of(peers, remotes, secure)
+    Card("CLAUDiA-KLONE (${entries.size + 1})", b.green, key = "CLAUDiA-KLONE", trailing = {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
         Text(tr("Diese: {0} · Port {1}", app.instances.selfId, app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        if (peers.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
+        if (entries.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
             "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
-        peers.forEach { p ->
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (p.ready) b.green else b.yellow))
-                Spacer(Modifier.width(6.dp))
-                Text(p.label ?: p.id, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false))
-                Text("  " + p.kindLabel() + " · " + tr("Port {0} · {1}", p.port, if (p.ready) tr("frei") else tr("beschäftigt")), fontSize = 11.sp, color = b.muted, maxLines = 1)
-            }
-            Text(p.model ?: tr("kein Modell"), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            p.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            remotes.firstOrNull { it.url == p.url }?.let { r ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("✎ " + tr("Bearbeiten"), fontSize = 11.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }
-                        .clickable { editRemote = r })
-                    Spacer(Modifier.width(10.dp))
-                    Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.removeRemote(r) })
-                }
-            }
-        }
-        // gespeicherte, aber gerade nicht erreichbare Remote-Klonen
-        remotes.filter { r -> peers.none { it.url == r.url } }.forEach { r ->
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(b.muted))
-                Spacer(Modifier.width(6.dp))
-                Text(r.name, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("nicht erreichbar"), fontSize = 11.sp, color = b.muted)
-                Text(" ✎", fontSize = 12.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }.clickable { editRemote = r })
-                Text(" ✕", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = tr("Entfernen") + " " + r.url }.clickable { app.removeRemote(r) })
-            }
-        }
+        entries.forEach { e -> CloneEntryRow(app, e) { editRemote = it } }
         Spacer(Modifier.height(4.dp))
         Text(tr("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben."), fontSize = 10.sp, color = b.muted)
 
@@ -1209,14 +1199,104 @@ internal fun InstancesCard(app: Claudia) {
         if (unpaired.isNotEmpty()) Text(tr("Im LAN gefunden"), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
         unpaired.forEach { f -> LanPairRow(app, f) }
 
-        // ---- Remote
-        Spacer(Modifier.height(6.dp))
-        Text((if (addOpen) "▲ " else "▼ ") + tr("Remote-Klon (IP : Port) hinzufügen"), fontSize = 12.sp, color = b.blue, modifier = Modifier.clickable { addOpen = !addOpen })
+        // ---- Aktionen (aufklappbar)
+        Spacer(Modifier.height(8.dp))
+        Text((if (addOpen) "▲ " else "") + tr(ADD_REMOTE_TOGGLE), fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.semantics { contentDescription = ADD_REMOTE_TOGGLE }.clickable { addOpen = !addOpen })
         if (addOpen) RemoteForm(app) { addOpen = false }
+        Spacer(Modifier.height(4.dp))
+        Text((if (buildOpen) "▲ " else "") + tr(BUILD_CLONE_TOGGLE), fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.semantics { contentDescription = BUILD_CLONE_TOGGLE }.clickable { buildOpen = !buildOpen })
+        if (buildOpen) SecureCloneBuildForm(app)
     }
 }
 
-/** Gefundene LAN-Instanz: Status und Feld für ihren Token (einmalig, wird als Remote-Klon gespeichert). */
+/** Eine Zeile der Klon-Liste mit Kennzeichnung, ✎/✕ und aufklappbaren Details + Admin. */
+@Composable
+private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) -> Unit) {
+    val b = LocalBauhaus.current
+    var open by remember(e.url) { mutableStateOf(false) }
+    val p = e.peer
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CLONE_ROW + e.name }) {
+        Box(Modifier.size(8.dp).background(if (p == null) b.muted else b.green))
+        Spacer(Modifier.width(6.dp))
+        Text(e.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Text("  " + e.badge(), fontSize = 11.sp, color = if (e.kind == PeerKind.SECURE) b.red else b.muted, maxLines = 1)
+        Text("  " + if (p == null) tr("nicht erreichbar") else tr("verbunden") + (if (!p.ready) " · " + tr("beschäftigt") else "") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp,
+            color = if (p != null) b.green else b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (e.secure != null || p != null) Text(if (open) " ▾" else " ▸", fontSize = 12.sp, color = b.blue,
+            modifier = Modifier.semantics { contentDescription = CLONE_EXPAND + e.name }.clickable { open = !open })
+        e.remote?.let { r -> Text(" ✎", fontSize = 12.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }.clickable { onEdit(r) }) }
+        if (e.deletable) Text(" ✕", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = CLONE_DELETE + e.name }.clickable { app.deleteClone(e) })
+    }
+    p?.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.hostname ?: p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+        color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp)) }
+    if (open) Column(Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().border(1.dp, b.muted.copy(alpha = 0.4f)).padding(8.dp)) {
+        e.secure?.let { SecureCloneDetails(it) }
+        if (p != null) CloneAdminPanel(app, e.name, p)
+    }
+}
+
+/** Admin für einen verbundenen Klon: Status (live), Befehl senden (mit Ausgabe), Klon beenden (zweiter Klick bestätigt). */
+@Composable
+private fun CloneAdminPanel(app: Claudia, name: String, p: Peer) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var status by remember(p.url) { mutableStateOf<String?>(null) }
+    var execOpen by remember(p.url) { mutableStateOf(false) }
+    var cmd by remember(p.url) { mutableStateOf("") }
+    var output by remember(p.url) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var busy by remember(p.url) { mutableStateOf(false) }
+    var confirmKill by remember(p.url) { mutableStateOf(false) }
+    Text(tr("ADMIN"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        OutlinedButton(onClick = { busy = true; scope.launch { status = runCatching { cloneStatusText(app.cloneStatus(p.id)) }.getOrElse { "✕ " + (it.message ?: "Fehler") }; busy = false } },
+            enabled = !busy, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.semantics { contentDescription = ADMIN_STATUS + name }) { Text(tr("Status"), fontSize = 11.sp) }
+        OutlinedButton(onClick = { execOpen = !execOpen }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.semantics { contentDescription = ADMIN_EXEC_OPEN + name }) { Text(tr("Befehl senden"), fontSize = 11.sp) }
+        OutlinedButton(onClick = {
+            if (!confirmKill) confirmKill = true
+            else { confirmKill = false; busy = true; scope.launch { output = runCatching { app.cloneShutdown(p.id); tr("Klon beendet.") to true }.getOrElse { ("✕ " + (it.message ?: "")) to false }; busy = false } }
+        }, enabled = !busy, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = b.red),
+            modifier = Modifier.semantics { contentDescription = ADMIN_SHUTDOWN + name }) { Text(tr(if (confirmKill) "Wirklich beenden?" else "Klon beenden"), fontSize = 11.sp) }
+    }
+    status?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.semantics { contentDescription = "Klon-Status" }) }
+    if (execOpen) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+        OutlinedTextField(cmd, { cmd = it }, singleLine = true, shape = Square, colors = fieldColors(), textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace),
+            placeholder = { Text("df -h", fontSize = 12.sp) }, modifier = Modifier.weight(1f).semantics { contentDescription = ADMIN_EXEC_INPUT + name })
+        Button(onClick = {
+            val c = cmd.trim(); if (c.isEmpty()) return@Button
+            busy = true
+            scope.launch {
+                output = runCatching { app.cloneExec(p.id, c) }.fold({ r ->
+                    (tr("Exit-Code {0}", r.optInt("exitCode")) + (if (r.optBoolean("timed_out")) " · " + tr("Zeitlimit") else "") + "\n" +
+                        r.optString("stdout").trimEnd() + (r.optString("stderr").takeIf { it.isNotBlank() }?.let { "\n" + it.trimEnd() } ?: "")) to (r.optInt("exitCode") == 0)
+                }, { ("✕ " + (it.message ?: "")) to false })
+                busy = false
+            }
+        }, enabled = !busy && cmd.isNotBlank(), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+            modifier = Modifier.semantics { contentDescription = ADMIN_EXEC_RUN + name }) { Text(tr("Ausführen"), fontSize = 11.sp) }
+    }
+    output?.let { (t, ok) -> Text(t, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (ok) MaterialTheme.colorScheme.onSurface else b.red, maxLines = 14,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Klon-Ausgabe" }) }
+}
+
+/** clone_status → kompakte Zeilen: Host/OS, Uptime, CPU, RAM, Platz, Restzeit. */
+internal fun cloneStatusText(s: org.json.JSONObject): String {
+    fun gb(v: Long) = "%.1f GB".format(v / 1_073_741_824.0)
+    val load = s.optJSONArray("cpu_load")?.let { a -> (0 until a.length()).joinToString(" ") { "%.2f".format(a.getDouble(it)) } } ?: "–"
+    return listOf(
+        "${s.optString("hostname")} · ${s.optString("os")}",
+        tr("Uptime {0} · CPU {1} ({2} Kerne)", s.optString("uptime", "–"), load, s.optInt("cpus")),
+        tr("RAM frei {0} von {1} · Platz frei {2} von {3}", gb(s.optLong("mem_free_bytes")), gb(s.optLong("mem_total_bytes")), gb(s.optLong("disk_free_bytes")), gb(s.optLong("disk_total_bytes"))),
+        tr("Restzeit {0} · Port {1} · {2}", s.optString("remaining", "–"), s.optInt("port"), s.optString("workspace")),
+    ).joinToString("\n")
+}
+
 @Composable
 private fun LanPairRow(app: Claudia, f: LanInstance) {
     val b = LocalBauhaus.current

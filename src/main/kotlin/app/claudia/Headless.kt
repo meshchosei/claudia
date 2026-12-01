@@ -102,6 +102,7 @@ object Headless {
         }
         val done = CountDownLatch(1)
         app.onExpired = { done.countDown() }
+        app.onRemoteShutdown = { done.countDown() }            // clone_shutdown: sauber beenden (Exit 0 → systemd startet nicht neu)
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { app.shutdown() }; done.countDown() })
         if (lock.expiresAt > 0) expiryWatch(lock) { done.countDown() }
         if (!lock.quiet) {
@@ -110,7 +111,7 @@ object Headless {
             out(info(app, o) + "Modell: ${app.model.value?.let { "${it.id} (${it.provider.label})" } ?: "noch keins erkannt"}\n")
         }
         done.await()
-        if (lock.expired()) { Thread.sleep(200); runCatching { app.shutdown() } }   // 403 noch ausliefern, dann sauber beenden
+        Thread.sleep(200); runCatching { app.shutdown() }       // 403 bzw. Antwort auf clone_shutdown noch ausliefern, dann sauber beenden
         return 0
     }
 

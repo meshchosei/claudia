@@ -73,18 +73,21 @@ class InstanceRegistry(
 }
 
 /** Wie eine Schwester-Instanz erreicht wird. */
-enum class PeerKind { LOCAL, LAN, REMOTE }
+/** SECURE = gebauter abgesicherter Headless-Klon (kein `claudia_hello`, Verbindung direkt per Bearer-MCP-Aufruf). */
+enum class PeerKind { LOCAL, LAN, REMOTE, SECURE }
 
 /** Ein Ziel für den Handshake: MCP-URL, Bearer-Token, Art; [expectedId] = bekannte Instanz-ID (lokal/LAN), sonst egal. */
 data class PeerTarget(val url: String, val token: String, val kind: PeerKind, val expectedId: String? = null, val label: String? = null)
 
 /** Eine per `claudia_hello` erkannte Schwester-Instanz. */
 data class Peer(val id: String, val port: Int, val model: String?, val workspace: String?, val status: String, val version: String?, val lastSeenMs: Long,
-                val url: String = "http://127.0.0.1:$port/mcp", val kind: PeerKind = PeerKind.LOCAL, val label: String? = null) {
+                val url: String = "http://127.0.0.1:$port/mcp", val kind: PeerKind = PeerKind.LOCAL, val label: String? = null,
+                /** Ablauf des Klon-Schlüssels (Epoch-ms, 0 = unbegrenzt/unbekannt) – aus clone_status. */
+                val expiresAt: Long = 0, val hostname: String? = null) {
     val ready: Boolean get() = status == STATUS_READY
     /** Host aus der URL (für Anzeige). */
     val host: String get() = runCatching { java.net.URI(url).host?.removeSurrounding("[", "]") }.getOrNull() ?: "?"
-    fun kindLabel(): String = when (kind) { PeerKind.LOCAL -> tr("lokal"); PeerKind.LAN -> tr("LAN"); PeerKind.REMOTE -> tr("Remote") }
+    fun kindLabel(): String = when (kind) { PeerKind.LOCAL -> tr("lokal"); PeerKind.LAN -> tr("LAN"); PeerKind.REMOTE -> tr("Remote"); PeerKind.SECURE -> tr("Abgesichert") }
 }
 
 const val STATUS_READY = "ready"
@@ -113,8 +116,38 @@ class PeerNetwork(
 
     fun targets(): List<PeerTarget> = (registry.others().map { PeerTarget(it.url, it.token, PeerKind.LOCAL, it.id) } + extra()).distinctBy { it.url }
 
-    /** Ein Ziel begrüßen → Peer (oder Fehler mit Klartext). Für „Testen“ in der Oberfläche. */
+    /**
+     * Ein Ziel begrüßen → Peer (oder Fehler mit Klartext). Für „Testen“ in der Oberfläche. Abgesicherte Klone (Tarnkappe,
+     * kein `claudia_hello`) und manuelle Remote-Klone, die nicht grüßen, werden direkt per Bearer-MCP-Aufruf verbunden.
+     */
     fun hello(t: PeerTarget): Peer {
+        if (t.kind == PeerKind.SECURE) return direct(t)
+        return try { greet(t) } catch (e: McpClient.McpError) {
+            if (t.kind == PeerKind.REMOTE && !e.unauthorized) direct(t) else throw e
+        } catch (e: IllegalStateException) { if (t.kind == PeerKind.REMOTE) direct(t) else throw e }
+    }
+
+    /**
+     * Direkt verbinden: `initialize` + `tools/list` mit `Authorization: Bearer <token>` – HTTP 200 = verbunden. Details
+     * (ID, Modell, Arbeitsordner, Restlaufzeit) aus `clone_status`, falls der Klon es anbietet.
+     */
+    fun direct(t: PeerTarget): Peer {
+        val c = McpClient(http, "claudia", t.url) { t.token }
+        val tools = c.listTools().map { it.name }
+        val s = if (CloneAdmin.STATUS in tools) runCatching { JSONObject(c.callTool(CloneAdmin.STATUS, JSONObject()).first) }.getOrNull() else null
+        val port = s?.optInt("port", -1)?.takeIf { it in 1..65535 } ?: runCatching { java.net.URI(t.url).port }.getOrDefault(-1).takeIf { it in 1..65535 } ?: 0
+        val id = s?.optString("instance_id")?.takeIf { it.matches(ID_RE) }
+            ?: ("remote-" + (runCatching { java.net.URI(t.url).host }.getOrNull() ?: "x").replace(Regex("[^a-z0-9]+"), "-") + "-$port").take(40)
+        clients[t.url] = c
+        return Peer(id, port, s?.optString("model")?.ifBlank { null }, s?.optString("workspace")?.ifBlank { null },
+            s?.optString("status")?.takeIf { it == STATUS_READY || it == STATUS_BUSY } ?: STATUS_READY, s?.optString("version")?.ifBlank { null }, now(),
+            url = t.url, kind = t.kind, label = t.label, expiresAt = s?.optLong("expires_at_ms") ?: 0, hostname = s?.optString("hostname")?.ifBlank { null })
+    }
+
+    /** Klon sofort aus der Liste nehmen (gelöscht). */
+    fun drop(url: String) { _peers.value = _peers.value.filter { it.url != url }; clients.remove(url) }
+
+    private fun greet(t: PeerTarget): Peer {
         val c = McpClient(http, "claudia", t.url) { t.token }
         val (text, err) = c.callTool("claudia_hello", selfInfo())
         if (err) error(runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: text)
@@ -148,12 +181,12 @@ class PeerNetwork(
     }
 
     /** Ein Werkzeug einer Schwester-Instanz aufrufen → JSON-Ergebnis; Fehler als Exception mit Klartext. */
-    suspend fun call(id: String, tool: String, args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun call(id: String, tool: String, args: JSONObject, timeoutMs: Long = 60_000): JSONObject = withContext(Dispatchers.IO) {
         val url = _peers.value.firstOrNull { it.id == id }?.url
         val c = url?.let { clients[it] }
             ?: targets().firstOrNull { it.expectedId == id }?.let { client(it) }
             ?: error("Instanz „$id“ nicht (mehr) erreichbar")
-        val (text, err) = c.callTool(tool, args)
+        val (text, err) = c.callTool(tool, args, timeoutMs)
         val o = runCatching { JSONObject(text) }.getOrElse { JSONObject().put("text", text) }
         if (err) error(o.optString("error", text))
         o

@@ -26,12 +26,13 @@ class McpClient(private val http: Http, val name: String, val url: String, priva
         put("MCP-Protocol-Version", PROTOCOL)
     }
 
-    private fun rpc(method: String, params: JSONObject? = null, notify: Boolean = false): JSONObject? {
+    private fun rpc(method: String, params: JSONObject? = null, notify: Boolean = false, timeoutMs: Long = 60_000): JSONObject? {
         val req = JSONObject().put("jsonrpc", "2.0").put("method", method)
         if (!notify) req.put("id", ids.getAndIncrement())
         params?.let { req.put("params", it) }
-        val r = http.post(url, req.toString(), headers(), timeoutMs = 60_000) ?: throw McpError("$name nicht erreichbar")
+        val r = http.post(url, req.toString(), headers(), timeoutMs = timeoutMs) ?: throw McpError("$name nicht erreichbar")
         r.headers["mcp-session-id"]?.let { sessionId = it }
+        if (r.status == 403 && r.body.contains("expired")) throw McpError("$name: Zeitlimit abgelaufen (403 expired)", unauthorized = true)
         if (r.status == 401 || r.status == 403) throw McpError("$name: Zugriff verweigert (Token fehlt oder falsch)", unauthorized = true)
         if (notify) return null
         if (r.status !in 200..299) throw McpError("$name: HTTP ${r.status}")
@@ -60,9 +61,9 @@ class McpClient(private val http: Http, val name: String, val url: String, priva
     }
 
     /** `tools/call` → zusammengefügter Text aller `content`-Teile; isError markiert Fehler. */
-    fun callTool(tool: String, args: JSONObject): Pair<String, Boolean> {
+    fun callTool(tool: String, args: JSONObject, timeoutMs: Long = 60_000): Pair<String, Boolean> {
         if (!initialized) initialize()
-        val res = rpc("tools/call", JSONObject().put("name", tool).put("arguments", args))!!
+        val res = rpc("tools/call", JSONObject().put("name", tool).put("arguments", args), timeoutMs = timeoutMs)!!
         val parts = res.optJSONArray("content") ?: JSONArray()
         val text = (0 until parts.length()).map { parts.getJSONObject(it) }.joinToString("\n") { p -> p.optString("text", p.toString()) }
         return text to res.optBoolean("isError", false)

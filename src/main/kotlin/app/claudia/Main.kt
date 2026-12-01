@@ -41,6 +41,8 @@ fun main(args: Array<String>) {
     val app = Claudia()
     // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken
     app.setLanguage(Lang.resolve(app.config.language))
+    // clone_shutdown (nur nach Freigabe durch den Menschen): Fenster schließen und beenden
+    app.onRemoteShutdown = { app.shutdown(); kotlin.system.exitProcess(0) }
     app.start()
     app.checkForUpdate()                                   // leise, einmalig, 4 s Timeout – nur bei neuerer Version ein Hinweis
     val systemDark = systemPrefersDark()

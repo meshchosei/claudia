@@ -18,6 +18,7 @@ import app.claudia.peer.CloneBuild
 import app.claudia.peer.RemoteInstance
 import app.claudia.peer.SecureCloneStore
 import app.claudia.ui.CLONE_COPY_TOKEN
+import app.claudia.ui.CLONE_EXPAND
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.Clip
@@ -97,9 +98,11 @@ class CloneServiceTest {
         var clip: String? = null; Clip.sink = { clip = it; true }
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
-        // Token kopieren in der Karte ABGESICHERTER HEADLESS-KLON
+        // Token kopieren in den aufgeklappten Details des Klons
+        onNodeWithContentDescription(CLONE_EXPAND + "claudia-clone-probe").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "probe").performScrollTo().performClick(); waitForIdle()
         assertEquals(secret, clip)
+        onNodeWithText("sudo ./claudia-clone-probe/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-probe").assertExists()
         // ✎ neben ✕ beim (nicht erreichbaren) Remote-Klon → Dialog mit Host/Port
         onNodeWithContentDescription(REMOTE_EDIT + r.url).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(REMOTE_PORT).performTextClearance()
@@ -114,7 +117,6 @@ class CloneServiceTest {
         assertEquals("http://127.0.0.1:47921/mcp", c.remotes.list.value.single().url)
         onNodeWithContentDescription(REMOTE_SAVE).assertDoesNotExist()
         onNodeWithContentDescription(REMOTE_EDIT + "http://127.0.0.1:47921/mcp").assertExists()
-        onNodeWithText("sudo ./claudia-clone-probe/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-probe").assertExists()
     }
 
     // ------------------------------------------------------------------ --daemon / --port

@@ -106,3 +106,40 @@ object CloneBuild {
         listOf("bash", File(src, SCRIPT).path, "--name", name, "--expires", if (expiresAt == 0L) "never" else expiresAt.toString(),
             "--arch", arch, "--out", out.path) + (if (deb) listOf("--deb") else emptyList())
 }
+
+/**
+ * Ein Eintrag der einheitlichen Klon-Liste: verbundene Schwester (lokal/LAN/Remote/abgesichert), gespeicherter
+ * Remote-Klon und gebauter abgesicherter Klon – zusammengeführt über die MCP-URL.
+ */
+data class CloneEntry(val name: String, val kind: PeerKind, val url: String, val peer: Peer? = null, val remote: RemoteInstance? = null,
+                      val secure: SecureClone? = null) {
+    val connected: Boolean get() = peer != null
+    /** Nur gespeicherte Klone lassen sich löschen (lokale/LAN-Schwestern verschwinden von selbst). */
+    val deletable: Boolean get() = remote != null || secure != null
+    val expiresAt: Long get() = secure?.expiresAt?.takeIf { it > 0 } ?: peer?.expiresAt ?: 0
+
+    /** Kennzeichnung: „Abgesichert · Restzeit 6 T 23 h“, „LAN“, „Remote“, „lokal“. */
+    fun badge(now: Long = System.currentTimeMillis()): String = when (kind) {
+        PeerKind.SECURE -> app.claudia.i18n.tr("Abgesichert") + " · " + when {
+            expiresAt <= 0 -> app.claudia.i18n.tr("unbegrenzt")
+            now >= expiresAt -> app.claudia.i18n.tr("abgelaufen")
+            else -> app.claudia.i18n.tr("Restzeit {0}", CloneAdmin.duration(expiresAt - now))
+        }
+        PeerKind.LAN -> app.claudia.i18n.tr("LAN"); PeerKind.REMOTE -> app.claudia.i18n.tr("Remote"); PeerKind.LOCAL -> app.claudia.i18n.tr("lokal")
+    }
+}
+
+object CloneList {
+    /** Alle Klone einmal: gespeicherte (Remote + gebaut) in ihrer Reihenfolge, dann verbundene lokale/LAN-Schwestern. */
+    fun of(peers: List<Peer>, remotes: List<RemoteInstance>, secure: List<SecureClone>): List<CloneEntry> {
+        val byUrl = secure.associateBy { it.url }
+        val saved = remotes.map { r ->
+            val s = byUrl[r.url]
+            CloneEntry(s?.pkg ?: r.name, if (s != null) PeerKind.SECURE else PeerKind.REMOTE, r.url, peers.firstOrNull { it.url == r.url }, r, s)
+        }
+        val orphans = secure.filter { s -> remotes.none { it.url == s.url } }.map { s -> CloneEntry(s.pkg, PeerKind.SECURE, s.url, peers.firstOrNull { it.url == s.url }, null, s) }
+        val known = (saved + orphans).map { it.url }.toSet()
+        val live = peers.filter { it.url !in known }.map { p -> CloneEntry(p.label ?: p.id, p.kind, p.url, p) }
+        return saved + orphans + live
+    }
+}
