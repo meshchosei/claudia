@@ -18,6 +18,9 @@ object Banner {
 
     fun version(): String = TEXT + "\nCLAUDiA ${AppVersion.NAME}\n"
 
+    /** Abgesicherter Klon: nur die Versionsnummer (keine Pfade, Token-Hinweise oder Optionen). */
+    fun quiet(): String = "CLAUDiA ${AppVersion.NAME}\n"
+
     fun help(): String = TEXT + """
         |
         |CLAUDiA ${AppVersion.NAME} – persönliche KI-Coding- & System-Schwester (Compose Desktop, bidirektionales MCP)
@@ -31,6 +34,7 @@ object Banner {
         |    --port <n>   MCP-Port (Standard 47920, belegt → nächster freier)
         |    --name <n>   Klon-Name/ID (z. B. mini-server)
         |    --local      nur 127.0.0.1 statt LAN
+        |    --bind-all   abgesicherter Klon: auf allen Schnittstellen statt nur 127.0.0.1
         |
         |MCP-Server für Claude Code: http://127.0.0.1:47920/mcp (Bearer-Token in der Seitenleiste)
         |Konfiguration: ~/.config/claudia/config.properties

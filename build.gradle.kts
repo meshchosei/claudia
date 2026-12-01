@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.Paths
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -28,6 +29,8 @@ val packagingJdk: String? = (findProperty("claudia.jdk") as String? ?: System.ge
  * (libgl1: braucht die Grafikbibliothek Skiko).
  */
 val debDepends = "libc6 (>= 2.31), libx11-6, libxext6, libxrender1, libxtst6, libxi6, libfreetype6, libfontconfig1, libgl1, xdg-utils"
+/** Abgesicherter Headless-Klon: ohne Oberfläche, nur die C-Bibliothek (AWT läuft headless). */
+val cloneDepends = "libc6 (>= 2.31)"
 /** Höchste glibc-Version, die die gebündelten Bibliotheken verlangen dürfen (Mint 20 / Ubuntu 20.04: 2.31). */
 val maxGlibc = "2.31"
 group = "app.claudia"
@@ -43,7 +46,54 @@ val generateVersion by tasks.registering {
         f.writeText("package app.claudia\n\nobject AppVersion {\n    const val NAME = \"$appVersion\"\n}\n")
     }
 }
-sourceSets { main { kotlin.srcDir(generateVersion) } }
+/**
+ * Abgesicherter Headless-Klon (Mietserver / SSH-Tunnel): `-PcloneSecret=<hex>` (256 Bit = 64 Hex-Zeichen, alternativ über
+ * Umgebungsvariable ORG_GRADLE_PROJECT_cloneSecret, damit der Schlüssel nicht in der Prozessliste steht),
+ * `-PcloneExpiresAt=<epochMillis>` (0 = unbegrenzt), `-PcloneStealth=true` (Terminal zeigt nur die Version) und
+ * `-PcloneName=<name>` (Paketname claudia-clone-<name>). Ohne diese Properties ist EmbeddedSecurity inaktiv (normale App).
+ * Das Skript build-secure-clone.sh baut Klone in einer Arbeitskopie – der Schlüssel landet nie im build/ dieses Ordners.
+ */
+val cloneSecret: String = (findProperty("cloneSecret") as String?)?.trim().orEmpty()
+val cloneExpiresAt: Long = (findProperty("cloneExpiresAt") as String?)?.trim()?.ifEmpty { null }?.let {
+    it.toLongOrNull()?.takeIf { v -> v >= 0 } ?: throw GradleException("cloneExpiresAt: Epoch-Millisekunden ≥ 0 erwartet (0 = unbegrenzt)")
+} ?: 0L
+val cloneStealth: Boolean = (findProperty("cloneStealth") as String?)?.trim()?.lowercase() == "true"
+val cloneName: String? = (findProperty("cloneName") as String?)?.trim()?.ifEmpty { null }?.also {
+    if (!Regex("^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$").matches(it)) throw GradleException("cloneName: 3–40 Zeichen a–z, 0–9, - (z. B. hetzner-1)")
+}
+if (cloneSecret.isNotEmpty() && !Regex("^[A-Za-z0-9_-]{32,128}$").matches(cloneSecret))
+    throw GradleException("cloneSecret: 32–128 Zeichen [A-Za-z0-9_-] (empfohlen: 64 Hex-Zeichen = 256 Bit)")
+/** Paket-/Startername: claudia bzw. claudia-clone-<name>. */
+val pkgName = cloneName?.let { "claudia-clone-$it" } ?: "claudia"
+
+val generateEmbeddedSecurity by tasks.registering {
+    val out = layout.buildDirectory.dir("generated/security/kotlin")
+    // Schlüssel nur als Hash in den Task-Eingaben (Gradle-Cache), die Datei selbst enthält ihn natürlich
+    inputs.property("secretHash", if (cloneSecret.isEmpty()) "" else MessageDigest.getInstance("SHA-256")
+        .digest(cloneSecret.toByteArray()).joinToString("") { "%02x".format(it) })
+    inputs.property("expiresAt", cloneExpiresAt)
+    inputs.property("stealth", cloneStealth)
+    outputs.dir(out)
+    doLast {
+        val f = out.get().file("app/claudia/EmbeddedSecurity.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText("""
+            |package app.claudia
+            |
+            |/** Generiert von build.gradle.kts (generateEmbeddedSecurity) – nicht von Hand ändern. */
+            |object EmbeddedSecurity {
+            |    /** Eincompilierter MCP-Schlüssel; leer = normale CLAUDiA (eigenes Zufalls-Token). */
+            |    const val SECRET: String = "$cloneSecret"
+            |    /** Ablauf in Epoch-Millisekunden; 0 = unbegrenzt. */
+            |    const val EXPIRES_AT: Long = ${cloneExpiresAt}L
+            |    /** Stiller Modus: Terminal zeigt nur die Versionsnummer. */
+            |    const val STEALTH: Boolean = $cloneStealth
+            |    val lock: app.claudia.core.SecureLock get() = app.claudia.core.SecureLock(SECRET.ifEmpty { null }, EXPIRES_AT, STEALTH)
+            |}
+            |""".trimMargin())
+    }
+}
+sourceSets { main { kotlin.srcDir(generateVersion); kotlin.srcDir(generateEmbeddedSecurity) } }
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -70,17 +120,18 @@ compose.desktop {
     application {
         mainClass = "app.claudia.MainKt"
         jvmArgs += listOf("-Dfile.encoding=UTF-8", "-Dsun.java2d.uiScale.enabled=true")
+        if (cloneName != null) jvmArgs += "-Djava.awt.headless=true"            // Klon: ohne Display
         nativeDistributions {
             packagingJdk?.let { javaHome = it }
             targetFormats(TargetFormat.Deb)
-            packageName = "claudia"
+            packageName = pkgName
             packageVersion = appVersion
             description = "CLAUDiA – persönliche KI-Coding- & System-Schwester mit bidirektionalem MCP"
             vendor = "CLAUDiA"
             // jlink: java.net.http (LLM), jdk.httpserver (MCP-Server), jdk.crypto.ec (HTTPS zu OpenRouter)
             modules("java.net.http", "jdk.httpserver", "jdk.crypto.ec", "jdk.unsupported", "java.naming", "java.sql", "java.management", "java.instrument")
             linux {
-                packageName = "claudia"
+                packageName = pkgName
                 debPackageVersion = appVersion
                 debMaintainer = "claudia@localhost"
                 appCategory = "devel"
@@ -98,8 +149,9 @@ val renameDeb by tasks.registering {
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     doLast {
         val dir = debDir.get().asFile
-        val src = dir.listFiles { f -> f.name.endsWith(".deb") && f.name != "claudia_${appVersion}_amd64.deb" }?.maxByOrNull { it.lastModified() } ?: return@doLast
-        val dst = File(dir, "claudia_${appVersion}_amd64.deb")
+        val target = "${pkgName}_${appVersion}_amd64.deb"
+        val src = dir.listFiles { f -> f.name.startsWith("${pkgName}_") && f.name.endsWith(".deb") && f.name != target }?.maxByOrNull { it.lastModified() } ?: return@doLast
+        val dst = File(dir, target)
         dst.delete(); src.renameTo(dst)
         println("Debian-Paket: ${dst.absolutePath}")
     }
@@ -119,11 +171,13 @@ val finishDeb by tasks.registering {
             val out = p.inputStream.bufferedReader().readText()
             check(p.waitFor() == 0) { "${cmd.joinToString(" ")} fehlgeschlagen:\n$out" }
         }
-        val deb = File(debDir.get().asFile, "claudia_${appVersion}_amd64.deb")
+        val deb = File(debDir.get().asFile, "${pkgName}_${appVersion}_amd64.deb")
         check(deb.isFile) { "Kein Paket: $deb" }
         val root = stage.get().asFile.apply { deleteRecursively(); mkdirs() }
         sh("dpkg-deb", "-R", deb.path, root.path)
 
+        // Abgesicherter Klon: Server ohne Desktop – kein Menüeintrag, kein Icon, nur der Befehl claudia-clone-<name>
+        if (cloneName == null) {
         File(root, "usr/share/applications").mkdirs()
         File(root, "usr/share/applications/claudia.desktop").writeText(
             """
@@ -141,12 +195,13 @@ val finishDeb by tasks.registering {
             """.trimIndent() + "\n")
         val icon = project.file("packaging/claudia.png")
         listOf("usr/share/icons/hicolor/256x256/apps/claudia.png", "usr/share/pixmaps/claudia.png").forEach { icon.copyTo(File(root, it), overwrite = true) }
+        }
         // Befehl `claudia` im PATH: /usr/local/bin (gewünscht) und /usr/bin (falls /usr/local/bin nicht im PATH ist).
         // Wiederholbar: auch ein schon vervollständigtes Paket (packageDeb aktuell) erneut bearbeiten.
-        listOf("usr/bin/claudia", "usr/local/bin/claudia").forEach { p ->
+        listOf("usr/bin/$pkgName", "usr/local/bin/$pkgName").forEach { p ->
             File(root, p).parentFile.mkdirs()
             Files.deleteIfExists(File(root, p).toPath())
-            Files.createSymbolicLink(File(root, p).toPath(), Paths.get("/opt/claudia/bin/claudia"))
+            Files.createSymbolicLink(File(root, p).toPath(), Paths.get("/opt/$pkgName/bin/$pkgName"))
         }
 
         val refresh = """
@@ -165,7 +220,7 @@ val finishDeb by tasks.registering {
         val kib = root.walkTopDown().filter { it.isFile && !it.path.contains("/DEBIAN/") }.sumOf { it.length() } / 1024
         val control = File(root, "DEBIAN/control")
         control.writeText(control.readText().replace(Regex("""(?m)^Installed-Size: \d+"""), "Installed-Size: $kib")
-            .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends): .*\n"""), "").trimEnd() + "\nDepends: $debDepends\n")
+            .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends): .*\n"""), "").trimEnd() + "\nDepends: ${if (cloneName == null) debDepends else cloneDepends}\n")
 
         // glibc-Bedarf der gebündelten Bibliotheken prüfen: höher als [maxGlibc] → startet auf älteren Distributionen nicht
         val need = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".so") || it.parentFile.name == "bin") }.flatMap { f ->
@@ -186,3 +241,50 @@ val finishDeb by tasks.registering {
     }
 }
 afterEvaluate { tasks.findByName("packageDeb")?.finalizedBy(renameDeb, finishDeb) }
+
+/**
+ * `cloneDist`: abgesicherter Headless-Klon als build/clone/claudia-clone-<name>.tar.gz – Programm-Jars (ohne Skia-Grafik),
+ * Startskript bin/claudia-clone-<name> und bei amd64 die gebündelte Java-Laufzeit (passt sie nicht zur glibc des Servers,
+ * nimmt das Skript das System-Java ≥ 17). arm64: nur System-Java (`apt install openjdk-17-jre-headless`).
+ * Aufruf über build-secure-clone.sh (Arbeitskopie, Schlüssel aus der Umgebung).
+ */
+val cloneArch: String = ((findProperty("cloneArch") as String?)?.trim()?.ifEmpty { null } ?: "amd64").also {
+    if (it !in listOf("amd64", "arm64")) throw GradleException("cloneArch: amd64 oder arm64")
+}
+val cloneLauncher by tasks.registering {
+    val out = layout.buildDirectory.dir("clone-bin")
+    inputs.property("pkg", pkgName)
+    outputs.dir(out)
+    doLast {
+        val f = out.get().file(pkgName).asFile
+        f.parentFile.mkdirs()
+        f.writeText("""
+            |#!/bin/sh
+            |# Abgesicherter CLAUDiA-Headless-Klon ($pkgName) – MCP nur mit eincompiliertem Schlüssel, standardmäßig nur 127.0.0.1
+            |D=${'$'}(cd "${'$'}(dirname "${'$'}(readlink -f "${'$'}0")")/.." && pwd)
+            |J="${'$'}D/runtime/bin/java"
+            |if [ ! -x "${'$'}J" ] || ! "${'$'}J" -version >/dev/null 2>&1; then
+            |  J=java
+            |  command -v java >/dev/null 2>&1 || { echo "Java 17+ fehlt (z. B. apt install openjdk-17-jre-headless)" >&2; exit 1; }
+            |fi
+            |exec "${'$'}J" -Djava.awt.headless=true -Dfile.encoding=UTF-8 -cp "${'$'}D/lib/*" app.claudia.MainKt --headless "${'$'}@"
+            |""".trimMargin())
+        f.setExecutable(true, false)
+    }
+}
+val cloneDist by tasks.registering(Tar::class) {
+    group = "distribution"
+    description = "Abgesicherter Headless-Klon als .tar.gz (braucht -PcloneName und cloneSecret)"
+    doFirst { if (cloneName == null || cloneSecret.isEmpty()) throw GradleException("cloneDist braucht -PcloneName=<name> und cloneSecret") }
+    archiveFileName.set("$pkgName.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("clone"))
+    compression = Compression.GZIP
+    into(pkgName) {
+        into("lib") {
+            from(tasks.named("jar"))
+            from(configurations.runtimeClasspath.map { cp -> cp.filter { !it.name.startsWith("skiko-awt-runtime") } })
+        }
+        into("bin") { from(cloneLauncher); fileMode = "755".toInt(8) }
+        if (cloneArch == "amd64") into("runtime") { from(tasks.named("createRuntimeImage")) }
+    }
+}

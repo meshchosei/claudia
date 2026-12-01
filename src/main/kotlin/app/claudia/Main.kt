@@ -25,11 +25,18 @@ import java.awt.Dimension
 import java.io.File
 import javax.swing.JFileChooser
 
+/** Text für `--help`/`-h`/`--version` (null = keine dieser Optionen); im abgesicherten Klon nur die Versionsnummer. */
+fun cliText(args: Array<String>, lock: app.claudia.core.SecureLock = EmbeddedSecurity.lock): String? = when {
+    "--help" in args || "-h" in args -> if (lock.quiet) Banner.quiet() else Banner.help()
+    "--version" in args -> if (lock.quiet) Banner.quiet() else Banner.version()
+    else -> null
+}
+
 fun main(args: Array<String>) {
-    if ("--help" in args || "-h" in args) { Banner.print(Banner.help()); return }
-    if ("--version" in args) { Banner.print(Banner.version()); return }
+    cliText(args)?.let { Banner.print(it); return }
     if ("--selftest" in args) { kotlin.system.exitProcess(SelfTest.run()) }
-    if ("--headless" in args) { kotlin.system.exitProcess(Headless.run(args)) }
+    // abgesicherter Klon: immer ohne Fenster (Mietserver haben kein Display)
+    if ("--headless" in args || EmbeddedSecurity.lock.active) { kotlin.system.exitProcess(Headless.run(args)) }
     Banner.print(Banner.startText())
     val app = Claudia()
     // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken

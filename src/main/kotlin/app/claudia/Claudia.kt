@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import app.claudia.core.SecureLock
 import java.io.File
 import java.time.Instant
 
@@ -95,7 +96,13 @@ class Claudia(
     private val forceLan: Boolean = false,
     /** „Prüfen“ im Konfig-Editor (Tests: mit eigener Umgebung/PATH). */
     configChecker: ConfigChecker? = null,
+    /** Abgesicherter Headless-Klon (eincompilierter Schlüssel/Ablauf); normale Builds: [SecureLock.NONE]. */
+    val lock: SecureLock = EmbeddedSecurity.lock,
+    /** Abgesicherter Klon: `--bind-all` = auf allen Schnittstellen statt nur 127.0.0.1. */
+    private val bindAll: Boolean = false,
 ) {
+    /** Abgesicherter Klon: Zeitlimit abgelaufen (eine Anfrage wurde mit 403 abgelehnt) – Headless beendet sich dann. */
+    @Volatile var onExpired: () -> Unit = {}
     val history = History()
 
     // ---- Modelle
@@ -165,7 +172,7 @@ class Claudia(
     val lan = app.claudia.peer.LanDiscovery(instances.selfId, ::lanAnnounce, ::team)
 
     /** Eigene Ankündigung – nur im LAN-Modus bei laufendem Server (sonst wäre die Instanz von außen gar nicht erreichbar). */
-    private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (!server.running || !server.boundLan) null else
+    private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (lock.active || !server.running || !server.boundLan) null else
         app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
             if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis())
 
@@ -181,6 +188,7 @@ class Claudia(
     /** LAN-Modus umschalten: Server neu binden (0.0.0.0 bzw. 127.0.0.1) und Instanz-Eintrag aktualisieren. */
     fun setLanMode(on: Boolean) {
         config.lanMode = on
+        if (lock.active) return                                // abgesicherter Klon: Bindung nur über --bind-all
         runCatching { server.restart(); instances.register(server.actualPort, config.mcpToken) }
             .onFailure { history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message)) }
         history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("LAN-Modus an: erreichbar unter {0} (Bearer-Token nötig)", lanUrl() ?: "0.0.0.0:${server.actualPort}")
@@ -233,7 +241,14 @@ class Claudia(
     private val llm: ChatBackend = fallback
     val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
 
-    val server = McpServer({ config.mcpToken }, ::servedTools, mcpPort, lan = { forceLan || config.lanMode }, extraTokens = { listOfNotNull(team()?.token) })
+    /**
+     * Abgesicherter Klon: ausschließlich der eincompilierte Schlüssel (es wird kein eigenes Token erzeugt), kein Team-Token,
+     * nur 127.0.0.1 (für `ssh -L`), außer mit `--bind-all`.
+     */
+    val server = McpServer({ lock.secret ?: config.mcpToken }, ::servedTools, mcpPort,
+        lan = { if (lock.active) bindAll else forceLan || config.lanMode },
+        extraTokens = { if (lock.active) emptyList() else listOfNotNull(team()?.token) },
+        lock = lock, onExpired = { onExpired() })
 
     // ------------------------------------------------------------------ Start & Erkennung
 
@@ -265,7 +280,7 @@ class Claudia(
         scope.launch { refreshMcp() }
         startHealthSchedule()
         peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
-        lan.start()
+        if (!lock.active) lan.start()                          // abgesicherter Klon: keine UDP-Broadcasts (Rechenzentrum)
         // Neue LAN-Instanzen melden; Team-Mitglieder sofort koppeln
         lanJob = scope.launch {
             var known = emptySet<String>()
@@ -288,7 +303,8 @@ class Claudia(
             history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message))
             return false
         }
-        runCatching { instances.register(server.actualPort, config.mcpToken) }
+        // abgesicherter Klon: Schlüssel nicht ins Instanz-Verzeichnis schreiben
+        if (!lock.active) runCatching { instances.register(server.actualPort, config.mcpToken) }
         if (server.port != 0 && server.actualPort != server.port)
             history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server auf Port {0} (Port {1} belegt – weiterer CLAUDiA-Klon läuft)", server.actualPort, server.port))
         return true
@@ -582,6 +598,64 @@ class Claudia(
             finally { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ Abgesicherte Headless-Klone bauen
+
+    /** Gebaute abgesicherte Klone (Schlüssel, Ablauf, Tunnel-Port) – `secure_clones.json`, Rechte 0600. */
+    val secureClones = app.claudia.peer.SecureCloneStore(File(config.dir, "secure_clones.json"))
+    /** Baut das Paket (Tests: Fake ohne Gradle). */
+    @Volatile var cloneRunner: app.claudia.peer.CloneBuild.Runner = app.claudia.peer.CloneBuild.PROCESS
+
+    data class CloneBuildState(val running: Boolean = false, val log: List<String> = emptyList(), val done: app.claudia.peer.SecureClone? = null, val error: String? = null)
+    private val _cloneBuild = MutableStateFlow(CloneBuildState())
+    val cloneBuild: StateFlow<CloneBuildState> = _cloneBuild
+
+    /**
+     * „Abgesicherten Headless-Klon bauen“: 256-Bit-Schlüssel erzeugen, `build-secure-clone.sh` aus den Quellen aufrufen
+     * (Schlüssel nur über die Umgebung) und bei Erfolg Schlüssel + Ablauf in `secure_clones.json` sowie als Remote-Klon
+     * über den SSH-Tunnel (`127.0.0.1:<lokaler Port>`) speichern – nur diese CLAUDiA kennt den Schlüssel.
+     * Fehler (Name, Quellen fehlen) → null und Meldung in [cloneBuild].
+     */
+    fun buildSecureClone(name: String, expiry: app.claudia.peer.CloneBuild.Expiry, arch: String, deb: Boolean,
+                         out: File = File(System.getProperty("user.home"), "claudia-clones"), now: Long = System.currentTimeMillis()): Job? {
+        if (_cloneBuild.value.running) return null
+        val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
+        val id = runCatching { Headless.instanceId(name) }.getOrElse { return fail(tr("Name: mindestens 3 Zeichen (a–z, 0–9, -)")) }
+        if (arch !in app.claudia.peer.CloneBuild.ARCHS) return fail(tr("Unbekannte Architektur: {0}", arch))
+        if (deb && arch != "amd64") return fail(tr(".deb gibt es nur für amd64"))
+        val src = app.claudia.peer.CloneBuild.sourceDir(config)
+            ?: return fail(tr("CLAUDiA-Quellen mit {0} nicht gefunden – clone_source_dir in config.properties setzen", app.claudia.peer.CloneBuild.SCRIPT))
+        val secret = SecureLock.newSecret()
+        val expiresAt = expiry.at(now)
+        val cmd = app.claudia.peer.CloneBuild.command(src, id, expiresAt, arch, deb, out)
+        _cloneBuild.value = CloneBuildState(running = true, log = listOf(tr("Baue claudia-clone-{0} ({1}) …", id, arch)))
+        return scope.launch(Dispatchers.IO) {
+            val packages = mutableListOf<String>()
+            val code = runCatching {
+                cloneRunner.run(cmd, mapOf("CLONE_SECRET" to secret), src) { line ->
+                    if (line.startsWith("PAKET: ")) packages += line.removePrefix("PAKET: ").trim()
+                    if (!line.startsWith("SCHLÜSSEL")) _cloneBuild.update { it.copy(log = (it.log + line).takeLast(40)) }
+                }
+            }.getOrElse { _cloneBuild.update { s -> s.copy(log = s.log + (it.message ?: it.toString())) }; -1 }
+            if (code != 0 || packages.isEmpty()) {
+                _cloneBuild.update { it.copy(running = false, error = tr("Bau fehlgeschlagen (Exit-Code {0})", code)) }
+                return@launch
+            }
+            val c = app.claudia.peer.SecureClone(id, secret, expiresAt, arch, secureClones.list.value.firstOrNull { it.name == id }?.localPort
+                ?: secureClones.nextLocalPort(), packages = packages, createdMs = now)
+            secureClones.add(c)
+            remotes.add(app.claudia.peer.RemoteInstance("127.0.0.1", c.localPort, secret, "${c.pkg} (SSH-Tunnel)"))
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Abgesicherter Klon {0} gebaut: {1} · Tunnel: {2}", c.pkg, packages.joinToString(), c.sshCommand))
+            _cloneBuild.update { it.copy(running = false, done = c) }
+        }
+    }
+
+    /** Gebauten Klon vergessen (Schlüssel und Remote-Eintrag löschen). */
+    fun forgetSecureClone(name: String) {
+        secureClones.list.value.firstOrNull { it.name == name }?.let { c -> remotes.remove(c.url) }
+        secureClones.remove(name)
+        _cloneBuild.update { if (it.done?.name == name) CloneBuildState() else it }
     }
 
     // ------------------------------------------------------------------ Setup exportieren/importieren

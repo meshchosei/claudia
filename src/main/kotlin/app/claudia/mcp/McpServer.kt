@@ -1,5 +1,6 @@
 package app.claudia.mcp
 
+import app.claudia.core.SecureLock
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
@@ -24,7 +25,12 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
                 private val lan: () -> Boolean = { false },
                 /** Weitere gültige Bearer-Tokens (z. B. Team-Token aus dem LAN-Team-Secret). */
                 private val extraTokens: () -> List<String> = { emptyList() },
-                private val now: () -> Long = System::currentTimeMillis) {
+                private val now: () -> Long = System::currentTimeMillis,
+                /** Abgesicherter Klon: nur der eincompilierte Schlüssel, nach Ablauf 403 (expired). */
+                private val lock: SecureLock = SecureLock.NONE,
+                /** Wird einmal aufgerufen, sobald eine Anfrage nach Ablauf eintrifft (Klon beendet sich). */
+                private val onExpired: () -> Unit = {}) {
+    private val expiredSignalled = java.util.concurrent.atomic.AtomicBoolean(false)
     private var server: HttpServer? = null
     val actualPort: Int get() = server?.address?.port ?: port
     val running: Boolean get() = server != null
@@ -65,14 +71,21 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
     }
 
     private fun handle(ex: HttpExchange) {
+        if (lock.expired(now())) {
+            send(ex, 403, """{"error":"expired"}""")
+            if (expiredSignalled.compareAndSet(false, true)) onExpired()
+            return
+        }
         val origin = ex.requestHeaders.getFirst("Origin")
         if (origin != null && !Regex("""^https?://(127\.0\.0\.1|localhost|\[::1])(:\d+)?$""").matches(origin)) return send(ex, 403, """{"error":"origin"}""")
         val from = ex.remoteAddress?.address?.hostAddress ?: "?"
         if (blocked(from)) return send(ex, 429, """{"error":"too many failed attempts"}""")
         val header = ex.requestHeaders.getFirst("Authorization")
-        if (!authorized(header, token()) && extraTokens().none { authorized(header, it) }) {
+        val ok = if (lock.active) lock.check(header, now()) == SecureLock.Verdict.OK
+            else authorized(header, token()) || extraTokens().any { authorized(header, it) }
+        if (!ok) {
             fail(from)
-            ex.responseHeaders.add("WWW-Authenticate", "Bearer realm=\"claudia\"")
+            ex.responseHeaders.add("WWW-Authenticate", if (lock.quiet) "Bearer" else "Bearer realm=\"claudia\"")
             return send(ex, 401, """{"error":"unauthorized"}""")
         }
         when (ex.requestMethod) {

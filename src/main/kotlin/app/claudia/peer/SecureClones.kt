@@ -1,0 +1,99 @@
+package app.claudia.peer
+
+import app.claudia.core.Config
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+
+/**
+ * Ein gebauter abgesicherter Headless-Klon: eincompilierter Schlüssel, Ablauf, Ziel-Architektur und der lokale Port,
+ * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -N -L <localPort>:127.0.0.1:<remotePort> …`).
+ */
+data class SecureClone(val name: String, val secret: String, val expiresAt: Long, val arch: String, val localPort: Int,
+                       val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis()) {
+    val pkg: String get() = "claudia-clone-$name"
+    val url: String get() = "http://127.0.0.1:$localPort/mcp"
+    fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
+    /** Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). */
+    val sshCommand: String get() = "ssh -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
+    /** Startbefehl auf dem Server. */
+    val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort"
+
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
+        .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs)
+
+    companion object {
+        fun parse(o: JSONObject): SecureClone? = runCatching {
+            SecureClone(o.getString("name"), o.getString("secret"), o.optLong("expires_at"), o.optString("arch", "amd64"), o.getInt("local_port"),
+                o.optInt("remote_port", 47920), o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                o.optLong("created_ms"))
+        }.getOrNull()
+    }
+}
+
+/** Dauerhafte Liste der gebauten Klone in `~/.config/claudia/secure_clones.json` (enthält Schlüssel → Rechte 0600). */
+class SecureCloneStore(val file: File) {
+    private val _list = MutableStateFlow(load())
+    val list: StateFlow<List<SecureClone>> = _list
+
+    private fun load(): List<SecureClone> = runCatching {
+        val a = JSONObject(file.readText()).getJSONArray("clones")
+        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(SecureClone::parse) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized private fun save() {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, ".${file.name}.tmp")
+        tmp.writeText("")
+        runCatching { Files.setPosixFilePermissions(tmp.toPath(), PosixFilePermissions.fromString("rw-------")) }
+        tmp.writeText(JSONObject().put("clones", JSONArray(_list.value.map { it.toJson() })).toString(2))
+        if (!tmp.renameTo(file)) { file.writeText(tmp.readText()); tmp.delete() }
+        runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
+    }
+
+    /** Nächster freier lokaler Tunnel-Port ab [FIRST_LOCAL_PORT] (außerhalb der CLAUDiA-Ports 47920..47929). */
+    fun nextLocalPort(): Int = generateSequence(FIRST_LOCAL_PORT) { it + 1 }.first { p -> _list.value.none { it.localPort == p } }
+
+    @Synchronized fun add(c: SecureClone) { _list.value = _list.value.filter { it.name != c.name } + c; save() }
+    @Synchronized fun remove(name: String) { _list.value = _list.value.filter { it.name != name }; save() }
+
+    companion object { const val FIRST_LOCAL_PORT = 47950 }
+}
+
+/**
+ * „Abgesicherten Headless-Klon bauen“: ruft `build-secure-clone.sh` aus den CLAUDiA-Quellen auf (Schlüssel über die
+ * Umgebungsvariable CLONE_SECRET, nie als Argument) und liest die `PAKET:`-Zeilen der Ausgabe.
+ */
+object CloneBuild {
+    const val SCRIPT = "build-secure-clone.sh"
+    val ARCHS = listOf("amd64", "arm64")
+
+    enum class Expiry(val label: String, val ms: Long) {
+        NEVER("Unbegrenzt", 0), HOUR("1 Stunde", 3_600_000), DAY("24 Stunden", 86_400_000),
+        WEEK("7 Tage", 7 * 86_400_000L), MONTH("30 Tage", 30 * 86_400_000L);
+        fun at(now: Long): Long = if (ms == 0L) 0 else now + ms
+    }
+
+    /** Führt einen Befehl aus; jede Ausgabezeile an [onLine]; Rückgabe = Exit-Code. Tests ersetzen ihn. */
+    fun interface Runner { fun run(cmd: List<String>, env: Map<String, String>, dir: File, onLine: (String) -> Unit): Int }
+
+    val PROCESS = Runner { cmd, env, dir, onLine ->
+        val p = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true).apply { environment().putAll(env) }.start()
+        p.outputStream.close()
+        p.inputStream.bufferedReader().useLines { it.forEach(onLine) }
+        p.waitFor()
+    }
+
+    /** Quellordner: `clone_source_dir` in config.properties, sonst ~/claudia – gültig nur mit Skript und build.gradle.kts. */
+    fun sourceDir(config: Config, home: File = File(System.getProperty("user.home"))): File? =
+        (config["clone_source_dir"]?.trim()?.takeIf { it.isNotEmpty() }?.let(::File) ?: File(home, "claudia"))
+            .takeIf { File(it, SCRIPT).isFile && File(it, "build.gradle.kts").isFile }
+
+    fun command(src: File, name: String, expiresAt: Long, arch: String, deb: Boolean, out: File): List<String> =
+        listOf("bash", File(src, SCRIPT).path, "--name", name, "--expires", if (expiresAt == 0L) "never" else expiresAt.toString(),
+            "--arch", arch, "--out", out.path) + (if (deb) listOf("--deb") else emptyList())
+}

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
 import app.claudia.core.SetupBackup
+import app.claudia.peer.CloneBuild
 import app.claudia.Claudia.SettingsPage
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
@@ -176,7 +177,7 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                         when (page) {
                             SettingsPage.MODELS -> ModelNotesCard(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
-                            SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app); SetupSection(app) }
+                            SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app); SecureCloneSection(app); SetupSection(app) }
                             SettingsPage.SECURITY -> SecuritySection(app)
                         }
                     }
@@ -288,5 +289,92 @@ internal fun SetupSection(app: Claudia) {
             }, shape = Square, modifier = Modifier.semantics { contentDescription = SETUP_IMPORT }) { Text(tr(SETUP_IMPORT), fontSize = 12.sp) }
         }
         msg?.let { (m, ok) -> Spacer(Modifier.height(6.dp)); Text(m, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.semantics { contentDescription = "Setup-Meldung" }) }
+    }
+}
+
+const val CLONE_NAME = "Klon-Name"
+const val CLONE_BUILD = "Abgesicherten Headless-Klon bauen"
+const val CLONE_DEB = "Zusätzlich .deb"
+/** Präfixe der Auswahl-Chips (Zeitlimit/Architektur) für Tests. */
+const val CLONE_EXPIRY = "Zeitlimit: "
+const val CLONE_ARCH = "Architektur: "
+const val CLONE_FORGET = "Klon vergessen: "
+
+/** Auswahl-Chip im Bauhaus-Stil (eckig, gefüllt wenn gewählt). */
+@Composable
+private fun PickChip(text: String, selected: Boolean, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Box(Modifier.semantics { contentDescription = desc; this.selected = selected }.alpha(if (enabled) 1f else 0.4f)
+        .border(1.5.dp, if (selected) b.accent else b.muted).background(if (selected) b.accent else Color.Transparent)
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp)) {
+        Text(text, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = if (selected) onColor(b.accent) else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * „Abgesicherten Headless-Klon bauen“: Name, Zeitlimit, Architektur → Paket mit eincompiliertem 256-Bit-Schlüssel
+ * (MCP nur damit, nur 127.0.0.1, keine LAN-Discovery, stille Ausgabe). Liste der gebauten Klone mit SSH-Tunnel-Vorschlag.
+ */
+@Composable
+internal fun SecureCloneSection(app: Claudia) {
+    val b = LocalBauhaus.current
+    var name by remember { mutableStateOf("") }
+    var expiry by remember { mutableStateOf(CloneBuild.Expiry.NEVER) }
+    var arch by remember { mutableStateOf("amd64") }
+    var deb by remember { mutableStateOf(false) }
+    val state by app.cloneBuild.collectAsState()
+    val clones by app.secureClones.list.collectAsState()
+    SectionBlock("ABGESICHERTER HEADLESS-KLON", b.red) {
+        Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
+            fontSize = 12.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, shape = Square, colors = fieldColors(),
+            label = { Text(tr(CLONE_NAME), fontSize = 12.sp) }, placeholder = { Text("hetzner-1", fontSize = 12.sp) },
+            modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_NAME })
+        Spacer(Modifier.height(6.dp))
+        Text(tr("Zeitlimit"), fontSize = 11.sp, color = b.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+            CloneBuild.Expiry.entries.forEach { e -> PickChip(tr(e.label), expiry == e, CLONE_EXPIRY + e.label) { expiry = e } }
+        }
+        Text(tr("Ziel-Architektur"), fontSize = 11.sp, color = b.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+            CloneBuild.ARCHS.forEach { a -> PickChip(a, arch == a, CLONE_ARCH + a) { arch = a; if (a != "amd64") deb = false } }
+            Spacer(Modifier.width(10.dp))
+            PickChip(tr(CLONE_DEB), deb, CLONE_DEB, enabled = arch == "amd64") { deb = !deb }
+        }
+        if (arch == "arm64") Text(tr("arm64: .tar.gz ohne gebündelte Laufzeit – auf dem Server Java 17+ nötig (openjdk-17-jre-headless)."), fontSize = 11.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { app.buildSecureClone(name, expiry, arch, deb) }, enabled = !state.running, shape = Square,
+            colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+            modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
+        if (state.running || state.error != null) {
+            Spacer(Modifier.height(6.dp))
+            state.log.takeLast(if (state.running) 4 else 8).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            state.error?.let { Text(it, fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = "Klon-Meldung" }) }
+        }
+        val now = System.currentTimeMillis()
+        clones.sortedByDescending { it.createdMs }.forEach { c ->
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().border(1.dp, if (c.expired(now)) b.muted else b.green).padding(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.pkg, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(when { c.expiresAt == 0L -> tr("unbegrenzt"); c.expired(now) -> tr("abgelaufen")
+                        else -> tr("bis {0}", java.time.Instant.ofEpochMilli(c.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0).withSecond(0).toString().replace('T', ' ')) } +
+                        " · ${c.arch} · ${c.url}", fontSize = 11.sp, color = b.muted)
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { app.forgetSecureClone(c.name) }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.semantics { contentDescription = CLONE_FORGET + c.name }) { Text(tr("Vergessen"), fontSize = 11.sp) }
+                }
+                listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand).forEach { (label, cmd) ->
+                    var copied by remember(cmd) { mutableStateOf(false) }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).clickable { copied = copy(cmd) }) {
+                        Text("$label: ", fontSize = 11.sp, color = b.muted)
+                        Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(if (copied) "  ✓ " + tr("kopiert") else "  ⧉", fontSize = 11.sp, color = if (copied) b.green else b.muted)
+                    }
+                }
+                c.packages.forEach { Text(tr("Paket: {0}", it), fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace) }
+            }
+        }
     }
 }

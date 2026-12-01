@@ -249,6 +249,31 @@ Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLA
 - **Achtung:** Die Verbindung ist einfaches HTTP. Tokens gehen im LAN unverschlüsselt über das Netz; über das Internet nur
   per VPN/SSH-Tunnel oder hinter einem TLS-Proxy (`https://`) koppeln, nie den Port ungeschützt freigeben.
 
+## Abgesicherter Headless-Klon (Mietserver / SSH-Tunnel)
+
+Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Klon bauen“** (oder `./build-secure-clone.sh`) entsteht aus den Quellen ein Paket mit **eincompiliertem 256-Bit-Schlüssel**:
+
+- MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
+- Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
+- Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.2`.
+
+CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
+
+```bash
+# auf dem Server
+tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/bin/claudia-clone-hetzner-1 --port 47920
+# auf diesem Rechner
+ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
+```
+
+- **amd64:** `.tar.gz` mit gebündelter Java-Laufzeit (passt sie nicht zur glibc des Servers, nimmt das Startskript das System-Java ≥ 17); optional zusätzlich `.deb` (`claudia-clone-<name>`, nur `libc6` als Abhängigkeit).
+- **arm64:** `.tar.gz` ohne Laufzeit – auf dem Server `openjdk-17-jre-headless` (oder neuer) installieren.
+- Ablage: `~/claudia-clones/`. Gebaut wird in einer temporären Arbeitskopie; der Schlüssel landet nie im `build/` der Quellen und wird nur über die Umgebung übergeben.
+- Quellen: `~/claudia` bzw. `clone_source_dir` in `config.properties`.
+
+Von Hand: `CLONE_SECRET=<64 hex> ./build-secure-clone.sh --name hetzner-1 --expires 7d --arch amd64 [--deb]` (ohne `CLONE_SECRET` wird ein Schlüssel erzeugt und einmal ausgegeben). Direkt mit Gradle: `-PcloneName=… -PcloneSecret=… -PcloneExpiresAt=<epochMillis> -PcloneStealth=true cloneDist` – ohne diese Properties ist `EmbeddedSecurity` leer und CLAUDiA verhält sich normal.
+
 ## Sprache
 Deutsch und Englisch, umschaltbar über die beiden Flaggen unten in der rechten Leiste (neben System / Hell / Dunkel).
 Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch); jede Wahl wird gespeichert (`language`).
