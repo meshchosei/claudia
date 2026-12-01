@@ -12,6 +12,24 @@ plugins {
 }
 
 val appVersion = "0.2"
+
+/**
+ * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
+ * (Linux Mint 20 / Ubuntu 20.04 / Debian 11, glibc 2.31) ein portables JDK angeben, das gegen eine alte glibc gebaut ist
+ * (z. B. Eclipse Temurin 21, glibc 2.17): `claudia.jdk=/pfad/zum/jdk` in ~/.gradle/gradle.properties oder `-Pclaudia.jdk=…`
+ * bzw. Umgebungsvariable CLAUDIA_JDK.
+ */
+val packagingJdk: String? = (findProperty("claudia.jdk") as String? ?: System.getenv("CLAUDIA_JDK"))?.takeIf { it.isNotBlank() }
+
+/**
+ * Depends: im .deb. jpackage leitet die Liste per `dpkg -S` vom Build-Rechner ab (auf Debian sid z. B. libasound2t64,
+ * libglib2.0-0t64, libjpeg62-turbo) – die gibt es auf älteren Mint/Ubuntu nicht. Die Java-Laufzeit ist gebündelt, daher nur
+ * klassische Desktop-Bibliotheken, die es ab Mint 20 / Ubuntu 20.04 / Debian 11 unter diesem Namen gibt
+ * (libgl1: braucht die Grafikbibliothek Skiko).
+ */
+val debDepends = "libc6 (>= 2.31), libx11-6, libxext6, libxrender1, libxtst6, libxi6, libfreetype6, libfontconfig1, libgl1, xdg-utils"
+/** Höchste glibc-Version, die die gebündelten Bibliotheken verlangen dürfen (Mint 20 / Ubuntu 20.04: 2.31). */
+val maxGlibc = "2.31"
 group = "app.claudia"
 version = appVersion
 
@@ -53,6 +71,7 @@ compose.desktop {
         mainClass = "app.claudia.MainKt"
         jvmArgs += listOf("-Dfile.encoding=UTF-8", "-Dsun.java2d.uiScale.enabled=true")
         nativeDistributions {
+            packagingJdk?.let { javaHome = it }
             targetFormats(TargetFormat.Deb)
             packageName = "claudia"
             packageVersion = appVersion
@@ -142,10 +161,22 @@ val finishDeb by tasks.registering {
         // jpackage-Skripte ohne Inhalt (shortcut = false) entfernen
         listOf("prerm", "preinst").forEach { File(root, "DEBIAN/$it").delete() }
 
-        // Installed-Size (KiB) neu berechnen
+        // Installed-Size (KiB) neu berechnen, Depends: auf breit verfügbare Bibliotheken beschränken (keine System-Java-Pakete)
         val kib = root.walkTopDown().filter { it.isFile && !it.path.contains("/DEBIAN/") }.sumOf { it.length() } / 1024
         val control = File(root, "DEBIAN/control")
-        control.writeText(control.readText().replace(Regex("""(?m)^Installed-Size: \d+"""), "Installed-Size: $kib"))
+        control.writeText(control.readText().replace(Regex("""(?m)^Installed-Size: \d+"""), "Installed-Size: $kib")
+            .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends): .*\n"""), "").trimEnd() + "\nDepends: $debDepends\n")
+
+        // glibc-Bedarf der gebündelten Bibliotheken prüfen: höher als [maxGlibc] → startet auf älteren Distributionen nicht
+        val need = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".so") || it.parentFile.name == "bin") }.flatMap { f ->
+            runCatching { ProcessBuilder("objdump", "-T", f.path).redirectErrorStream(true).start().inputStream.bufferedReader().readText() }
+                .getOrDefault("").let { Regex("""GLIBC_(\d+)\.(\d+)""").findAll(it).map { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() to f } }
+        }.maxByOrNull { (v, _) -> v.first * 1000 + v.second }
+        val (mj, mn) = maxGlibc.split('.').map(String::toInt)
+        if (need != null && need.first.first * 1000 + need.first.second > mj * 1000 + mn)
+            logger.warn("WARNUNG: ${need.second.relativeTo(root)} verlangt glibc ${need.first.first}.${need.first.second} – auf Linux Mint 20/21 " +
+                "(glibc 2.31/2.35) startet CLAUDiA damit nicht. Portables JDK über claudia.jdk angeben (siehe build.gradle.kts).")
+        else println("glibc-Bedarf: höchstens ${need?.first?.let { "${it.first}.${it.second}" } ?: "–"} (Ziel ≤ $maxGlibc)")
 
         // Systempaket: nichts gruppen-/weltschreibbar (Staging entsteht mit der umask des Nutzers)
         sh("chmod", "-R", "go-w", root.path)

@@ -21,6 +21,12 @@ dpkg -i claudia_0.2_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
+
+Das Paket bringt seine Java-Laufzeit selbst mit; `Depends:` nennt nur Desktop-Bibliotheken, die es ab Linux Mint 20 /
+Ubuntu 20.04 / Debian 11 gibt (`libc6 (>= 2.31)`, X11, freetype, fontconfig, libgl1, xdg-utils). Damit CLAUDiA auf so alten
+Systemen auch **startet**, muss die gebündelte Laufzeit aus einem portablen JDK stammen (z. B. Eclipse Temurin 21, gebaut
+gegen glibc 2.17): `claudia.jdk=/pfad/zum/jdk` in `~/.gradle/gradle.properties` (oder `-Pclaudia.jdk=…` / `CLAUDIA_JDK`).
+Der Build warnt, wenn eine gebündelte Bibliothek eine neuere glibc als 2.31 verlangt.
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim ersten Start (je Version) erscheint ein
