@@ -208,20 +208,27 @@ class LlmDiscovery(
                 val id = o.optString("id").ifBlank { o.optString("name") }.removePrefix("models/").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val type = o.optString("model_type").ifBlank { o.optString("type") }
                 if (type.isNotEmpty() && type !in setOf("chat", "llm", "text", "model")) return@mapNotNull null
-                val outMods = o.optJSONObject("modalities")?.optJSONArray("output")?.let { m -> (0 until m.length()).map { m.optString(it) } }
+                val arch = o.optJSONObject("architecture")
+                fun strings(a: JSONArray?) = a?.let { m -> (0 until m.length()).map { m.optString(it) } }
+                val outMods = strings(o.optJSONObject("modalities")?.optJSONArray("output")) ?: strings(arch?.optJSONArray("output_modalities"))
                 if (outMods != null && "text" !in outMods) return@mapNotNull null
+                // Hugging Face Router: je Modell `providers[]` mit status, context_length, supports_tools
+                val hosts = o.optJSONArray("providers")?.let { h -> (0 until h.length()).mapNotNull { h.optJSONObject(it) } }.orEmpty()
+                val live = hosts.filter { !it.has("status") || it.optString("status") == "live" }
+                if (hosts.isNotEmpty() && live.isEmpty()) return@mapNotNull null
                 if (NON_CHAT.containsMatchIn(id)) return@mapNotNull null
                 if (anonymous && o.optString("tier") == "pro") return@mapNotNull null
                 val caps = o.optJSONObject("capabilities")
                 val sp = o.optJSONArray("supported_parameters")?.let { s -> (0 until s.length()).map { s.optString(it) } }
                 val tools = caps?.takeIf { it.has("tools") }?.optBoolean("tools") ?: o.takeIf { it.has("tools_calling") }?.optBoolean("tools_calling")
-                    ?: sp?.let { "tools" in it }
+                    ?: sp?.let { "tools" in it } ?: live.filter { it.has("supports_tools") }.takeIf { it.isNotEmpty() }?.any { it.optBoolean("supports_tools") }
                 val inMods = o.optJSONObject("modalities")?.optJSONArray("input")?.let { m -> (0 until m.length()).map { m.optString(it) } }
-                val vision = caps?.takeIf { it.has("vision") }?.optBoolean("vision") ?: inMods?.let { "image" in it }
+                val vision = caps?.takeIf { it.has("vision") }?.optBoolean("vision") ?: (inMods ?: strings(arch?.optJSONArray("input_modalities")))?.let { "image" in it }
                 val reasoning = caps?.takeIf { it.has("reasoning") }?.optBoolean("reasoning") ?: o.takeIf { it.has("reasoning") && it.opt("reasoning") is Boolean }?.optBoolean("reasoning")
                 val ctx = o.optInt("context_length", 0).takeIf { it > 0 }
                     ?: o.optJSONObject("context_window")?.optInt("tokens", 0)?.takeIf { it > 0 }
                     ?: o.optInt("context_window", 0).takeIf { it > 0 }
+                    ?: live.maxOfOrNull { it.optInt("context_length", 0) }?.takeIf { it > 0 }
                     ?: catalog.firstOrNull { it.id.equals(id, true) }?.context
                 model(p, id, tools, vision, reasoning, ctx, anonymous, preferred = id.lowercase() in best)
             }.distinctBy { it.id }

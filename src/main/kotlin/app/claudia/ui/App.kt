@@ -985,7 +985,7 @@ internal fun ModelNotesCard(app: Claudia) {
                 p.apiKeyUrl?.let { u -> Text(tr("Key holen: {0}", u), fontSize = 10.sp, color = b.blue, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { copy(u) }) }
                 OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
-                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("API-Key", fontSize = 12.sp) },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(if (p.slug == FreeCatalog.HF_SLUG) "hf_…" else "API-Key", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { app.setProviderKey(p.slug, key); key = ""; keyFor = null }, enabled = key.isNotBlank(), shape = Square,

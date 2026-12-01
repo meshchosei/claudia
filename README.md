@@ -57,6 +57,10 @@ kurzer Start-Hinweis mit dem Banner; er steht bei jedem Start auch im Terminal.
    `ZAI_API_KEY`, `OPENROUTER_API_KEY` …, allgemein `<ANBIETER>_API_KEY`), aus Shell-Dateien oder in der Karte
    „Modell-Erkennung“ → ANBIETER (gespeichert als `provider.<slug>.key` in `config.properties`, 0600). Dort auch:
    Anbieter an/aus und **Eigener Endpunkt** (OpenAI-kompatible URL + optional Key + Modell).
+   **Hugging Face Inference Providers** ist eingebaut (`https://router.huggingface.co/v1`): Token `hf_…` unter ANBIETER →
+   „Hugging Face“ eintragen oder als `HF_TOKEN` setzen – dann lädt CLAUDiA die Chat-Modelle über `GET /v1/models` (Tools,
+   Vision und Kontext aus den Angaben der Hosting-Partner; nur „live“-Modelle). Standard-Auswahl oben: `Qwen/Qwen2.5-Coder-32B-Instruct`,
+   `meta-llama/Llama-3.3-70B-Instruct`, `Qwen/Qwen3-Coder-480B-A35B-Instruct`, `deepseek-ai/DeepSeek-V3-0324`.
    Neben awesome-freellm-apis liest CLAUDiA auch **mnfst/awesome-free-llm-apis** (`data-json …/data.json`, standardmäßig aktiv,
    oder dessen README im Abschnitt-Format `### Anbieter` + `Base URL: …` + Modelltabelle) – so kommt z. B. **Kilo Code**
    (`https://api.kilo.ai/api/gateway`, ohne Key) automatisch hinzu.

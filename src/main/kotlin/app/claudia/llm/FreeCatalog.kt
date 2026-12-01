@@ -167,6 +167,16 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
 
         fun slug(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
+        /** Hugging Face Inference Providers: OpenAI-kompatibler Router (Token `hf_…`). */
+        const val HF_SLUG = "hugging-face"
+        const val HF_URL = "https://router.huggingface.co/v1"
+        /** Andere Schreibweisen desselben Anbieters im Live-Katalog → ein Eintrag „Hugging Face“. */
+        private val HF_ALIASES = setOf("huggingface", "hugging-face-inference", "hugging-face-inference-providers", "huggingface-inference-providers",
+            "hugging-face-inference-api", "huggingface-inference-api")
+        /** Starke Open-Weights-Modelle (Standard-Auswahl, stehen in der Liste oben). */
+        val HF_MODELS = listOf(CatalogModel("Qwen/Qwen2.5-Coder-32B-Instruct", 32_768), CatalogModel("meta-llama/Llama-3.3-70B-Instruct", 131_072),
+            CatalogModel("Qwen/Qwen3-Coder-480B-A35B-Instruct", 262_144), CatalogModel("deepseek-ai/DeepSeek-V3-0324", 163_840))
+
         /** Bekannte Umgebungsvariablen je Anbieter (zusätzlich immer `<SLUG>_API_KEY`). */
         val KEY_ENV = mapOf(
             "openrouter" to listOf("OPENROUTER_API_KEY"), "groq" to listOf("GROQ_API_KEY"), "google-gemini" to listOf("GEMINI_API_KEY", "GOOGLE_API_KEY"),
@@ -176,12 +186,15 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
             "modelscope" to listOf("MODELSCOPE_API_KEY"), "siliconflow" to listOf("SILICONFLOW_API_KEY"), "chutes-ai" to listOf("CHUTES_API_KEY"),
             "ollama-cloud" to listOf("OLLAMA_API_KEY"), "opencode" to listOf("OPENCODE_API_KEY"), "kilo-code" to listOf("KILO_API_KEY", "KILOCODE_API_KEY"),
             "github-models" to listOf("GITHUB_TOKEN"),
+            HF_SLUG to listOf("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_API_KEY", "HF_API_KEY"),
         )
+
 
         /** Für OpenAI Chat Completions abweichende Basis-URLs (der Katalog nennt teils die native API). */
         val OPENAI_URL = mapOf(
             "google-gemini" to "https://generativelanguage.googleapis.com/v1beta/openai",
             "cohere" to "https://api.cohere.ai/compatibility/v1",
+            HF_SLUG to HF_URL,
         )
 
         /** Ohne Anmeldung nutzbar (geprüft; zusätzlich alles, wozu der Katalog „anonymous“ angibt). */
@@ -258,16 +271,22 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
             p("cerebras", "Cerebras", "https://api.cerebras.ai/v1", keyUrl = "https://cloud.cerebras.ai"),
             p("cohere", "Cohere", OPENAI_URL.getValue("cohere"), keyUrl = "https://dashboard.cohere.com/api-keys"),
             p("z-ai-zhipu-ai", "Z AI (Zhipu AI)", "https://open.bigmodel.cn/api/paas/v4", keyUrl = "https://open.bigmodel.cn/usercenter/apikeys"),
+            p(HF_SLUG, "Hugging Face", HF_URL, keyUrl = "https://huggingface.co/settings/tokens", models = HF_MODELS),
         )
 
         /** Eingebaute Anbieter ergänzen, die (noch) fehlen. */
         fun withDefaults(list: List<CatalogProvider>): List<CatalogProvider> = list + DEFAULTS.filter { d -> list.none { it.slug == d.slug } }
 
         /** Katalog-Eintrag aufbereiten: URL für OpenAI-Chat, Key-Variablen, anonym-Kennzeichen. */
-        private fun normalize(p: CatalogProvider): CatalogProvider = p.copy(
-            baseUrl = OPENAI_URL[p.slug] ?: p.baseUrl,
-            keyEnv = (p.keyEnv + envFor(p.slug)).distinct(),
-            anonymous = p.anonymous || p.slug in ANONYMOUS)
+        private fun normalize(raw: CatalogProvider): CatalogProvider {
+            val p = if (raw.slug in HF_ALIASES) raw.copy(slug = HF_SLUG, name = "Hugging Face") else raw
+            return p.copy(
+                baseUrl = OPENAI_URL[p.slug] ?: p.baseUrl,
+                keyEnv = (p.keyEnv + envFor(p.slug)).distinct(),
+                anonymous = p.anonymous || p.slug in ANONYMOUS,
+                // Hugging Face: Katalog-Modelle um die Standard-Auswahl ergänzen (sie stehen dann oben)
+                models = if (p.slug == HF_SLUG) (HF_MODELS + p.models).distinctBy { it.id.lowercase() } else p.models)
+        }
 
         /** `status.json` → Anbieter (OpenAI-kompatibel markiert; Anbieter ohne URL bleiben drin, sind aber nicht nutzbar). */
         fun parseStatus(json: String): List<CatalogProvider> {
