@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -499,38 +500,64 @@ fun HandoverDialog(app: Claudia, onExit: () -> Unit, onCancel: () -> Unit) {
     var pick by remember { mutableStateOf(sisters.firstOrNull()?.id) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    BauhausDialog(onDismissRequest = { if (!busy) onCancel() }, shape = Square, modifier = Modifier.semantics { contentDescription = HANDOVER_DIALOG },
-        title = { Text(tr("Mutter-Rolle an eine laufende Schwester übertragen?")) },
+    BauhausDialog(onDismissRequest = { if (!busy) onCancel() }, shape = HANDOVER_SHAPE, color = b.red, maxWidth = 600.dp,
+        modifier = Modifier.width(600.dp).semantics { contentDescription = HANDOVER_DIALOG },
+        title = { Text(tr(HANDOVER_TITLE)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("Diese Instanz ist die Mutter (Admin). Es laufen weitere CLAUDiA-Oberflächen:"), fontSize = 12.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(HANDOVER_TEXT), fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(2.dp))
+                // Wählbare Schwestern als kantige Bauhaus-Auswahlzeilen: gewählt = Akzent-Rahmen, gefülltes Quadrat
                 sisters.forEach { p ->
                     val sel = pick == p.id
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = HANDOVER_PICK + p.id; selected = sel }
-                        .clickable { pick = p.id }.padding(vertical = 4.dp)) {
-                        Box(Modifier.size(14.dp).border(1.5.dp, b.muted).background(if (sel) b.accent else Color.Transparent)); Spacer(Modifier.width(8.dp))
-                        Text("${p.label ?: p.id} · ${p.kindLabel()} · ${p.host}:${p.port}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        .border(if (sel) 2.dp else 1.dp, if (sel) b.accent else b.line, HANDOVER_SHAPE)
+                        .background(if (sel) b.accent.copy(alpha = 0.10f) else Color.Transparent, HANDOVER_SHAPE)
+                        .semantics { contentDescription = HANDOVER_PICK + p.id; selected = sel }
+                        .clickable(enabled = !busy) { pick = p.id }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Box(Modifier.size(14.dp).border(1.5.dp, if (sel) b.accent else b.muted).background(if (sel) b.accent else Color.Transparent))
+                        Spacer(Modifier.width(10.dp))
+                        Text(handoverLabel(p), fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Text(tr("Oder: keine Mutter aktiv – die nächste gestartete Instanz wird Mutter."), fontSize = 11.sp, color = b.muted)
                 err?.let { Text(it, fontSize = 12.sp, color = b.red) }
             }
         },
+        // Drei gleich hohe, einzeilige Knöpfe in einer Reihe: Abbrechen (links) · Ohne Übergabe beenden · Übertragen & beenden (primär)
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { app.releaseMother(); onExit() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = HANDOVER_NONE }) {
-                    Text(tr("Keine Mutter aktiv (nächste gestartete Instanz wird Mutter)"), fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics { contentDescription = HANDOVER_BUTTONS },
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCancel, enabled = !busy, shape = HANDOVER_SHAPE, modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_CANCEL }) {
+                    Text(tr("Abbrechen"), maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = { app.releaseMother(); onExit() }, enabled = !busy, shape = HANDOVER_SHAPE, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.ink),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = b.ink), modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_NONE }) {
+                    Text(tr("Ohne Übergabe beenden"), maxLines = 1, fontWeight = FontWeight.Bold)
                 }
                 Button(onClick = {
                     val id = pick ?: return@Button
                     busy = true
                     scope.launch { runCatching { app.transferMother(id) }.onSuccess { onExit() }.onFailure { err = "✕ " + it.message; busy = false } }
-                }, enabled = !busy && pick != null, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
-                    modifier = Modifier.semantics { contentDescription = HANDOVER_TRANSFER }) { Text(tr("Übertragen & beenden"), fontWeight = FontWeight.Bold) }
+                }, enabled = !busy && pick != null, shape = HANDOVER_SHAPE, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)),
+                    modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_TRANSFER }) {
+                    Text(tr("Übertragen & beenden"), maxLines = 1, fontWeight = FontWeight.Bold)
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !busy, modifier = Modifier.semantics { contentDescription = HANDOVER_CANCEL }) { Text(tr("Abbrechen")) } })
+        })
 }
+
+/** Auswahlzeile einer Schwester: `cf1d161 · lokal · 127.0.0.1:47923`. */
+internal fun handoverLabel(p: Peer): String = "${p.label ?: p.id} · ${p.kindLabel()} · ${p.host}:${p.port}"
+
+const val HANDOVER_TITLE = "MUTTER-ROLLE ÜBERTRAGEN"
+const val HANDOVER_TEXT = "Diese Instanz ist die aktive Mutter. Wähle eine laufende Schwester zur Übernahme oder beende ohne Übergabe (die nächste gestartete Instanz wird dann Mutter)."
+const val HANDOVER_BUTTONS = "Übergabe-Knöpfe"
+val HANDOVER_BUTTON_HEIGHT = 40.dp
+/** Kantige Bauhaus-Ecken (4 dp) für Dialog, Auswahlzeilen und Knöpfe. */
+val HANDOVER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val MODEL_PICK = "Klon-Modell wählen"

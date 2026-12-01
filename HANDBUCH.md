@@ -351,8 +351,9 @@ und werden unter „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)�
 startet als **Schwester** (ohne Admin-Rechte, Hinweis „Nur die aktive Mutter-Instanz hat Admin-Rechte“), Headless-
 Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert an.
 
-- **Übergabe:** Beim Schließen der Mutter fragt CLAUDiA, ob eine laufende Schwester übernehmen soll – oder „Keine Mutter
-  aktiv (nächste gestartete Instanz wird Mutter)“. Eine Schwester kann die freie Rolle selbst übernehmen.
+- **Übergabe:** Beim Schließen der Mutter erscheint der Dialog **MUTTER-ROLLE ÜBERTRAGEN**: Schwester wählen und
+  **Übertragen & beenden**, **Ohne Übergabe beenden** (die nächste gestartete Instanz wird Mutter) oder **Abbrechen**.
+  Eine Schwester kann die freie Rolle auch selbst übernehmen.
 - **Sauberes Abmelden:** Sperre, Instanz-Eintrag und LAN-Eintrag werden beim Beenden entfernt – keine Geist-Klone.
 - **Nur die Mutter** baut, trägt ein, bearbeitet, löscht und administriert Klone.
 

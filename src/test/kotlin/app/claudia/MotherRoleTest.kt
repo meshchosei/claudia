@@ -57,6 +57,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.assert
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -218,8 +220,19 @@ class MotherRoleTest {
         var exited = 0; var cancelled = 0
         setContent { ClaudiaTheme(false) { HandoverDialog(a, onExit = { exited++ }, onCancel = { cancelled++ }) } }
         waitForIdle()
-        onNodeWithText("Mutter-Rolle an eine laufende Schwester übertragen?").assertExists()
+        onNodeWithText("MUTTER-ROLLE ÜBERTRAGEN").assertExists()
+        onNodeWithText(app.claudia.ui.HANDOVER_TEXT).assertExists()
+        onNodeWithText("Mutter-Rolle an eine laufende Schwester übertragen?").assertDoesNotExist()       // keine Dopplung mehr
         onNodeWithContentDescription(HANDOVER_PICK + b.instances.selfId).assertExists()
+            .assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true))
+        // drei gleich hohe, einzeilige Knöpfe in einer Reihe: Abbrechen · Ohne Übergabe beenden · Übertragen & beenden
+        val btn = listOf(app.claudia.ui.HANDOVER_CANCEL, HANDOVER_NONE, HANDOVER_TRANSFER).map { onNodeWithContentDescription(it).getBoundsInRoot() }
+        assertTrue("gleich hoch: $btn", btn.map { it.bottom - it.top }.distinct().size == 1)
+        assertTrue("eine Reihe: $btn", btn.map { it.top }.distinct().size == 1)
+        assertTrue("Reihenfolge: $btn", btn[0].right < btn[1].left && btn[1].right < btn[2].left)
+        listOf("Abbrechen", "Ohne Übergabe beenden", "Übertragen & beenden").forEach { t ->
+            val n = onNodeWithText(t, useUnmergedTree = true).fetchSemanticsNode(); assertTrue("$t einzeilig: ${n.size}", n.size.height < 30)
+        }
         onNodeWithContentDescription(HANDOVER_TRANSFER).performClick()
         waitUntil(5000) { exited == 1 }
         assertEquals(Role.MOTHER, b.role.value); assertEquals(Role.SISTER, a.role.value)

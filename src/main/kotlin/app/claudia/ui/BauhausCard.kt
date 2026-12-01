@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,12 +94,12 @@ fun BarButton(text: String, bar: Color, modifier: Modifier = Modifier, enabled: 
 @Composable
 fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
                   dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null,
-                  text: (@Composable () -> Unit)? = null, color: Color? = null, @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = Square,
+                  text: (@Composable () -> Unit)? = null, color: Color? = null, shape: androidx.compose.ui.graphics.Shape = Square,
                   maxWidth: Dp = 640.dp) {
     val b = LocalBauhaus.current
     val bar = color ?: b.accent
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(modifier.widthIn(min = 320.dp, max = maxWidth).border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
+        Column(modifier.widthIn(min = 320.dp, max = maxWidth).clip(shape).border(2.dp, b.line, shape).background(MaterialTheme.colorScheme.surface)) {
             BauhausBar(bar) { title?.invoke() ?: Text("") }
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
                 text?.let { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalContentColor provides MaterialTheme.colorScheme.onSurface) { it() } }
