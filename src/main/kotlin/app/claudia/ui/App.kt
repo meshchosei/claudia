@@ -159,6 +159,8 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 ChatPane(app, Modifier.fillMaxSize())
                 settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
+                val help by app.help.collectAsState()
+                if (help) HelpLayer(app, Modifier.fillMaxSize())
                 val admin by app.admin.collectAsState()
                 admin?.let { CloneAdminLayer(app, it, Modifier.fillMaxSize()) }          // Klon-Admin über den Einstellungen
                 editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
@@ -237,6 +239,9 @@ private fun TopBar(app: Claudia) {
         }
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = { scope.launch { app.discoverModels() } }, enabled = !discovering) { Text(if (discovering) tr("Suche …") else tr("↻ Modelle")) }
+        // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (auch F1)
+        OutlinedButton(onClick = { app.openHelp() }, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.height(34.dp).semantics { contentDescription = HELP_BUTTON }) { Text("?", fontWeight = FontWeight.Black, fontSize = 15.sp) }
     }
 }
 
@@ -379,6 +384,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         Box(Modifier.fillMaxWidth().height(2.dp).background(if (dragOver) b.yellow else b.line))
         if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
         if (attached.isNotEmpty() || attachErrors.isNotEmpty()) AttachmentChips(attached, attachErrors, onRemove = { app.detach(it) })
+        SlashSuggestions(app, input) { input = it }
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
             // Büroklammer: Dateien/Bilder anhängen
             Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {

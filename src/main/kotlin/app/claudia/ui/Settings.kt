@@ -55,7 +55,8 @@ const val SETTINGS_NAV_PREFIX = "Einstellungen: "
 
 /** Strg+, öffnet die Einstellungen (auch im Fenster registriert, siehe Main.kt). */
 fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean {
-    if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed) && e.key == Key.Comma) { app.openSettings(); return true }
+    if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed) && e.key == Key.Comma) { app.closeHelp(); app.openSettings(); return true }
+    if (e.type == KeyEventType.KeyDown && e.key == Key.F1) { app.openHelp(); return true }
     return false
 }
 

@@ -14,6 +14,10 @@
 Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
 **bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für jedes MCP-fähige Programm.
 
+> **Vollständige Anleitung:** [`HANDBUCH.md`](HANDBUCH.md) – alle Funktionen, Kommandozeilen-Optionen, `/slash`-Befehle,
+> Werkzeuge, MCP-Werkzeuge, Tastenkürzel, Mutter-/Klon-Architektur, Modell-Kataloge, Gedächtnis und Sicherheitsregeln.
+> In der App: **„?“** oben rechts oder **F1** (mit Suche und dem kompletten Handbuch).
+
 ## Installation
 ```bash
 su -
@@ -132,6 +136,25 @@ Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereic
 Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
 springen direkt in die passende Kategorie.
 
+## Hilfe, Tastenkürzel & eigene /slash-Befehle
+**„?“** oben rechts oder **F1** öffnet die eingebaute Hilfe über dem Gespräch: eigene /befehle, Tastenkürzel, alle Werkzeuge
+der Schwester und MCP-Werkzeuge (live aus der laufenden App), Kommandozeile, Dateien & Orte und das komplette
+[`HANDBUCH.md`](HANDBUCH.md) – mit einer Suche über alles. `Esc` schließt.
+
+| Taste | Wirkung |
+|---|---|
+| `Strg+Enter` | senden |
+| `Strg+,` | Einstellungen |
+| `F1` | Hilfe |
+| `Esc` | Einstellungen, Hilfe, Admin-Overlay bzw. Editor schließen |
+| `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
+
+**Eigene /slash-Befehle (Makros):** Textdateien `<name>.md` oder `<name>.txt` in `~/.config/claudia/commands/` (global) bzw.
+`<Arbeitsordner>/.claudia/commands/` (Projekt, hat Vorrang). `/<name> [Zusatztext]` im Eingabefeld lädt die Datei als Aufgabe;
+`{{input}}` wird durch den Zusatztext ersetzt (ohne Platzhalter wird er angehängt). Beim allerersten Start legt CLAUDiA drei
+Beispiele an: `/review [Fokus]`, `/status`, `/git-summary`. **`/help`** listet alle Befehle im Gespräch; beim Tippen von `/`
+erscheinen passende Befehle als Vorschläge über dem Eingabefeld. Unbekannte Befehle werden nicht gesendet.
+
 ## Dateien & Bilder anhängen
 Dateien per **Drag & Drop** aufs Gespräch ziehen oder über die **Büroklammer** links vom Eingabefeld wählen. Sie erscheinen
 als kleine, entfernbare Chips über dem Eingabefeld (höchstens 10 je Nachricht).
@@ -177,9 +200,16 @@ Steht in der Antwort ein JSON-Objekt `{"name": "<Werkzeug>", "arguments": {…}}
 Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 
 `list_dir`, `read_file`, `search_files`, `write_file`, `edit_file`, `git_status`, `git_diff`, `git_log`, `run_shell`,
-`mcp_list_tools`, `mcp_call`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`, `delegate_task`, `delegate_result`,
-`list_available_models`, `query_model`.
+`fetch_url`, `mcp_list_tools`, `mcp_call`, `mcp_add_server`, `mcp_watch`, `analyze`, `job_status`, `job_cancel`,
+`delegate_task`, `delegate_result`, `clone_admin`, `list_available_models`, `query_model`, `remember_fact`, `forget_fact`,
+`search_history`.
 
+- **`fetch_url(url, maxChars?)`** liest öffentliche HTTP/HTTPS-Seiten (Dokus, Links, GitHub – `github.com/…/blob/…` als
+  Rohdatei) als reinen Lesetext: Skripte, Styles und Tags werden entfernt, Absätze/Listen/Tabellen bleiben als Zeilen,
+  Entities werden dekodiert. Timeout 15 s, höchstens 5 Weiterleitungen, Kürzung an Wortgrenzen (Standard 20 000 Zeichen,
+  500–100 000). Lokale und private Ziele sind gesperrt – `localhost`, `127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`,
+  `169.254/16`, `100.64/10`, `::1`, `fc00::/7`, `fe80::/10` –, auch wenn ein Name dorthin auflöst oder eine Weiterleitung
+  dorthin zeigt. Freigabe einmal je Host (für die Aufgabe erteilbar).
 - **`list_available_models`** (nur lesend) listet alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle: ID, Anbieter,
   Zugang (lokal / anonym / Key), Fähigkeiten (`Tools`, `Coding`, `Reasoning`, `Vision`) und Kontext.
 - **`query_model(model_id, prompt)`** schickt einen kurzen Prompt direkt an genau dieses Modell – ohne Werkzeug-Schleife,
@@ -200,6 +230,7 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 |---|---|
 | Lesen im Arbeitsordner und unter `~`, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …), `list_available_models`, `query_model`, `search_history`, `remember_fact`, `forget_fact`, lesende MCP-Werkzeuge | direkt |
 | `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Dateien im Scratch-Ordner | direkt |
+| `fetch_url` (nur öffentliche Adressen) | einmal je Host, für die Aufgabe freigebbar |
 | **Automatik an (Standard):** `write_file`/`edit_file` im Arbeitsordner und unter `~`; Shell-Befehle im Arbeitsordner (bauen, testen, `npm`, `git commit`, einzelne Datei löschen …) | direkt |
 | Login-/Autostart-Dateien unter `~` (`.bashrc`, `.profile`, `~/.config/autostart`, `~/.local/bin` …), Fernzugriff (`ssh`, `scp` …), Code in eine Shell leiten (`… \| sh`, `eval`), Dienste/Autostart ändern | Bestätigung |
 | `sudo`, `su`, `pkexec`, `doas`; Schreiben außerhalb von `~` und Arbeitsordner (`/etc`, `/usr`, `/opt`, `/mnt/…`); Systempfade in Befehlen; `rm -r`/`rm -rf`, `dd`, `mkfs`, `shred`, `find -delete`, `chmod -R`, `git reset --hard` …; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`, `reboot…`) | Bestätigung bei **jedem** Aufruf (rot) |
@@ -219,7 +250,8 @@ Beispiel Claude Code:
 claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
 ```
 Werkzeuge: `get_claudia_status`, `get_claudia_history` (Geheimnisse geschwärzt), `post_claudia_review` (erscheint in der Karte „Externe Hinweise“
-in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_hello`, `delegate_task`.
+in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_hello`, `delegate_task`, `delegate_result`,
+`claudia_take_mother` (nur Oberflächen) sowie die Admin-Werkzeuge `clone_*` (siehe „Abgesicherter Headless-Klon“).
 
 ## Gedächtnis (3 Stufen, token-sparsam)
 1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
@@ -315,3 +347,4 @@ Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch)
 ./gradlew run           # starten
 ./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.2_amd64.deb
 ```
+`HANDBUCH.md` wird beim Bauen in die App eingebettet (Hilfe → Handbuch).

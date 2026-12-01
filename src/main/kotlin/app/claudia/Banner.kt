@@ -21,7 +21,10 @@ object Banner {
     /** Abgesicherter Klon: nur die Versionsnummer (keine Pfade, Token-Hinweise oder Optionen). */
     fun quiet(): String = "CLAUDiA ${AppVersion.NAME}\n"
 
-    fun help(): String = TEXT + """
+    fun help(): String = TEXT + options()
+
+    /** Aufruf und Optionen (ohne Banner) – auch für das Hilfe-Overlay der Oberfläche. */
+    fun options(): String = """
         |
         |CLAUDiA ${AppVersion.NAME} – persönliche KI-Coding- & System-Schwester (Compose Desktop, bidirektionales MCP)
         |

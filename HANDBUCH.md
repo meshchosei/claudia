@@ -1,0 +1,503 @@
+# CLAUDiA – Handbuch
+
+Version 0.2 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
+eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
+
+## Inhalt
+
+1. Begriffe
+2. Installation, Start und Deinstallation
+3. Kommandozeile
+4. Die Oberfläche
+5. Tastenkürzel
+6. Eigene /slash-Befehle
+7. Eingebaute Hilfe
+8. Modelle und Kataloge
+9. Werkzeuge der Schwester
+10. Web-Abruf mit fetch_url
+11. Gedächtnis (memory.md, Kontext, Archiv)
+12. Sicherheit und Freigaben
+13. MCP – eingehend und extern
+14. Mutter, Schwestern und Klone
+15. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
+16. Setup umziehen, Update-Hinweis, Sprache und Design
+17. Dateien und Orte
+18. Fehlerbehebung
+19. Bauen aus den Quellen
+
+---
+
+## 1. Begriffe
+
+| Begriff | Bedeutung |
+|---|---|
+| Schwester | CLAUDiA selbst – die KI, mit der du im Gespräch arbeitest. Sie nutzt Werkzeuge auf deinem Rechner. |
+| Mutter | Die eine CLAUDiA-Oberfläche je Rechner mit Admin-Rechten (Klone bauen, verwalten, administrieren). |
+| Schwester-Instanz | Jede weitere Oberfläche auf demselben Rechner – voll nutzbar, aber ohne Admin-Rechte. |
+| Klon | CLAUDiA ohne Fenster (`--headless`), z. B. auf einem Mini-Server im LAN. |
+| Abgesicherter Klon | Headless-Klon mit eincompiliertem 256-Bit-Schlüssel, optionalem Zeitlimit, nur `127.0.0.1` (für SSH-Tunnel). |
+| Arbeitsordner | Der Projektordner, in dem die Schwester liest, schreibt und Befehle ausführt. |
+| MCP | Model Context Protocol – CLAUDiA ist MCP-Server (eingehend) und ruft andere MCP-Server auf (extern). |
+
+## 2. Installation, Start und Deinstallation
+
+```bash
+su -
+dpkg -i claudia_0.2_amd64.deb      # installiert nach /opt/claudia/
+exit
+```
+
+- Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia`, `/usr/bin/claudia`).
+- Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner (außer `/` und `~`).
+- Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
+- Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
+- Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
+- Beim ersten Start je Version erscheint ein kurzer Hinweis mit Banner und Haftungshinweis.
+
+## 3. Kommandozeile
+
+| Aufruf | Wirkung |
+|---|---|
+| `claudia` | Oberfläche starten; der aktuelle Ordner wird Arbeitsordner |
+| `claudia --help`, `-h` | Banner und alle Optionen |
+| `claudia --version` | Banner und Version |
+| `claudia --selftest` | gebündelte Java-Module prüfen (Exit-Code 0 = in Ordnung) |
+| `claudia --headless` | ohne Fenster als Hintergrund-Klon (MCP-Server, LAN-Discovery, LLM-Pool, `delegate_task`) |
+| `--port <n>` | MCP-Wunschport; belegt → automatisch der nächste freie (bis zu 19 weiter). Ohne: 47920..47929 |
+| `--strict-port` | genau den `--port` nutzen; belegt → Exit-Code 1 (sinnvoll hinter einem festen SSH-Tunnel) |
+| `--name <name>` | Klon-Name/ID (3–40 Zeichen a–z, 0–9, `-`), z. B. `mini-server` |
+| `--local` | nur `127.0.0.1` statt LAN |
+| `--bind-all` | abgesicherter Klon: auf allen Schnittstellen statt nur `127.0.0.1` |
+| `--daemon` | im Hintergrund starten (`setsid`/`nohup`) und sofort zur Shell zurückkehren |
+
+Beispiele:
+
+```bash
+claudia --headless --name mini-server              # Klon im LAN, Port 47920 (oder nächster freier)
+claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
+```
+
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.2`.
+
+## 4. Die Oberfläche
+
+**Kopfzeile:** Signet und Version · **Modell-Leiste** (ein Klick öffnet das gruppierte Modell-Dropdown) · **↻ Modelle**
+(neu suchen) · **?** (Hilfe, auch F1).
+
+**Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
+Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
+die alte wandert ins Sitzungsarchiv).
+
+**Eingabe:** `Strg+Enter` sendet. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
+Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an:
+
+- Text, Code, Logs (bis 5 MB, ab 100 000 Zeichen gekürzt) gehen als markierte Blöcke mit.
+- Bilder (`.png`, `.jpg`, `.webp`, `.gif`, bis 8 MB) gehen bei Modellen mit Kennzeichen „Vision“ als Bild mit; reine
+  Text-Modelle bekommen einen Hinweis.
+- Höchstens 10 Anhänge je Nachricht. **Stopp** bricht eine laufende Aufgabe ab.
+
+**Cockpit (rechte Spalte):** Arbeitsordner & Git (mit „Ordner wechseln“), MCP-Server (eingehend und extern), externe
+Hinweise (`post_claudia_review`), CLAUDiA-Klone mit Mutter-Anzeige; unten Design (System/Hell/Dunkel), Paletten
+(Bauhaus, Tactical, Nordic, Stealth) und Sprache (DE/EN).
+
+**Einstellungen** (Zahnrad oder `Strg+,`) – großes Overlay mit vier Kategorien:
+
+1. **Modelle & Katalog** – Hinweise der Modellsuche, Erreichbarkeits-Check, FreeLLMAPI-Gateway, Anbieter (Keys, an/aus,
+   aufklappbare Modell-Listen mit Aktiv/Ausgeschlossen), eigener Endpunkt, Katalog-Quellen, CLI-Backends.
+2. **MCP & Vernetzung** – eingehender MCP-Server (URL, Token, JSON-Konfiguration) und externe MCP-Server.
+3. **Klone & Gedächtnis** – CLAUDiA-Klone (Liste, Remote-Klon hinzufügen, abgesicherten Klon bauen, LAN, Team-Secret),
+   Gedächtnis, Setup umziehen.
+4. **Sicherheit** – „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln im Überblick.
+
+Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt.
+
+**Konfig-Editor:** Katalog-Quellen, CLI-Backends und beide `memory.md` öffnen sich als großer Editor über dem Gespräch
+(Zeilennummern, Rückgängig/Wiederholen, Kopieren/Einfügen, Speichern). **Prüfen** checkt die Datei lokal (Syntax, URLs,
+Programme, Grenzen) und lässt sie danach mit geschwärzten Keys vom aktuellen Modell einschätzen; ein vollständiger
+Verbesserungsvorschlag lässt sich übernehmen.
+
+## 5. Tastenkürzel
+
+| Taste | Wirkung |
+|---|---|
+| `Strg+Enter` | Nachricht senden |
+| `Strg+,` | Einstellungen öffnen |
+| `F1` | Hilfe öffnen (auch „?“ oben rechts) |
+| `Esc` | Einstellungen, Hilfe, Admin-Overlay bzw. Editor schließen |
+| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
+| `Strg+S` | Editor: speichern |
+| `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
+
+## 6. Eigene /slash-Befehle
+
+Kurzbefehle (Makros) sind einfache Textdateien:
+
+| Ort | Gilt für |
+|---|---|
+| `~/.config/claudia/commands/<name>.md` bzw. `.txt` | alle Projekte |
+| `<Arbeitsordner>/.claudia/commands/<name>.md` bzw. `.txt` | nur dieses Projekt (hat Vorrang) |
+
+- Aufruf im Eingabefeld: `/<name> [Zusatztext]`, z. B. `/review nur die Tests`.
+- Der Dateiinhalt wird zur Aufgabe. `{{input}}` wird durch den Zusatztext ersetzt; ohne Zusatztext fällt eine Zeile,
+  die nur aus dem Platzhalter (ggf. mit Beschriftung wie `Fokus: {{input}}`) besteht, weg. Hat die Vorlage keinen
+  Platzhalter, wird der Zusatztext angehängt.
+- Namen: Dateiname ohne Endung, Kleinbuchstaben, Ziffern, `-` und `_` (höchstens 40 Zeichen). Groß-/Kleinschreibung beim
+  Aufruf ist egal.
+- Die erste Textzeile der Datei (ohne `#`) dient als Kurzbeschreibung in `/help` und in der Hilfe.
+- Ein unbekannter Befehl wird nicht gesendet („Unbekannter Befehl /… – /help zeigt alle Befehle“). Pfade wie
+  `/etc/hosts anzeigen` gelten nicht als Befehl.
+- Im Gespräch steht danach, welche Vorlage benutzt wurde (`Befehl /review → Vorlage ~/.config/claudia/commands/review.md`).
+
+Beim allerersten Start (der Ordner `~/.config/claudia/commands/` existiert noch nicht) legt CLAUDiA drei Beispiele an:
+
+| Befehl | Zweck |
+|---|---|
+| `/review [Fokus]` | Code-Review der offenen Änderungen (Fehler zuerst, mit Datei:Zeile), ohne etwas zu ändern |
+| `/status [Zusatz]` | kurzer System- und Projektstatus (Rechner, Git, Jobs, MCP-Server, Klone) |
+| `/git-summary [Zusatz]` | Zusammenfassung der letzten Commits und offenen Änderungen mit Vorschlag für eine Commit-Nachricht |
+
+Gelöschte oder geänderte Beispiele werden nie wieder überschrieben. Eingebaut ist **`/help`**: listet alle Befehle im
+Gespräch auf (auch `/hilfe`).
+
+Beispiel für einen eigenen Befehl `~/.config/claudia/commands/deb.md`:
+
+```text
+# Debian-Paket neu bauen
+Baue mit ./gradlew packageDeb --offline das Paket neu, prüfe es mit dpkg-deb -I und kopiere es nach {{input}}.
+```
+
+Aufruf: `/deb /mnt/bunker/`.
+
+## 7. Eingebaute Hilfe
+
+**„?“** oben rechts oder **F1** öffnet die Hilfe über dem Gespräch (`Esc` oder „Fertig“ schließt). Abschnitte:
+
+- **Eigene /befehle** – live aus den Befehlsordnern (Projekt-Befehle markiert).
+- **Tastenkürzel**.
+- **Werkzeuge der Schwester** – alle Werkzeuge mit Kurzbeschreibung, direkt aus der laufenden App.
+- **MCP-Werkzeuge dieser Instanz (eingehend)** – was andere Programme über MCP aufrufen können.
+- **Kommandozeile** – alle Optionen wie bei `claudia --help`.
+- **Dateien & Orte**.
+- **Handbuch** – dieses Dokument.
+
+Das Suchfeld oben durchsucht alle Abschnitte und das Handbuch auf einmal.
+
+## 8. Modelle und Kataloge
+
+CLAUDiA sucht beim Start (und mit **↻ Modelle**) automatisch nach Modellen:
+
+1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt.
+2. **FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“, Standard aus): `http://127.0.0.1:3001/v1` oder eine
+   eigene Adresse (z. B. Mini-Server im LAN), optional mit Token `freellmapi-…`.
+3. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, Shell-Dateien, einem `sk-or-v1-…` in `ANTHROPIC_AUTH_TOKEN` oder den
+   Einstellungen – alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
+4. **Anonym ohne Key:** OVHcloud AI Endpoints, LLM7.io, Kilo Code – CLAUDiA antwortet damit auch ganz ohne Key.
+5. **Free-LLM-Katalog:** aus awesome-freellm-apis und mnfst/awesome-free-llm-apis, als bearbeitbare Kopie in
+   `~/.config/claudia/providers.json`. Jeder Anbieter mit Key wird automatisch genutzt: Umgebung (`GROQ_API_KEY`,
+   `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, `CEREBRAS_API_KEY`, `COHERE_API_KEY`, `ZAI_API_KEY`, allgemein
+   `<ANBIETER>_API_KEY`), Shell-Dateien oder „Einstellungen → Modelle & Katalog → ANBIETER“ (`provider.<slug>.key`).
+6. **Hugging Face Inference Providers** (`https://router.huggingface.co/v1`): Token `hf_…` unter ANBIETER oder als
+   `HF_TOKEN`; Chat-Modelle über `GET /v1/models` (nur „live“), Standard-Auswahl Qwen2.5-Coder-32B, Llama-3.3-70B,
+   Qwen3-Coder-480B, DeepSeek-V3.
+7. **Eigener Endpunkt:** beliebige OpenAI-kompatible URL + optional Key + Modell.
+8. **Lokale CLI-Programme** (Claude CLI, Codex, Gemini, eigene Skripte) über `~/.config/claudia/cli_backends.txt`:
+   je Zeile `Name | Modelle | Befehl` mit Platzhaltern `{model}`, `{prompt}`, `{dir}`. Mit einem CLI-Modell führt das
+   Programm Werkzeuge selbst aus – CLAUDiAs Freigaben gelten dann nicht (CLAUDiA weist beim Umschalten darauf hin).
+
+**Katalog-Quellen** (`~/.config/claudia/catalog_sources.txt`): je Zeile `status <url>`, `readme <url>`, `data-json <url>`
+oder `file:///…`; `#` schaltet ab. Offline arbeitet CLAUDiA mit Cache und eingebauten Anbietern weiter.
+
+**Modell-Dropdown:** gruppiert nach Lokal → Lokales Gateway → CLI-Programme → Kostenlos mit Key (Tools & Coding) → Anonym
+→ Weitere kostenlose → kostenpflichtig → Nicht erreichbar (★). Kennzeichen `Tools`, `Coding`, `Reasoning`, `Vision`,
+Kontext (`128K`, `1M`). Die Wahl wird gemerkt.
+
+**Ausweichen:** Bei HTTP 429 (und 401/403 eines „anonymen“ Modells) weicht CLAUDiA sofort auf das nächste kostenlose,
+möglichst Tool-fähige Modell aus – anbieterübergreifend; nennt ein Anbieter eine kurze Wartezeit, wird notfalls einmal
+gewartet. Lokale und kostenpflichtige Modelle weichen nie aus.
+
+**Erreichbarkeits-Check (3 Strikes → ★):** Intervall Aus/7/14/30 Tage oder „Jetzt prüfen“. Nach 3 echten Ausfällen in
+Folge (404, 410, keine Verbindung, nicht mehr gelistet; nicht 429) wandert ein Modell nach unten in „Nicht erreichbar“
+und wird weder vorgewählt noch als Ausweichmodell genutzt – bis es wieder antwortet (`model_health.json`).
+
+**Modelle ausschließen:** Klick auf einen Anbieternamen klappt seine Modelle auf (`▸`/`▾`, „14 Modelle · 2
+ausgeschlossen“) mit Kennzeichen `Tools`, `Vision`, Kontext, `Anonym` bzw. `★ Nicht erreichbar` und dem Schalter
+**Aktiv ↔ Ausgeschlossen**. Ausgeschlossene Modelle fehlen im Dropdown und sind nie Ausweichmodell
+(`~/.config/claudia/excluded_models.txt`).
+
+Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": …, "arguments": …}` (auch in
+```` ```json ```` oder `<tool_call>`) wird wie ein echter Aufruf ausgeführt – mit derselben Freigabe-Prüfung.
+
+## 9. Werkzeuge der Schwester
+
+| Werkzeug | Zweck |
+|---|---|
+| `list_dir`, `read_file`, `search_files` | Dateien ansehen und durchsuchen |
+| `write_file`, `edit_file` | Dateien anlegen bzw. gezielt ändern (mit Freigabe-Regeln) |
+| `run_shell` | lokale Befehle ausführen (lesende direkt, andere nach Regeln aus Kapitel 12) |
+| `git_status`, `git_diff`, `git_log` | Git lesen |
+| `fetch_url` | öffentliche Web-Seiten, Dokus und GitHub-Dateien als Lesetext (Kapitel 10) |
+| `mcp_list_tools`, `mcp_call` | Werkzeuge externer MCP-Server auflisten und aufrufen |
+| `mcp_add_server` | externen MCP-Server per URL + Token einbinden (nach Bestätigung) |
+| `mcp_watch` | lesendes MCP-Werkzeug über Zeit beobachten (Hintergrundjob, z. B. 15 Min alle 30 s) |
+| `analyze` | Python-Snippet zur Auswertung in einer Sandbox (bubblewrap: kein Netz, nur Scratch beschreibbar) |
+| `job_status`, `job_cancel` | Hintergrundjobs abfragen bzw. abbrechen |
+| `list_available_models`, `query_model` | eigene Modelle auflisten bzw. einem Modell direkt eine kurze Frage stellen |
+| `remember_fact`, `forget_fact` | Gedächtnis pflegen (Kapitel 11) |
+| `search_history` | im Sitzungsarchiv suchen |
+| `delegate_task`, `delegate_result` | Teilauftrag an einen freien Klon geben bzw. Ergebnis abholen |
+| `clone_admin` | Klon administrieren (Status, Befehl, Beenden – nach Freigabe; nur Mutter) |
+
+Hilfsdateien legt die Schwester im Scratch-Ordner `~/.cache/claudia/scratch` ab (lesen und schreiben ohne Rückfrage),
+nie im Arbeitsordner.
+
+## 10. Web-Abruf mit fetch_url
+
+`fetch_url(url, maxChars?)` liest öffentliche HTTP/HTTPS-Seiten als reinen Text – Dokumentationen, Links aus dem
+Gespräch, GitHub-Seiten:
+
+- HTML wird bereinigt: Skripte, Styles, SVG, Kommentare und Kopfbereich fallen weg; Absätze, Überschriften, Listen
+  (`- `) und Tabellen (`a | b`) bleiben als Zeilen erhalten, Entities (`&amp;`, `&nbsp;`, `&#8364;` …) werden dekodiert.
+  Text, Markdown und JSON kommen unverändert. Bilder und andere Binärdaten werden abgelehnt.
+- Ergebnis: Kopf `URL: … · HTTP 200`, `Titel: …`, danach der Text.
+- `github.com/<o>/<r>/blob/<ref>/<pfad>` wird automatisch als Rohdatei (`raw.githubusercontent.com`) gelesen.
+- Timeout 15 s, höchstens 5 Weiterleitungen.
+- Kürzung: Standard 20 000 Zeichen (`maxChars` 500–100 000), an einer Zeilen- oder Wortgrenze, mit Hinweis
+  „… gekürzt: n von m Zeichen“.
+- **Schutz des eigenen Netzes:** nur `http`/`https`, keine Zugangsdaten in der URL, keine lokalen Namen (`localhost`,
+  `*.local`, `*.lan`, Namen ohne Punkt). Jede Adresse, zu der der Host auflöst, muss öffentlich sein – gesperrt sind
+  `127.0.0.0/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (inkl. Cloud-Metadaten), `100.64/10`, `0.0.0.0`,
+  `fc00::/7`, `fe80::/10`, Multicast und IPv4-gemappte Varianten. Jede Weiterleitung wird erneut geprüft; ein lokales
+  Ziel wird nie angefragt.
+- **Freigabe:** einmal je Host („Web-Seite abrufen: …“), mit „Für diese Aufgabe erlauben“ für weitere Seiten desselben
+  Hosts. Grund: Auch eine Lese-URL kann Daten nach außen tragen. Headless-Klone lehnen den Abruf ab (niemand kann freigeben).
+
+## 11. Gedächtnis (memory.md, Kontext, Archiv)
+
+1. **Kurz-Gedächtnis:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt), je
+   höchstens 40 kurze Stichpunkte (`- Fakt`); die ältesten fallen weg, Geheimnisse werden geschwärzt. Beide stehen
+   kompakt im System-Prompt. Die Schwester pflegt sie mit `remember_fact(scope, fact)` (`project`/`global`) und
+   `forget_fact(query)`; von Hand über „Einstellungen → Klone & Gedächtnis“ im großen Editor.
+2. **Gleitendes Kontextfenster:** Ans Modell gehen die letzten 8 Nachrichten im Volltext; frühere Aufträge werden ohne
+   zusätzlichen LLM-Aufruf zu höchstens 5 Zeilen verdichtet.
+3. **Sitzungsarchiv:** abgeschlossene Sitzungen als JSON-Lines unter `~/.local/share/claudia/history/` (0600, geschwärzt,
+   höchstens 500); `search_history(query)` sucht darin.
+
+## 12. Sicherheit und Freigaben
+
+CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester soll im Chat nicht um Erlaubnis bitten.
+
+| Aktion | Freigabe |
+|---|---|
+| Lesen im Arbeitsordner und unter `~`, Git lesen, lesende Shell-Befehle, `list_available_models`, `query_model`, `search_history`, Gedächtnis, lesende MCP-Werkzeuge | direkt |
+| `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Scratch-Ordner | direkt |
+| `fetch_url` | einmal je Host, für die Aufgabe freigebbar; private Ziele gesperrt |
+| Automatik an (Standard): `write_file`/`edit_file` im Arbeitsordner und unter `~`, Shell-Befehle im Arbeitsordner | direkt |
+| Login-/Autostart-Dateien, Fernzugriff (`ssh`, `scp`), Code in eine Shell leiten, Dienste ändern | Bestätigung |
+| `sudo`, `su`, `pkexec`, `doas`; Schreiben außerhalb von `~` und Arbeitsordner; `rm -r`, `dd`, `mkfs`, `chmod -R`, `git reset --hard`; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`) | Bestätigung bei jedem Aufruf (rot) |
+| Sensible Pfade (`~/.ssh`, `~/.gnupg`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot) |
+| Automatik aus: Schreiben, nicht lesende Shell-Befehle, nicht lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
+| `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` | gesperrt |
+
+- **„Für diese Aufgabe erlauben“** gilt bis zum nächsten Prompt für gleichartige Aktionen – nie für kritische Aktionen,
+  `sudo`, Shells, `rm`, `curl`, Umleitungen in Dateien oder `$(…)`.
+- Schalter **„Im Nutzerverzeichnis automatisch erlauben“** (`auto_allow_home`, Standard an) unter „Einstellungen →
+  Sicherheit“; in einem Systemordner als Arbeitsordner gilt er nicht.
+- **Headless-Klone** lehnen alles mit Freigabepflicht ab (niemand am Gerät).
+- Keys und Tokens erscheinen nie im Klartext in Anzeigen, Verlauf oder MCP-Antworten; `config.properties`,
+  `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
+- Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an, weist fremde Origins ab und sperrt einen Absender
+  nach 20 falschen Tokens in 10 Minuten vorübergehend.
+
+## 13. MCP – eingehend und extern
+
+**Eingehend:** CLAUDiA ist MCP-Server unter `http://127.0.0.1:47920/mcp` (bzw. dem nächsten freien Port bis 47929) mit
+Bearer-Token – für Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiAs. „Einstellungen → MCP & Vernetzung →
+MCP-SERVER (EINGEHEND)“ zeigt URL und Token und kopiert eine `mcpServers`-JSON-Konfiguration. Claude Code:
+
+```bash
+claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
+```
+
+| MCP-Werkzeug | Zweck |
+|---|---|
+| `get_claudia_status` | Status, Modell, Arbeitsordner |
+| `get_claudia_history` | Verlauf (Geheimnisse geschwärzt) |
+| `post_claudia_review` | Hinweis/Review an CLAUDiA senden (Karte „Externe Hinweise“, per Klick übergeben) |
+| `claudia_hello` | Handshake zwischen CLAUDiA-Instanzen |
+| `delegate_task`, `delegate_result` | Teilauftrag annehmen bzw. Ergebnis liefern |
+| `claudia_take_mother` | Mutter-Rolle übergeben (nur Oberflächen) |
+| `clone_status`, `clone_exec`, `clone_shutdown`, `clone_services`, `clone_logs`, `clone_read_file`, `clone_write_file`, `clone_control`, `clone_get_models`, `clone_set_model` | Fern-Administration (Kapitel 15) |
+
+**Extern:** Alle externen MCP-Server stehen in `config.properties` (`mcp.server.<name>.url`, `mcp.server.<name>.token`)
+und werden unter „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)“ verwaltet:
+
+- **+ MCP-Server (URL & Token)** – Name, URL, Token, **Testen**, **Speichern**.
+- Jeder Eintrag hat **Bearbeiten** und **Löschen**; Löschen fragt nach und entfernt URL und Token dauerhaft.
+- Kein Server ist fest eingebaut. meshchōsei (`http://127.0.0.1:47913/mcp`) wird nur beim allerersten Start einmal als
+  Vorlage eingetragen; danach steht `mcp_defaults_initialized=true` in `config.properties` und ein gelöschter Server
+  kommt nie wieder. Bei meshchōsei hilft „Token aus meshchōsei übernehmen“.
+- Status je Server: verbunden (mit Werkzeuganzahl), Token nötig, nicht erreichbar.
+- Die Schwester kann Server selbst einbinden (`mcp_add_server`, gespeichert nur bei erfolgreicher Verbindung, nach
+  Bestätigung) und nutzt sie über `mcp_list_tools`, `mcp_call` und `mcp_watch`.
+
+## 14. Mutter, Schwestern und Klone
+
+**Rollen:** Die erste Oberfläche hält `~/.local/state/claudia/mother.lock` und ist **Mutter**. Jede weitere Oberfläche
+startet als **Schwester** (ohne Admin-Rechte, Hinweis „Nur die aktive Mutter-Instanz hat Admin-Rechte“), Headless-
+Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert an.
+
+- **Übergabe:** Beim Schließen der Mutter fragt CLAUDiA, ob eine laufende Schwester übernehmen soll – oder „Keine Mutter
+  aktiv (nächste gestartete Instanz wird Mutter)“. Eine Schwester kann die freie Rolle selbst übernehmen.
+- **Sauberes Abmelden:** Sperre, Instanz-Eintrag und LAN-Eintrag werden beim Beenden entfernt – keine Geist-Klone.
+- **Nur die Mutter** baut, trägt ein, bearbeitet, löscht und administriert Klone.
+
+**Ports:**
+
+| Bereich | Verwendung |
+|---|---|
+| TCP 47920..47929 | Mutter und weitere Oberflächen (MCP) |
+| TCP 47930..47949 | lokal gebaute abgesicherte Klone (bzw. Ausweich-Ports bei `--port`) |
+| TCP 47950+ | lokale Enden der SSH-Tunnel zu Server-Klonen |
+| UDP 47930 | LAN-Discovery (Broadcast; anderes Protokoll, kein Konflikt mit TCP 47930) |
+
+**Auf einem Rechner** tragen sich Instanzen mit Port und Token in `~/.config/claudia/instances/` ein und begrüßen sich per
+`claudia_hello`; größere Teilaufgaben gibt die Schwester mit `delegate_task` an einen freien Klon.
+
+**LAN:** LAN-Modus („Einstellungen → Klone & Gedächtnis“) bindet den MCP-Server an alle Schnittstellen. Instanzen im
+LAN-Modus kündigen sich alle 10 s per UDP an (nie mit Token). Mit gleichem **Team-Secret** (mind. 8 Zeichen, daraus ein
+HMAC-Team-Token) koppeln sie automatisch.
+
+**Remote-Klon hinzufügen:** IP/Domain (oder `https://…`), Port, Bearer-Token → „Testen“ → gespeichert in `remotes.json`.
+
+**Klon-Liste** („Klone & Gedächtnis → CLAUDiA-KLONE“): jede Zeile mit **Prüfen**, **Bearbeiten** (Host/Port), **Admin**
+und **Löschen** (nach Bestätigung, entfernt Eintrag und Schlüssel überall). Die Mutter selbst zählt nicht mit.
+
+**Automatisches Wiederfinden:** Beim Start der Mutter und bei jedem „Prüfen“ pingt sie alle Klone an. Antwortet ein
+lokaler Klon nicht auf seinem Port (oder liegt dort die Mutter), sucht sie 47920..47949 mit seinem Token ab und trägt den
+gefundenen Port ein.
+
+**Achtung:** Die Verbindungen sind einfaches HTTP. Über das Internet nur per SSH-Tunnel, VPN oder TLS-Proxy koppeln.
+
+## 15. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
+
+**Bauen:** „Einstellungen → Klone & Gedächtnis → + Abgesicherten Headless-Klon bauen“: Name, Zeitlimit (Unbegrenzt,
+1 Stunde, 24 Stunden, 7 Tage, 30 Tage), Architektur (amd64 mit gebündelter Java-Laufzeit, arm64 mit System-Java ≥ 17),
+optional `.deb`, Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**. Von Hand:
+
+```bash
+CLONE_SECRET=<64 hex> ./build-secure-clone.sh --name hetzner-1 --expires 7d --arch amd64 [--deb] [--port 47920]
+```
+
+Optionen von `build-secure-clone.sh`: `--name`, `--expires never|1h|24h|7d|30d|<n>h|<n>d|<epochMillis>`, `--arch`,
+`--deb`, `--out` (Standard `~/claudia-clones`), `--port`, `--online`, `--dry-run`. Ohne `CLONE_SECRET` wird ein
+Schlüssel erzeugt und einmal ausgegeben. Gebaut wird in einer temporären Arbeitskopie; der Schlüssel geht nur über die
+Umgebung und landet nie im `build/`-Ordner.
+
+**Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.2`. Nach Ablauf antwortet er mit
+`403 {"error":"expired"}` und beendet sich pünktlich von selbst.
+
+**Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
+`start.sh`, `stop.sh`, `install-service.sh`, `claudia-clone-<name>.service`.
+
+```bash
+# auf dem Server
+tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh
+./claudia-clone-hetzner-1/stop.sh                    # beenden
+# dauerhaft als systemd-Dienst (legt Nutzer claudia-clone an, kopiert nach /opt/claudia-clone-<name>)
+sudo ./claudia-clone-hetzner-1/install-service.sh [--port 47920] && sudo systemctl enable --now claudia-clone-hetzner-1
+# auf diesem Rechner
+ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
+```
+
+- `start.sh` startet im Hintergrund auf dem Bau-Port; weitere Optionen werden durchgereicht (`./start.sh --strict-port`).
+- `stop.sh` beendet den aus diesem Ordner gestarteten Klon (SIGTERM, nach 10 s SIGKILL); läuft er als Dienst:
+  `sudo systemctl stop claudia-clone-<name>`.
+- Die systemd-Unit startet bei Absturz neu (nach 10 s, höchstens 5 Mal in 5 Minuten), nach Ablauf des Zeitlimits nicht.
+  Das `.deb` installiert die Unit nach `/lib/systemd/system/`, startet sie aber nicht.
+- **Server-Klone hinter einem Tunnel:** Weicht der Klon vom Tunnel-Port ab, zeigt der Tunnel ins Leere – dort
+  `--strict-port` nutzen oder den Port per „Bearbeiten“ anpassen.
+
+**Klon-Karte:** Unter jedem gebauten Klon stehen aufklappbar Paketpfade, Start, Stopp, SSH-Tunnel, Dienst und
+„Token kopieren“, jeweils mit Kopier-Knopf.
+
+**Admin-Overlay** („Admin“ in der Klon-Zeile):
+
+1. **System & Ressourcen** – Hostname, OS, Uptime, CPU-Last, RAM, Festplatte, lauschende Ports (live alle 5 s).
+2. **Dienste & Prozesse** – systemd-Dienste mit Start/Stopp/Neustart nach Bestätigung, Top-Prozesse.
+3. **Logs & Remote-Dateien** – `journalctl` bzw. Log-Dateien; Dateien vom Server im Editor öffnen und atomar speichern.
+4. **Klon-Steuerung** – Port, Arbeitsordner, Restlaufzeit, aktives Modell wechseln, Neustart, sofort widerrufen &
+   beenden, Experten-Terminal.
+
+| MCP-Werkzeug des Klons | Zweck |
+|---|---|
+| `clone_status` | Status inkl. Ports, Modell, Restlaufzeit |
+| `clone_exec` | einzelnen Befehl ausführen |
+| `clone_shutdown` | sauber beenden |
+| `clone_services` | Dienste auflisten/starten/stoppen/neu starten (ohne Rechte zweiter Versuch mit `sudo -n`) |
+| `clone_logs` | Journal bzw. Log-Datei lesen |
+| `clone_read_file`, `clone_write_file` | Datei lesen bzw. atomar schreiben (≤ 1 MB, `expected_modified_ms`) |
+| `clone_control` | Arbeitsordner wechseln, Neustart (unter systemd per Exit 75) |
+| `clone_get_models`, `clone_set_model` | aktives LLM sehen bzw. live umschalten |
+
+Ältere Klon-Builds ohne ein Werkzeug melden „Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu
+bauen/aktualisieren“.
+
+## 16. Setup umziehen, Update-Hinweis, Sprache und Design
+
+- **Setup exportieren/importieren** („Klone & Gedächtnis → Setup umziehen“): `.zip` mit `config.properties`,
+  `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
+  verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
+- **Update-Hinweis:** einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
+- **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.
+- **Design:** System/Hell/Dunkel und Paletten Bauhaus, Tactical, Nordic, Stealth unten rechts.
+
+## 17. Dateien und Orte
+
+| Datei/Ordner | Inhalt |
+|---|---|
+| `~/.config/claudia/config.properties` | Einstellungen, Keys, MCP-Server, Token, `mcp_defaults_initialized` (0600) |
+| `~/.config/claudia/commands/` | eigene /befehle (global) |
+| `<Arbeitsordner>/.claudia/commands/` | eigene /befehle (Projekt) |
+| `~/.config/claudia/memory.md`, `<Arbeitsordner>/.claudia/memory.md` | Gedächtnis |
+| `~/.config/claudia/providers.json` | Free-LLM-Katalog (bearbeitbar) |
+| `~/.config/claudia/catalog_sources.txt` | Katalog-Quellen |
+| `~/.config/claudia/cli_backends.txt` | CLI-Programme als Modelle |
+| `~/.config/claudia/excluded_models.txt` | ausgeschlossene Modelle |
+| `~/.config/claudia/model_health.json` | Erreichbarkeit (★) |
+| `~/.config/claudia/remotes.json` | Remote- und Tunnel-Klone (0600) |
+| `~/.config/claudia/secure_clones.json` | gebaute abgesicherte Klone mit Schlüssel (0600) |
+| `~/.config/claudia/instances/` | laufende Instanzen auf diesem Rechner |
+| `~/.local/state/claudia/mother.lock` | Mutter-Sperre |
+| `~/.local/share/claudia/history/` | Sitzungsarchiv |
+| `~/.cache/claudia/scratch/` | Scratch-Ordner der Schwester |
+| `~/claudia-clones/` | gebaute Klon-Pakete |
+| `~/.local/state/claudia/headless.log` | Log von `--daemon`-Starts (nicht bei abgesicherten Klonen) |
+
+## 18. Fehlerbehebung
+
+| Problem | Lösung |
+|---|---|
+| „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻ Modelle** – anonyme Anbieter brauchen Netz |
+| Modell antwortet mit 429 | CLAUDiA weicht selbst aus; sonst ein anderes Modell wählen oder kurz warten |
+| Modell mit ★ | 3 Fehlversuche in Folge – „Jetzt prüfen“ oder warten, bis es wieder antwortet |
+| MCP-Server „Token nötig“ | „Token eingeben“ bzw. bei meshchōsei „Token aus meshchōsei übernehmen“ |
+| Klon „nicht erreichbar“ | „Prüfen“ (sucht lokale Klone auf neuem Port), Tunnel und Port prüfen, Zeitlimit abgelaufen? |
+| „Nur die aktive Mutter-Instanz hat Admin-Rechte“ | in der Mutter arbeiten oder Rolle übernehmen, wenn keine Mutter aktiv ist |
+| `fetch_url gesperrt: lokale/private Adresse` | gewollt – lokale Dienste mit `run_shell` (`curl`) und Freigabe abfragen |
+| Unbekannter /befehl | Datei in `~/.config/claudia/commands/` anlegen, `/help` zeigt die vorhandenen |
+| Startet nicht auf altem System | `/opt/claudia/bin/claudia --selftest`; Paket mit portablem JDK bauen (`claudia.jdk`) |
+
+## 19. Bauen aus den Quellen
+
+```bash
+./gradlew test                    # Unit-Tests
+./gradlew run                     # starten
+./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.2_amd64.deb
+./build-secure-clone.sh --help    # abgesicherten Klon bauen
+```
+
+Für ältere Zielsysteme die gebündelte Laufzeit aus einem portablen JDK nehmen: `claudia.jdk=/pfad/zum/jdk` in
+`~/.gradle/gradle.properties` (oder `-Pclaudia.jdk=…` / `CLAUDIA_JDK`). Gradle-Properties für Klone: `cloneName`,
+`cloneSecret`, `cloneExpiresAt`, `cloneStealth`, `cloneArch`, `clonePort` (Task `cloneDist`).

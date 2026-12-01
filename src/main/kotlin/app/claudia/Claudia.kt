@@ -337,6 +337,8 @@ class Claudia(
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { _workspace.value })) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
+        // fetch_url: Weiterleitungen selbst verfolgen (jede Station wird gegen lokale/private Adressen geprüft)
+        listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http)) +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
         listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
@@ -375,6 +377,7 @@ class Claudia(
 
     fun start() {
         runCatching { cliBackends.text() }                     // Vorlage cli_backends.txt anlegen, falls noch nicht da
+        if (gui) runCatching { slash.seed() }                  // Erststart: Beispiel-Befehle /review, /status, /git-summary
         startServer()
         scope.launch {
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
@@ -529,8 +532,22 @@ class Claudia(
     private val _settings = MutableStateFlow<SettingsPage?>(null)
     /** Geöffnete Einstellungs-Kategorie (null = Overlay zu). */
     val settings: StateFlow<SettingsPage?> = _settings
-    fun openSettings(page: SettingsPage = _settings.value ?: lastSettingsPage) { lastSettingsPage = page; _settings.value = page }
+    fun openSettings(page: SettingsPage = _settings.value ?: lastSettingsPage) { lastSettingsPage = page; _help.value = false; _settings.value = page }
     fun closeSettings() { _settings.value = null }
+
+    // ------------------------------------------------------------------ Hilfe & /slash-Befehle
+
+    private val _help = MutableStateFlow(false)
+    /** Hilfe-Overlay („?“-Knopf, F1) offen? */
+    val help: StateFlow<Boolean> = _help
+    fun openHelp() { _settings.value = null; _help.value = true }
+    fun closeHelp() { _help.value = false }
+
+    /** Eigene /befehle aus `~/.config/claudia/commands/` und `<Arbeitsordner>/.claudia/commands/`. */
+    val slash = app.claudia.agent.SlashCommands(app.claudia.agent.SlashCommands.defaultDir(config.dir)) { _workspace.value }
+
+    /** `/help` im Gespräch: alle /befehle übersichtlich als Systemeintrag. */
+    fun showSlashHelp() { history.add(HistoryEvent.Kind.SYSTEM, Help.slashText(this)) }
     @Volatile private var lastSettingsPage = SettingsPage.MODELS
 
     // ------------------------------------------------------------------ Konfig-Editor (großer Layer über dem Gespräch)
@@ -916,10 +933,24 @@ class Claudia(
     }
     fun detach(path: String) { _attachments.value = _attachments.value.filter { it.path != path } }
 
-    /** Nachricht samt Anhängen senden; die Anhänge werden nur bei erfolgreichem Start geleert. */
+    /**
+     * Nachricht samt Anhängen senden; die Anhänge werden nur bei erfolgreichem Start geleert. `/name [zusatz]` lädt die
+     * Vorlage eines eigenen Befehls, `/help` zeigt alle Befehle; true = Eingabe verarbeitet (Feld leeren).
+     */
     fun sendWithAttachments(prompt: String): Boolean {
         val a = _attachments.value
-        return send(prompt, attachments = a).also { if (it) _attachments.value = emptyList() }
+        val text = when (val r = slash.parse(prompt)) {
+            app.claudia.agent.SlashCommands.Result.Help -> { showSlashHelp(); return true }
+            is app.claudia.agent.SlashCommands.Result.Unknown -> {
+                history.add(HistoryEvent.Kind.ERROR, tr("Unbekannter Befehl /{0} – /help zeigt alle Befehle", r.name)); return false
+            }
+            is app.claudia.agent.SlashCommands.Result.Prompt -> {
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Befehl /{0} → Vorlage {1}", r.command.name, r.command.file.path.replace(System.getProperty("user.home"), "~")))
+                r.text
+            }
+            app.claudia.agent.SlashCommands.Result.None -> prompt
+        }
+        return send(text, attachments = a).also { if (it) _attachments.value = emptyList() }
     }
 
     // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen
@@ -1004,7 +1035,8 @@ class Claudia(
             DIREKT AUSFÜHREN – Pflicht:
             - Lesende Werkzeuge rufst du sofort selbst auf, ohne vorher zu fragen oder es nur anzukündigen: run_shell für
               Abfragen (curl, date, ls, cat, grep, ps, df, uname, systemctl status …), list_dir, read_file, search_files,
-              git_status, git_diff, git_log, mcp_list_tools, mcp_call, mcp_watch, analyze, list_available_models, query_model.
+              git_status, git_diff, git_log, mcp_list_tools, mcp_call, mcp_watch, analyze, list_available_models, query_model,
+              fetch_url (öffentliche Web-Seiten, Dokus, GitHub als Lesetext – statt curl).
             - Harmlose Arbeitsschritte im eigenen Nutzerverzeichnis ohne root-Rechte führst du ebenfalls direkt aus.
             - Frage im Chattext NIE um Erlaubnis („Soll ich …?“, „Darf ich …?“, „Möchtest du, dass ich …?“). Sicherheitsfreigaben
               übernimmt die App selbst: Wo eine Bestätigung nötig ist (schreibende oder kritische Aktionen), fragt CLAUDiA den

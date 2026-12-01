@@ -15,8 +15,10 @@ interface Http {
     fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000): HttpResult?
 }
 
-class JdkHttp : Http {
-    private val client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(2500)).followRedirects(HttpClient.Redirect.NORMAL).build()
+/** [followRedirects] = false: Weiterleitungen nicht selbst folgen (`fetch_url` prüft jedes Ziel einzeln gegen private Adressen). */
+class JdkHttp(followRedirects: Boolean = true) : Http {
+    private val client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(2500))
+        .followRedirects(if (followRedirects) HttpClient.Redirect.NORMAL else HttpClient.Redirect.NEVER).build()
 
     private fun send(b: HttpRequest.Builder, headers: Map<String, String>, timeoutMs: Long): HttpResult? = try {
         headers.forEach { (k, v) -> b.header(k, v) }

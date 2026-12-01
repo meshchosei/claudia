@@ -94,6 +94,8 @@ val generateEmbeddedSecurity by tasks.registering {
     }
 }
 sourceSets { main { kotlin.srcDir(generateVersion); kotlin.srcDir(generateEmbeddedSecurity) } }
+// Handbuch in die App einbetten (Hilfe-Overlay → „Handbuch“)
+tasks.processResources { from(layout.projectDirectory.file("HANDBUCH.md")) }
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
