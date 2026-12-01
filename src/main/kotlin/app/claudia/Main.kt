@@ -35,6 +35,7 @@ fun main(args: Array<String>) {
     // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken
     app.setLanguage(Lang.resolve(app.config.language))
     app.start()
+    app.checkForUpdate()                                   // leise, einmalig, 4 s Timeout – nur bei neuerer Version ein Hinweis
     val systemDark = systemPrefersDark()
     application {
         Window(onCloseRequest = { app.shutdown(); exitApplication() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },

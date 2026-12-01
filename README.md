@@ -120,6 +120,28 @@ Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereic
 Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
 springen direkt in die passende Kategorie.
 
+## Dateien & Bilder anhängen
+Dateien per **Drag & Drop** aufs Gespräch ziehen oder über die **Büroklammer** links vom Eingabefeld wählen. Sie erscheinen
+als kleine, entfernbare Chips über dem Eingabefeld (höchstens 10 je Nachricht).
+- **Text, Code, Logs** (`.txt`, `.md`, `.log`, `.json`, `.csv`, `.kt`, `.py`, `.sh` …, bis 5 MB, ab 100 000 Zeichen gekürzt)
+  hängen als markierte Blöcke `--- Anhang: Name (Pfad, n Zeilen) ---` mit Code-Block an der Nachricht.
+- **Bilder** (`.png`, `.jpg`, `.webp`, `.gif`, bis 8 MB) gehen bei multimodalen Modellen (Kennzeichen „Vision“) als
+  Bild-Content-Part (`image_url`) mit. Reine Text-Modelle bekommen stattdessen einen klaren Hinweis, und im Gespräch steht,
+  dass die Bilder nicht übertragen wurden.
+
+## Setup umziehen (Export & Import)
+Unter **Einstellungen → Klone & Gedächtnis → Setup umziehen**: **Setup exportieren (.zip)** sichert `config.properties`
+(inkl. externer MCP-Server), `catalog_sources.txt`, `cli_backends.txt` und das globale `memory.md`; **Setup importieren (.zip)**
+stellt sie auf einem anderen Rechner oder einer TV-Box mit CLAUDiA-Klon wieder her. Keys und Tokens (Anbieter-Keys,
+FreeLLMAPI-Token, Team-Secret, Tokens externer MCP-Server) bleiben standardmäßig draußen – oder sie wandern mit
+„Keys verschlüsselt mitnehmen“ AES-256-GCM-verschlüsselt (Passwort ≥ 8 Zeichen, PBKDF2) mit. Das eigene MCP-Token und der
+Arbeitsordner bleiben immer auf dem jeweiligen Rechner.
+
+## Update-Hinweis
+Beim Start fragt CLAUDiA einmal still (Timeout 4 s, offline ohne Meldung) `releases/latest` auf GitHub ab und zeigt nur bei
+einer neueren Version einen ruhigen Hinweis mit Link zum Release über dem Gespräch. Adresse in `config.properties`:
+`update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
+
 ## Konfig-Editor
 Konfigurationsdateien öffnen sich aus der Seitenleiste nicht in kleinen Feldern, sondern als **großer Editor über dem
 Gespräch**: Katalog-Quellen und CLI-Backends („Einstellungen → Modelle & Katalog“) sowie das globale und das Projekt-Gedächtnis („Einstellungen → Klone & Gedächtnis“,

@@ -568,19 +568,74 @@ class Claudia(
      * Prompt an den Agenten; false = nicht gestartet (kein Modell, beschäftigt, leer). [onResult] bekommt Antwort oder Fehler.
      * [delegated] = Teilauftrag einer Schwester-Instanz (wird nicht weiterdelegiert).
      */
-    @Synchronized fun send(prompt: String, delegated: Boolean = false, onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
+    @Synchronized fun send(prompt: String, delegated: Boolean = false, attachments: List<app.claudia.agent.Attachment> = emptyList(),
+                           onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
         val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
-        if (_busy.value || prompt.isBlank()) return false
+        if (_busy.value || (prompt.isBlank() && attachments.isEmpty())) return false
         cliNotice(m)
         _busy.value = true
         runningDelegated = delegated
         job = scope.launch {
-            try { val a = agent.run(prompt.trim(), m); onResult?.invoke(a, null) }
+            try { val a = agent.run(prompt.trim(), m, attachments = attachments); onResult?.invoke(a, null) }
             catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); onResult?.invoke(null, "abgebrochen") }
             catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); onResult?.invoke(null, e.message ?: e.javaClass.simpleName) }
             finally { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ Setup exportieren/importieren
+
+    /** Setup als .zip sichern (Einstellungen, externe MCP-Server, Katalog-Quellen, CLI-Backends, globales Gedächtnis). */
+    fun exportSetup(target: File, mode: app.claudia.core.SetupBackup.KeyMode, password: CharArray? = null): app.claudia.core.SetupBackup.Summary =
+        app.claudia.core.SetupBackup.export(config, target, mode, password).also {
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Setup exportiert: {0} ({1} Einstellungen, {2} Keys, {3} Dateien)", target.path, it.settings, it.secrets, it.files.size))
+        }
+
+    /** Setup aus .zip einspielen und danach Modelle/MCP-Server neu laden. */
+    fun importSetup(zip: File, password: CharArray? = null): app.claudia.core.SetupBackup.Summary {
+        val s = app.claudia.core.SetupBackup.import(config, zip, password)
+        config.language?.let { setLanguage(app.claudia.i18n.Lang.resolve(it)) }
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Setup importiert: {0} ({1} Einstellungen, {2} Keys, {3} Dateien)", zip.name, s.settings, s.secrets, s.files.size))
+        scope.launch { runCatching { discoverModels() }; runCatching { refreshMcp() } }
+        return s
+    }
+
+    // ------------------------------------------------------------------ Update-Hinweis
+
+    private val _update = MutableStateFlow<app.claudia.core.UpdateCheck.Release?>(null)
+    /** Neuere Version auf GitHub (null = keine bekannt / Hinweis geschlossen). */
+    val update: StateFlow<app.claudia.core.UpdateCheck.Release?> = _update
+
+    /** Einmal beim Start, asynchron und still: nur bei einer neueren Version erscheint ein Hinweis. */
+    fun checkForUpdate(current: String = app.claudia.AppVersion.NAME): Job? {
+        val url = app.claudia.core.UpdateCheck.url(config) ?: return null
+        return scope.launch(kotlinx.coroutines.Dispatchers.IO) { _update.value = app.claudia.core.UpdateCheck.check(http, url, current) }
+    }
+    fun dismissUpdate() { _update.value = null }
+
+    // ------------------------------------------------------------------ Anhänge (Drag & Drop, Büroklammer)
+
+    private val _attachments = MutableStateFlow<List<app.claudia.agent.Attachment>>(emptyList())
+    /** Für die nächste Nachricht angehängte Dateien (Chips über dem Eingabefeld). */
+    val attachments: StateFlow<List<app.claudia.agent.Attachment>> = _attachments
+
+    /** Dateien anhängen; Rückgabe: Fehlermeldungen (nicht unterstützt, zu groß, zu viele). Doppelte werden ignoriert. */
+    fun attach(files: List<File>): List<String> {
+        val errors = mutableListOf<String>()
+        for (f in files) {
+            if (_attachments.value.any { it.path == f.absolutePath }) continue
+            if (_attachments.value.size >= app.claudia.agent.Attachments.MAX_COUNT) { errors += tr("Höchstens {0} Anhänge je Nachricht.", app.claudia.agent.Attachments.MAX_COUNT); break }
+            app.claudia.agent.Attachments.load(f).onSuccess { _attachments.value = _attachments.value + it }.onFailure { errors += (it.message ?: f.name) }
+        }
+        return errors
+    }
+    fun detach(path: String) { _attachments.value = _attachments.value.filter { it.path != path } }
+
+    /** Nachricht samt Anhängen senden; die Anhänge werden nur bei erfolgreichem Start geleert. */
+    fun sendWithAttachments(prompt: String): Boolean {
+        val a = _attachments.value
+        return send(prompt, attachments = a).also { if (it) _attachments.value = emptyList() }
     }
 
     // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen

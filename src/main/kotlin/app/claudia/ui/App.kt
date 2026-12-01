@@ -32,6 +32,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.ui.onExternalDrag
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.DarkMode
@@ -41,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Banner
 import app.claudia.Claudia
+import app.claudia.AppVersion
+import app.claudia.agent.Attachments
+import app.claudia.agent.Attachment
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
 import app.claudia.llm.FreeCatalog
@@ -289,6 +298,7 @@ private fun Badge(text: String) {
 
 const val INPUT_HINT = "Aufgabe für CLAUDiA … (Strg+Enter sendet)"
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun ChatPane(app: Claudia, modifier: Modifier) {
     val b = LocalBauhaus.current
@@ -302,13 +312,23 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val shown = events.filter { it.seq >= chatFrom }
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
-    fun send() { if (input.isNotBlank() && !busy) { app.send(input); input = "" } }
+    val attached by app.attachments.collectAsState()
+    var attachErrors by remember { mutableStateOf<List<String>>(emptyList()) }
+    var dragOver by remember { mutableStateOf(false) }
+    fun send() { if ((input.isNotBlank() || attached.isNotEmpty()) && !busy) { if (app.sendWithAttachments(input)) { input = ""; attachErrors = emptyList() } } }
+    fun addFiles(files: List<File>) { if (files.isNotEmpty()) attachErrors = app.attach(files) }
     // Feedback: „Kopiert“ in der Titelzeile (alle Kopierwege), Häkchen am Alles-kopieren-Icon
     val copied = rememberFlash()
     val allCopied = rememberFlash()
     fun copyAll() { if (copy(transcript(shown))) { copied.fire(); allCopied.fire() } }
 
-    Column(modifier.border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
+    // Dateien per Drag & Drop irgendwo aufs Gespräch ziehen → als Anhang über dem Eingabefeld
+    val drop = Modifier.onExternalDrag(onDragStart = { dragOver = true }, onDragExit = { dragOver = false }) { v ->
+        dragOver = false
+        (v.dragData as? androidx.compose.ui.DragData.FilesList)?.let { addFiles(Attachments.filesFromDrop(it.readFiles())) }
+    }
+    Column(modifier.then(drop).border(2.dp, if (dragOver) b.yellow else b.line, Square).background(MaterialTheme.colorScheme.surface)
+        .semantics { contentDescription = CHAT_PANE }) {
         val fg = onColor(b.accent)
         Row(Modifier.fillMaxWidth().background(b.accent).padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
@@ -317,6 +337,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
             SmallIcon(Icons.Filled.DeleteSweep, tr(CLEAR_CHAT), fg, enabled = !busy) { app.newChat() }
         }
+        UpdateHint(app)
         if (!started) {
             // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -345,8 +366,15 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (dragOver) b.yellow else b.line))
+        if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
+        if (attached.isNotEmpty() || attachErrors.isNotEmpty()) AttachmentChips(attached, attachErrors, onRemove = { app.detach(it) })
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
+            // Büroklammer: Dateien/Bilder anhängen
+            Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
+                SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, enabled = !busy, size = 20.dp) { addFiles(FilePickers.attach()) }
+            }
+            Spacer(Modifier.width(4.dp))
             // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
             Box(Modifier.weight(1f)) {
                 OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 180.dp)
@@ -357,12 +385,72 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             }
             Spacer(Modifier.width(10.dp))
             if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text(tr("Stopp")) }
-            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text(tr("Senden")) }
+            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank() || attached.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text(tr("Senden")) }
         }
     }
 }
 
 const val COPY_ALL = "Alles kopieren"
+const val CHAT_PANE = "Gespräch"
+const val ATTACH_BUTTON = "Dateien anhängen (Text, Code, Logs, Bilder)"
+const val DROP_HINT = "Dateien hier ablegen, um sie anzuhängen"
+const val ATTACHMENT_REMOVE = "Anhang entfernen: "
+const val UPDATE_HINT = "Update-Hinweis"
+const val UPDATE_OPEN = "Release öffnen"
+const val UPDATE_DISMISS = "Update-Hinweis schließen"
+
+/** Kleine, entfernbare Vorschau-Chips über dem Eingabefeld (Bild: Miniatur, Text: Zeilenzahl). */
+@Composable
+private fun AttachmentChips(list: List<Attachment>, errors: List<String>, onRemove: (String) -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (list.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            list.forEach { a ->
+                Row(Modifier.border(1.dp, b.line).background(MaterialTheme.colorScheme.surfaceVariant).height(IntrinsicSize.Min)
+                    .semantics { contentDescription = "Anhang: ${a.name}" }, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(4.dp).fillMaxHeight().background(if (a.isImage) b.blue else b.green))
+                    val thumb = remember(a.path) { if (a.isImage) runCatching { org.jetbrains.skia.Image.makeFromEncoded(java.util.Base64.getDecoder().decode(a.base64)).toComposeImageBitmap() }.getOrNull() else null }
+                    if (thumb != null) androidx.compose.foundation.Image(thumb, null, Modifier.padding(start = 6.dp).size(24.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else Icon(if (a.isImage) Icons.Filled.Image else Icons.Filled.Description, null, Modifier.padding(start = 6.dp).size(16.dp), tint = b.muted)
+                    Text(a.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).widthIn(max = 220.dp))
+                    Text(if (a.isImage) humanSize(a.size) else tr("{0} Zeilen", Attachments.lineCount(a)) + if (a.truncated) " ✂" else "",
+                        fontSize = 10.sp, color = b.muted, modifier = Modifier.padding(start = 6.dp))
+                    SmallIcon(Icons.Filled.Close, tr("Anhang entfernen"), b.muted, size = 12.dp, id = ATTACHMENT_REMOVE + a.name) { onRemove(a.path) }
+                }
+            }
+        }
+        errors.forEach { Text(it, fontSize = 11.sp, color = b.red) }
+    }
+}
+
+private fun humanSize(n: Long): String = when { n >= 1024 * 1024 -> "%.1f MB".format(n / 1048576.0); n >= 1024 -> "${n / 1024} KB"; else -> "$n B" }
+
+/** Ruhiger Hinweis auf eine neuere Version (nur wenn es eine gibt) mit Direktlink zum Release. */
+@Composable
+private fun UpdateHint(app: Claudia) {
+    val b = LocalBauhaus.current
+    val u by app.update.collectAsState()
+    val r = u ?: return
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).height(IntrinsicSize.Min).semantics { contentDescription = UPDATE_HINT },
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(6.dp).fillMaxHeight().background(b.yellow))
+        Text(tr("Neue Version {0} verfügbar (installiert: {1})", r.version, AppVersion.NAME), fontSize = 12.sp,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 6.dp))
+        TextButton(onClick = { openLink(r.url) }, contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.semantics { contentDescription = UPDATE_OPEN }) { Text(tr(UPDATE_OPEN) + " ↗", fontSize = 12.sp) }
+        SmallIcon(Icons.Filled.Close, tr(UPDATE_DISMISS), b.muted, size = 14.dp) { app.dismissUpdate() }
+        Spacer(Modifier.width(4.dp))
+    }
+}
+
+/** Link im Browser öffnen (xdg-open, sonst AWT Desktop). */
+fun openLink(url: String) {
+    if (!url.startsWith("https://")) return
+    Thread {
+        val ok = runCatching { ProcessBuilder("xdg-open", url).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start(); true }.getOrDefault(false)
+        if (!ok) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+    }.apply { isDaemon = true }.start()
+}
 const val CLEAR_CHAT = "Verlauf löschen"
 const val COPY_ONE = "Nachricht kopieren"
 const val COPIED = "Kopiert"
@@ -1160,6 +1248,9 @@ private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
 
 // ------------------------------------------------------------------ Freigabe-Dialog
 
+const val CONFIRM_BUTTONS = "Freigabe-Knöpfe"
+const val CONFIRM_ALLOW = "Erlauben"
+
 @Composable
 private fun ConfirmDialog(app: Claudia) {
     val b = LocalBauhaus.current
@@ -1180,18 +1271,22 @@ private fun ConfirmDialog(app: Claudia) {
                 }
             }
         },
+        // Alle Knöpfe in EINER Zeile über die volle Breite: die Karte „Für diese Aufgabe erlauben“ nimmt mit weight(1f) nur
+        // den Restplatz – lange Befehle kürzen sich dort, statt „Erlauben“ aus dem Dialog zu schieben
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = Square) {
-                    Column {
-                        Text(tr("Für diese Aufgabe erlauben"))
+            Row(Modifier.fillMaxWidth().semantics { contentDescription = CONFIRM_BUTTONS }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text(tr("Ablehnen")) }
+                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = Square, modifier = Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(tr("Für diese Aufgabe erlauben"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent))) { Text(tr("Erlauben")) }
+                else Spacer(Modifier.weight(1f))
+                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent)),
+                    modifier = Modifier.semantics { contentDescription = CONFIRM_ALLOW }) { Text(tr("Erlauben"), maxLines = 1) }
             }
-        },
-        dismissButton = { OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text(tr("Ablehnen")) } })
+        })
 }
 
 // ------------------------------------------------------------------ Start-Hinweis (erster Start je Version)

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
+import app.claudia.core.SetupBackup
 import app.claudia.Claudia.SettingsPage
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
@@ -175,7 +176,7 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                         when (page) {
                             SettingsPage.MODELS -> ModelNotesCard(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
-                            SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app) }
+                            SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app); SetupSection(app) }
                             SettingsPage.SECURITY -> SecuritySection(app)
                         }
                     }
@@ -227,5 +228,65 @@ private fun RuleColumn(title: String, color: Color, modifier: Modifier, rules: L
     Column(modifier.border(1.dp, b.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).background(color)); Spacer(Modifier.width(8.dp)); Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
         rules.forEach { Text("· $it", fontSize = 12.sp) }
+    }
+}
+
+const val SETUP_EXPORT = "Setup exportieren (.zip)"
+const val SETUP_IMPORT = "Setup importieren (.zip)"
+const val SETUP_WITH_KEYS = "Keys verschlüsselt mitnehmen"
+const val SETUP_PASSWORD = "Passwort für die Keys"
+
+/**
+ * Setup umziehen: Ein-Klick-Export/-Import als .zip (Einstellungen, externe MCP-Server, Katalog-Quellen, CLI-Backends,
+ * globales Gedächtnis) – für einen neuen Rechner oder einen Klon auf der TV-Box. Keys wahlweise weglassen oder mit
+ * Passwort verschlüsselt mitnehmen.
+ */
+@Composable
+internal fun SetupSection(app: Claudia) {
+    val b = LocalBauhaus.current
+    var withKeys by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    SectionBlock("SETUP UMZIEHEN", b.yellow) {
+        Text(tr("Sichert Einstellungen, externe MCP-Server, Katalog-Quellen, CLI-Backends und das globale Gedächtnis in einer .zip – zum Wiederherstellen auf einem anderen Rechner oder Klon. Eigenes MCP-Token und Arbeitsordner bleiben auf diesem Rechner."),
+            fontSize = 12.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = SETUP_WITH_KEYS; selected = withKeys }
+            .clickable { withKeys = !withKeys; msg = null }.padding(vertical = 4.dp)) {
+            Box(Modifier.padding(end = 8.dp).size(14.dp).border(1.5.dp, b.muted).background(if (withKeys) b.green else Color.Transparent))
+            Text(tr(SETUP_WITH_KEYS), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("  " + tr(if (withKeys) "(AES-256, Passwort nötig)" else "(ohne Keys und Tokens)"), fontSize = 12.sp, color = b.muted)
+        }
+        androidx.compose.material3.OutlinedTextField(password, { password = it; msg = null }, singleLine = true, shape = Square, colors = fieldColors(),
+            label = { Text(tr(SETUP_PASSWORD), fontSize = 12.sp) },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.width(320.dp).semantics { contentDescription = SETUP_PASSWORD })
+        Text(tr("Beim Export nur mit „Keys verschlüsselt mitnehmen“, beim Import nur für verschlüsselte Keys nötig."), fontSize = 11.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (withKeys && password.length < 8) { msg = tr("Passwort mit mindestens 8 Zeichen nötig") to false }
+                else FilePickers.saveZip("claudia-setup-${java.time.LocalDate.now()}.zip")?.let { target ->
+                    msg = runCatching {
+                        val s = app.exportSetup(target, if (withKeys) SetupBackup.KeyMode.ENCRYPTED else SetupBackup.KeyMode.OMIT,
+                            password.toCharArray().takeIf { withKeys })
+                        tr("Exportiert nach {0}: {1} Einstellungen, {2} Keys, {3} Dateien.", target.path, s.settings, s.secrets, s.files.size) to true
+                    }.getOrElse { tr("Export fehlgeschlagen: {0}", tr(it.message ?: "")) to false }
+                }
+            }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+                modifier = Modifier.semantics { contentDescription = SETUP_EXPORT }) { Text(tr(SETUP_EXPORT), fontSize = 12.sp) }
+            OutlinedButton(onClick = {
+                FilePickers.openZip()?.let { zip ->
+                    msg = runCatching {
+                        val pw = password.toCharArray().takeIf { password.isNotEmpty() }
+                        val locked = SetupBackup.needsPassword(zip) && pw == null
+                        val s = app.importSetup(zip, pw)
+                        tr("Importiert: {0} Einstellungen, {1} Keys, {2} Dateien.", s.settings, s.secrets, s.files.size) +
+                            (if (locked) " " + tr("Keys übersprungen – Passwort eingeben und erneut importieren.") else "") to true
+                    }.getOrElse { tr("Import fehlgeschlagen: {0}", tr(it.message ?: "")) to false }
+                }
+            }, shape = Square, modifier = Modifier.semantics { contentDescription = SETUP_IMPORT }) { Text(tr(SETUP_IMPORT), fontSize = 12.sp) }
+        }
+        msg?.let { (m, ok) -> Spacer(Modifier.height(6.dp)); Text(m, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.semantics { contentDescription = "Setup-Meldung" }) }
     }
 }

@@ -22,6 +22,9 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         }
     }
 
+    /** Alle gespeicherten Einträge (für Setup-Export). */
+    fun all(): Map<String, String> = p.stringPropertyNames().associateWith { p.getProperty(it) }.filterValues { it.isNotEmpty() }
+
     var theme: String get() = this["theme"] ?: "SYSTEM"; set(v) { this["theme"] = v }
     var lastModel: String? get() = this["last_model"]; set(v) { this["last_model"] = v }
     var workspace: String? get() = this["workspace"]; set(v) { this["workspace"] = v }

@@ -14,7 +14,7 @@ import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
 /**
- * Agenten-Schleife: Prompt → Modell → (Werkzeugaufrufe → Ergebnisse → Modell)* → Antwort.
+ * Arbeitsschleife: Prompt → Modell → (Werkzeugaufrufe → Ergebnisse → Modell)* → Antwort.
  * Jeder Werkzeugaufruf geht vorher durch [Tool.confirmation] und ggf. den [ConfirmationGate] (Mensch).
  * Abgelehnte oder gesperrte Aufrufe bekommt das Modell als Ergebnis zurück, damit es umplanen kann.
  */
@@ -64,15 +64,20 @@ class AgentLoop(
 
     fun reset() { conversation.clear(); taskGrants.clear() }
 
-    suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}): String {
-        history.add(HistoryEvent.Kind.PROMPT, prompt)
+    suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList()): String {
+        history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
         taskGrants.clear()
-        conversation += JSONObject().put("role", "user").put("content", prompt)
+        conversation += Attachments.userMessage(prompt, attachments)
+        attachments.filter { it.isImage }.takeIf { it.isNotEmpty() && !model.vision }?.let { imgs ->
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Bilder nicht übertragen: {0} kann keine Bilder verarbeiten – für Bilder ein Modell mit „Vision“ wählen ({1}).",
+                model.id, imgs.joinToString { it.name }))
+        }
         onChange()
         val schemas = if (model.tools) tools.schemas() else JSONArray()
         repeat(maxSteps) {
             coroutineContext.ensureActive()
-            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) + ContextWindow.build(conversation, window)
+            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
+                Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
             val reply = llm.complete(model, msgs, schemas).let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
