@@ -157,6 +157,8 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 ChatPane(app, Modifier.fillMaxSize())
                 settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
+                val admin by app.admin.collectAsState()
+                admin?.let { CloneAdminLayer(app, it, Modifier.fillMaxSize()) }          // Klon-Admin über den Einstellungen
                 editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
             }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
@@ -1139,11 +1141,6 @@ const val CLONE_ADMIN = "Admin: "
 const val CLONE_DELETE_QUESTION = "Lösch-Frage"
 const val CLONE_DELETE_CONFIRM = "Löschen bestätigen"
 const val CLONE_DELETE_CANCEL = "Löschen abbrechen"
-const val ADMIN_STATUS = "Status: "
-const val ADMIN_EXEC_OPEN = "Befehl senden: "
-const val ADMIN_EXEC_INPUT = "Befehl für "
-const val ADMIN_EXEC_RUN = "Ausführen: "
-const val ADMIN_SHUTDOWN = "Klon beenden: "
 const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
 const val BUILD_CLONE_TOGGLE = "+ Abgesicherten Headless-Klon bauen"
 
@@ -1218,7 +1215,7 @@ internal fun InstancesCard(app: Claudia) {
 
 /** Gut treffbarer Bauhaus-Text-Button für Klon-Zeilen. */
 @Composable
-private fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
         border = androidx.compose.foundation.BorderStroke(1.5.dp, (color ?: b.muted).copy(alpha = if (enabled) 1f else 0.4f)),
@@ -1234,7 +1231,6 @@ private fun RowButton(text: String, desc: String, color: Color? = null, enabled:
 private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) -> Unit) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
-    var open by remember(e.name) { mutableStateOf(false) }
     var checking by remember(e.name) { mutableStateOf(false) }
     var checked by remember(e.name) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var confirmDelete by remember(e.name) { mutableStateOf(false) }
@@ -1270,7 +1266,7 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) 
                 }
             }
             e.remote?.let { r -> RowButton(tr("Bearbeiten"), CLONE_EDIT + e.name) { onEdit(r) } }
-            if (e.secure != null || p != null) RowButton(tr("Admin") + if (open) " ▴" else "", CLONE_ADMIN + e.name, color = if (open) b.blue else null) { open = !open }
+            RowButton(tr("Admin"), CLONE_ADMIN + e.name, color = b.blue) { app.openAdmin(e) }
             Spacer(Modifier.weight(1f))
             if (e.deletable) {
                 Spacer(Modifier.width(24.dp))
@@ -1279,71 +1275,9 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) 
         }
         checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = CLONE_CHECK_RESULT + e.name }) }
-        if (open) Column(Modifier.padding(top = 6.dp).fillMaxWidth().border(1.dp, b.muted.copy(alpha = 0.4f)).padding(8.dp)) {
-            e.secure?.let { SecureCloneDetails(it) }
-            if (p != null) CloneAdminPanel(app, e.name, p)
-            else Text(tr("Admin-Funktionen, sobald der Klon verbunden ist (erst „Prüfen“)."), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 4.dp))
-        }
     }
 }
 
-/** Admin für einen verbundenen Klon: Status (live), Befehl senden (mit Ausgabe), Klon beenden (zweiter Klick bestätigt). */
-@Composable
-private fun CloneAdminPanel(app: Claudia, name: String, p: Peer) {
-    val b = LocalBauhaus.current
-    val scope = rememberCoroutineScope()
-    var status by remember(p.url) { mutableStateOf<String?>(null) }
-    var execOpen by remember(p.url) { mutableStateOf(false) }
-    var cmd by remember(p.url) { mutableStateOf("") }
-    var output by remember(p.url) { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var busy by remember(p.url) { mutableStateOf(false) }
-    var confirmKill by remember(p.url) { mutableStateOf(false) }
-    Text(tr("ADMIN"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-        OutlinedButton(onClick = { busy = true; scope.launch { status = runCatching { cloneStatusText(app.cloneStatus(p.id)) }.getOrElse { "✕ " + (it.message ?: "Fehler") }; busy = false } },
-            enabled = !busy, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.semantics { contentDescription = ADMIN_STATUS + name }) { Text(tr("Status"), fontSize = 11.sp) }
-        OutlinedButton(onClick = { execOpen = !execOpen }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.semantics { contentDescription = ADMIN_EXEC_OPEN + name }) { Text(tr("Befehl senden"), fontSize = 11.sp) }
-        OutlinedButton(onClick = {
-            if (!confirmKill) confirmKill = true
-            else { confirmKill = false; busy = true; scope.launch { output = runCatching { app.cloneShutdown(p.id); tr("Klon beendet.") to true }.getOrElse { ("✕ " + (it.message ?: "")) to false }; busy = false } }
-        }, enabled = !busy, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = b.red),
-            modifier = Modifier.semantics { contentDescription = ADMIN_SHUTDOWN + name }) { Text(tr(if (confirmKill) "Wirklich beenden?" else "Klon beenden"), fontSize = 11.sp) }
-    }
-    status?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.semantics { contentDescription = "Klon-Status" }) }
-    if (execOpen) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-        OutlinedTextField(cmd, { cmd = it }, singleLine = true, shape = Square, colors = fieldColors(), textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-            placeholder = { Text("df -h", fontSize = 12.sp) }, modifier = Modifier.weight(1f).semantics { contentDescription = ADMIN_EXEC_INPUT + name })
-        Button(onClick = {
-            val c = cmd.trim(); if (c.isEmpty()) return@Button
-            busy = true
-            scope.launch {
-                output = runCatching { app.cloneExec(p.id, c) }.fold({ r ->
-                    (tr("Exit-Code {0}", r.optInt("exitCode")) + (if (r.optBoolean("timed_out")) " · " + tr("Zeitlimit") else "") + "\n" +
-                        r.optString("stdout").trimEnd() + (r.optString("stderr").takeIf { it.isNotBlank() }?.let { "\n" + it.trimEnd() } ?: "")) to (r.optInt("exitCode") == 0)
-                }, { ("✕ " + (it.message ?: "")) to false })
-                busy = false
-            }
-        }, enabled = !busy && cmd.isNotBlank(), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
-            modifier = Modifier.semantics { contentDescription = ADMIN_EXEC_RUN + name }) { Text(tr("Ausführen"), fontSize = 11.sp) }
-    }
-    output?.let { (t, ok) -> Text(t, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (ok) MaterialTheme.colorScheme.onSurface else b.red, maxLines = 14,
-        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Klon-Ausgabe" }) }
-}
-
-/** clone_status → kompakte Zeilen: Host/OS, Uptime, CPU, RAM, Platz, Restzeit. */
-internal fun cloneStatusText(s: org.json.JSONObject): String {
-    fun gb(v: Long) = "%.1f GB".format(v / 1_073_741_824.0)
-    val load = s.optJSONArray("cpu_load")?.let { a -> (0 until a.length()).joinToString(" ") { "%.2f".format(a.getDouble(it)) } } ?: "–"
-    return listOf(
-        "${s.optString("hostname")} · ${s.optString("os")}",
-        tr("Uptime {0} · CPU {1} ({2} Kerne)", s.optString("uptime", "–"), load, s.optInt("cpus")),
-        tr("RAM frei {0} von {1} · Platz frei {2} von {3}", gb(s.optLong("mem_free_bytes")), gb(s.optLong("mem_total_bytes")), gb(s.optLong("disk_free_bytes")), gb(s.optLong("disk_total_bytes"))),
-        tr("Restzeit {0} · Port {1} · {2}", s.optString("remaining", "–"), s.optInt("port"), s.optString("workspace")),
-    ).joinToString("\n")
-}
 
 @Composable
 private fun LanPairRow(app: Claudia, f: LanInstance) {

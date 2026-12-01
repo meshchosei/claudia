@@ -97,12 +97,16 @@ object Headless {
         }
         val app = start(o, lock)
         if (o.fixedPort && !app.server.running) {             // fester Port belegt → nicht still weiterlaufen
-            if (!lock.quiet) System.err.println("MCP-Port ${o.port} belegt")
+            // still im Terminal; unter systemd (Journal) aber mit Grund, sonst ist die Neustart-Schleife nicht zu erklären
+            if (!lock.quiet || System.getenv("INVOCATION_ID") != null)
+                System.err.println("MCP-Port ${o.port} belegt – anderen Port wählen (z. B. sudo ./install-service.sh --port <n>)")
             runCatching { app.shutdown() }; return 1
         }
         val done = CountDownLatch(1)
         app.onExpired = { done.countDown() }
         app.onRemoteShutdown = { done.countDown() }            // clone_shutdown: sauber beenden (Exit 0 → systemd startet nicht neu)
+        val exit = java.util.concurrent.atomic.AtomicInteger(0)
+        app.onRemoteRestart = { exit.set(Daemon.restart(args, if (lock.quiet) null else Daemon.defaultLog())); done.countDown() }
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { app.shutdown() }; done.countDown() })
         if (lock.expiresAt > 0) expiryWatch(lock) { done.countDown() }
         if (!lock.quiet) {
@@ -112,7 +116,7 @@ object Headless {
         }
         done.await()
         Thread.sleep(200); runCatching { app.shutdown() }       // 403 bzw. Antwort auf clone_shutdown noch ausliefern, dann sauber beenden
-        return 0
+        return exit.get()
     }
 
     /** Beendet den Klon auch ohne Anfragen pünktlich zum Ablauf (prüft spätestens alle 30 s). */
@@ -144,6 +148,20 @@ object Daemon {
         (which("setsid") ?: which("nohup"))?.let { listOf(it) + cmd } ?: cmd
 
     fun onPath(tool: String): String? = listOf("/usr/bin/$tool", "/bin/$tool").firstOrNull { File(it).canExecute() }
+
+    /** systemd startet Dienste mit dieser Variable; dann übernimmt systemd den Neustart (Restart=on-failure). */
+    const val RESTART_EXIT = 75
+
+    /**
+     * Neustart: unter systemd Exit-Code [RESTART_EXIT] (systemd startet neu), sonst denselben Aufruf verzögert (2 s, Port
+     * frei) im Hintergrund starten und mit 0 enden.
+     */
+    fun restart(args: Array<String>, log: File?, env: Map<String, String> = System.getenv(),
+                spawner: (List<String>, File?) -> Pair<Int, Long?> = { c, l -> spawn(c, l, waitMs = 300) }): Int {
+        if (env["INVOCATION_ID"] != null) return RESTART_EXIT
+        spawner(listOf("sh", "-c", "sleep 2; exec \"\$@\"", "claudia-restart") + selfCommand(args), log)
+        return 0
+    }
 
     fun defaultLog(): File = File(System.getProperty("user.home"), ".local/state/claudia/headless.log")
 

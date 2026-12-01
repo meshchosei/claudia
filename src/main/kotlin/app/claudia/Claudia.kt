@@ -440,10 +440,13 @@ class Claudia(
     // ------------------------------------------------------------------ Konfig-Editor (großer Layer über dem Gespräch)
 
     /** Bearbeitbare Konfigurationsdateien. */
-    enum class ConfigKind { CATALOG_SOURCES, CLI_BACKENDS, MEMORY_GLOBAL, MEMORY_PROJECT }
+    enum class ConfigKind { CATALOG_SOURCES, CLI_BACKENDS, MEMORY_GLOBAL, MEMORY_PROJECT, REMOTE_FILE }
 
-    /** Ein geöffnetes Dokument: [text] = geladener Stand. */
-    data class ConfigDoc(val kind: ConfigKind, val title: String, val file: File, val text: String, val hint: String)
+    /** Datei auf einem Klon-Rechner (Editor speichert per clone_write_file zurück). */
+    data class RemoteDoc(val peerId: String, val path: String, val modifiedMs: Long)
+
+    /** Ein geöffnetes Dokument: [text] = geladener Stand; [remote] = Datei auf einem Klon. */
+    data class ConfigDoc(val kind: ConfigKind, val title: String, val file: File, val text: String, val hint: String, val remote: RemoteDoc? = null)
 
     private val _editing = MutableStateFlow<ConfigDoc?>(null)
     /** Gerade im Editor-Layer geöffnete Datei (null = keiner offen). */
@@ -454,6 +457,7 @@ class Claudia(
         ConfigKind.CLI_BACKENDS -> cliBackends.file
         ConfigKind.MEMORY_GLOBAL -> memory.file(MemoryStore.Scope.GLOBAL)
         ConfigKind.MEMORY_PROJECT -> memory.file(MemoryStore.Scope.PROJECT)
+        ConfigKind.REMOTE_FILE -> _editing.value?.file ?: File("/")
     }
 
     /** Datei im Editor-Layer öffnen. */
@@ -467,6 +471,7 @@ class Claudia(
                 tr("Ein Fakt je Zeile „- …“, höchstens {0} Stichpunkte à {1} Zeichen. Gilt für alle Projekte.", MemoryStore.MAX_FACTS, MemoryStore.MAX_LEN))
             ConfigKind.MEMORY_PROJECT -> Triple("GEDÄCHTNIS · PROJEKT", memory.text(MemoryStore.Scope.PROJECT),
                 tr("Ein Fakt je Zeile „- …“, höchstens {0} Stichpunkte à {1} Zeichen. Gilt nur für diesen Arbeitsordner.", MemoryStore.MAX_FACTS, MemoryStore.MAX_LEN))
+            ConfigKind.REMOTE_FILE -> return                    // über openRemoteFile
         }
         _editing.value = ConfigDoc(kind, title, configFile(kind), text, hint)
     }
@@ -479,6 +484,7 @@ class Claudia(
             ConfigKind.CLI_BACKENDS -> saveCliBackends(text)
             ConfigKind.MEMORY_GLOBAL -> memory.saveText(MemoryStore.Scope.GLOBAL, text)
             ConfigKind.MEMORY_PROJECT -> memory.saveText(MemoryStore.Scope.PROJECT, text)
+            ConfigKind.REMOTE_FILE -> return listOf(tr("Remote-Dateien werden über saveRemoteFile gespeichert"))
         }
         if (errors.isEmpty()) {
             if (doc.kind == ConfigKind.MEMORY_GLOBAL || doc.kind == ConfigKind.MEMORY_PROJECT)
@@ -900,6 +906,11 @@ class Claudia(
 
     fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools()
 
+    /** Hilfsbefehle der Server-Verwaltung (systemctl, journalctl, ss, ps); Tests ersetzen ihn. */
+    @Volatile var adminShell: app.claudia.peer.AdminShell = app.claudia.peer.AdminShell.PROCESS
+    /** Fern-Neustart angefordert (`clone_control` restart): Headless startet neu (systemd: Exit 75 → Neustart). */
+    @Volatile var onRemoteRestart: () -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Neustart angefordert")) }
+
     /** Fern-Abschaltung angefordert (`clone_shutdown`): Headless beendet den Prozess, die Oberfläche das Fenster. */
     @Volatile var onRemoteShutdown: () -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Abschaltung angefordert")) }
 
@@ -933,6 +944,71 @@ class Claudia(
             Thread({ runCatching { Thread.sleep(300) }; onRemoteShutdown() }, "claudia-remote-shutdown").apply { isDaemon = true }.start()
             JSONObject().put("ok", true).put("shutting_down", true).put("instance_id", instances.selfId)
         },
+        ServedTool(app.claudia.peer.CloneAdmin.SERVICES, "systemd-Dienste des Klon-Rechners: action=list (wichtige oder mit all=true alle Dienste, dazu Top-Prozesse " +
+            "nach CPU und RAM) oder start/stop/restart für unit.", JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "string").put("enum", JSONArray(listOf("list", "start", "stop", "restart"))))
+                .put("unit", JSONObject().put("type", "string").put("description", "Dienst, z. B. nginx"))
+                .put("all", JSONObject().put("type", "boolean"))), readOnly = false) { a ->
+            when (val action = a.optString("action", "list").ifBlank { "list" }) {
+                "list" -> {
+                    if (!adminAllowed(ConfirmRequest("clone_services", tr("Dienste und Prozesse dieses Rechners anzeigen")))) error("abgelehnt (keine Freigabe)")
+                    JSONObject().put("services", JSONArray(app.claudia.peer.ServerAdmin.services(adminShell, a.optBoolean("all")).map { it.toJson() }))
+                        .put("processes_cpu", JSONArray(app.claudia.peer.ServerAdmin.processes(adminShell, "pcpu").map { it.toJson() }))
+                        .put("processes_mem", JSONArray(app.claudia.peer.ServerAdmin.processes(adminShell, "rss").map { it.toJson() }))
+                }
+                else -> {
+                    val u = app.claudia.peer.ServerAdmin.unit(a.optString("unit"))
+                    if (!adminAllowed(ConfirmRequest("clone_services", tr("Dienst {0}: {1}", u, action), critical = true))) error("abgelehnt (keine Freigabe)")
+                    history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Dienst: {0} {1}", action, u))
+                    app.claudia.peer.ServerAdmin.serviceAction(adminShell, action, u)
+                }
+            }
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.LOGS, "Logs des Klon-Rechners: journalctl (optional unit, priority err/warning/…, lines bis 2000) oder das Ende einer Log-Datei (file); grep filtert.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("unit", JSONObject().put("type", "string")).put("lines", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", app.claudia.peer.ServerAdmin.MAX_LOG_LINES))
+                .put("priority", JSONObject().put("type", "string")).put("file", JSONObject().put("type", "string")).put("grep", JSONObject().put("type", "string"))), readOnly = true) { a ->
+            if (!adminAllowed(ConfirmRequest("clone_logs", tr("Logs dieses Rechners lesen")))) error("abgelehnt (keine Freigabe)")
+            app.claudia.peer.ServerAdmin.logs(adminShell, a.optString("unit").ifBlank { null }, a.optInt("lines", 200), a.optString("priority").ifBlank { null },
+                a.optString("file").ifBlank { null }, a.optString("grep").ifBlank { null })
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.READ_FILE, "Liest eine Text-/Konfigurationsdatei vom Klon-Rechner (höchstens 1 MB): text, size, modified_ms, writable.",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("path", JSONObject().put("type", "string")))
+                .put("required", JSONArray(listOf("path"))), readOnly = true) { a ->
+            if (!adminAllowed(ConfirmRequest("clone_read_file", tr("Datei lesen: {0}", a.optString("path"))))) error("abgelehnt (keine Freigabe)")
+            app.claudia.peer.ServerAdmin.readFile(a.optString("path"))
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.WRITE_FILE, "Schreibt eine Text-/Konfigurationsdatei auf dem Klon-Rechner (atomar, Rechte bleiben). expected_modified_ms aus " +
+            "clone_read_file verhindert das Überschreiben fremder Änderungen; backup=true legt <datei>.bak an.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("path", JSONObject().put("type", "string")).put("text", JSONObject().put("type", "string"))
+                .put("expected_modified_ms", JSONObject().put("type", "integer")).put("backup", JSONObject().put("type", "boolean")))
+                .put("required", JSONArray(listOf("path", "text"))), readOnly = false) { a ->
+            if (!adminAllowed(ConfirmRequest("clone_write_file", tr("Datei schreiben: {0}", a.optString("path")), critical = true))) error("abgelehnt (keine Freigabe)")
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Datei geschrieben: {0}", a.optString("path")))
+            app.claudia.peer.ServerAdmin.writeFile(a.optString("path"), a.optString("text"), if (a.has("expected_modified_ms")) a.optLong("expected_modified_ms") else null, a.optBoolean("backup"))
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.CONTROL, "Klon-Steuerung: action=set_workspace (path) wechselt den Arbeitsordner, action=restart startet den Klon neu.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("action", JSONObject().put("type", "string").put("enum", JSONArray(listOf("set_workspace", "restart"))))
+                .put("path", JSONObject().put("type", "string"))).put("required", JSONArray(listOf("action"))), readOnly = false) { a ->
+            when (a.optString("action")) {
+                "set_workspace" -> {
+                    val dir = File(a.optString("path").trim().let { if (it.startsWith("~/") || it == "~") System.getProperty("user.home") + it.drop(1) else it })
+                    require(dir.isDirectory) { "Ordner gibt es nicht: ${dir.path}" }
+                    if (!adminAllowed(ConfirmRequest("clone_control", tr("Arbeitsordner wechseln: {0}", dir.path), critical = true))) error("abgelehnt (keine Freigabe)")
+                    setWorkspace(dir)
+                    JSONObject().put("ok", true).put("workspace", _workspace.value.path)
+                }
+                "restart" -> {
+                    if (!adminAllowed(ConfirmRequest("clone_control", tr("Fern-Neustart dieser CLAUDiA"), critical = true))) error("abgelehnt (keine Freigabe)")
+                    history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Neustart angefordert"))
+                    Thread({ runCatching { Thread.sleep(300) }; onRemoteRestart() }, "claudia-remote-restart").apply { isDaemon = true }.start()
+                    JSONObject().put("ok", true).put("restarting", true)
+                }
+                else -> error("action: set_workspace oder restart")
+            }
+        },
     )
 
     /** Antwort von `clone_status`. */
@@ -944,6 +1020,40 @@ class Claudia(
         .putOpt("remaining_ms", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now))
         .put("remaining", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now)?.let { app.claudia.peer.CloneAdmin.duration(it) } ?: "unbegrenzt")
         .put("process_uptime_s", java.lang.management.ManagementFactory.getRuntimeMXBean().uptime / 1000)
+        .put("ports", JSONArray(runCatching { app.claudia.peer.ServerAdmin.ports(adminShell) }.getOrDefault(emptyList()).map { it.toJson() }))
+
+    // ---- Admin-Layer (großes Overlay für einen Klon) und Fern-Aufrufe
+    data class AdminTarget(val name: String, val url: String)
+    private val _admin = MutableStateFlow<AdminTarget?>(null)
+    /** Gerade geöffnetes Admin-Overlay (null = zu). */
+    val admin: StateFlow<AdminTarget?> = _admin
+    fun openAdmin(e: app.claudia.peer.CloneEntry) { _admin.value = AdminTarget(e.name, e.url) }
+    fun closeAdmin() { _admin.value = null }
+    /** Verbundener Klon zur URL (für das Overlay). */
+    fun peerFor(url: String): Peer? = peers.peers.value.firstOrNull { it.url == url }
+
+    /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
+    suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject = peers.call(peerId, tool, args, timeoutMs)
+
+    /** Remote-Datei im großen Editor-Layer öffnen; Fehler als Exception. */
+    suspend fun openRemoteFile(peerId: String, path: String) {
+        val r = cloneCall(peerId, app.claudia.peer.CloneAdmin.READ_FILE, JSONObject().put("path", path))
+        val p = r.getString("path")
+        _editing.value = ConfigDoc(ConfigKind.REMOTE_FILE, "REMOTE · $peerId", File(p), r.getString("text"),
+            tr("Datei auf Klon {0}{1} – Speichern schreibt sie zurück (atomar; abgelehnt, falls sie inzwischen geändert wurde).", peerId,
+                if (r.optBoolean("writable", true)) "" else " (" + tr("schreibgeschützt für den Klon-Nutzer") + ")"),
+            RemoteDoc(peerId, p, r.optLong("modified_ms")))
+    }
+
+    /** Remote-Datei aus dem Editor zurückspeichern → Fehler (leer = gespeichert, Layer zu). */
+    suspend fun saveRemoteFile(text: String): List<String> {
+        val doc = _editing.value ?: return listOf("Keine Datei geöffnet")
+        val rd = doc.remote ?: return listOf("Keine Remote-Datei")
+        return runCatching {
+            cloneCall(rd.peerId, app.claudia.peer.CloneAdmin.WRITE_FILE, JSONObject().put("path", rd.path).put("text", text).put("expected_modified_ms", rd.modifiedMs))
+        }.fold({ history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Datei gespeichert: {0} ({1})", rd.path, rd.peerId)); _editing.value = null; emptyList() },
+            { listOf(it.message ?: "Fehler") })
+    }
 
     // ---- Fern-Administration verbundener Klone (Buttons in der Klon-Karte)
     suspend fun cloneStatus(peerId: String): JSONObject = peers.call(peerId, app.claudia.peer.CloneAdmin.STATUS, JSONObject())

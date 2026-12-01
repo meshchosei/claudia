@@ -22,6 +22,8 @@ import app.claudia.ui.CLONE_BUILD
 import app.claudia.ui.CLONE_EXPIRY
 import app.claudia.ui.CLONE_DELETE
 import app.claudia.ui.CLONE_ADMIN
+import app.claudia.ui.ADMIN_TAB
+import app.claudia.ui.ADMIN_CLOSE
 import app.claudia.ui.CLONE_DELETE_CONFIRM
 import app.claudia.ui.BUILD_CLONE_TOGGLE
 import app.claudia.ui.CLONE_NAME
@@ -226,7 +228,9 @@ class EmbeddedSecurityTest {
         assertTrue(fake.cmd.containsAll(listOf("--name", "vps-frankfurt", "--arch", "arm64")) && "--deb" !in fake.cmd)
         onNodeWithText("claudia-clone-vps-frankfurt").assertExists()                       // in der einen Klon-Liste
         onNodeWithContentDescription(CLONE_ADMIN + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick(); waitForIdle()
         onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
+        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
         assertTrue(c.secureClones.list.value.isEmpty()); assertTrue(c.remotes.list.value.isEmpty())

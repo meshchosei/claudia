@@ -39,6 +39,7 @@ class ConfigChecker(
         Claudia.ConfigKind.CATALOG_SOURCES -> catalog(text)
         Claudia.ConfigKind.CLI_BACKENDS -> cli(text)
         Claudia.ConfigKind.MEMORY_GLOBAL, Claudia.ConfigKind.MEMORY_PROJECT -> memory(text)
+        Claudia.ConfigKind.REMOTE_FILE -> emptyList()
     }
 
     private fun syntax(errors: List<String>): List<Finding> = errors.map { e ->

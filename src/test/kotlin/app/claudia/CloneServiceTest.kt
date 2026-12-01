@@ -19,6 +19,8 @@ import app.claudia.peer.RemoteInstance
 import app.claudia.peer.SecureCloneStore
 import app.claudia.ui.CLONE_COPY_TOKEN
 import app.claudia.ui.CLONE_ADMIN
+import app.claudia.ui.ADMIN_TAB
+import app.claudia.ui.ADMIN_CLOSE
 import app.claudia.ui.CLONE_EDIT
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
@@ -100,9 +102,11 @@ class CloneServiceTest {
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         // Token kopieren in den aufgeklappten Details des Klons
         onNodeWithContentDescription(CLONE_ADMIN + "claudia-clone-probe").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick(); waitForIdle()     // Zugang & Paket im Admin-Overlay
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "probe").performScrollTo().performClick(); waitForIdle()
         assertEquals(secret, clip)
         onNodeWithText("sudo ./claudia-clone-probe/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-probe").assertExists()
+        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
         // ✎ neben ✕ beim (nicht erreichbaren) Remote-Klon → Dialog mit Host/Port
         onNodeWithContentDescription(CLONE_EDIT + "claudia-clone-probe").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(REMOTE_PORT).performTextClearance()
@@ -186,7 +190,7 @@ class CloneServiceTest {
         assertFalse(unit.contains("@"))
         val lines = unit.lines().map { it.trim() }
         listOf("[Unit]", "[Service]", "[Install]", "Type=simple", "User=claudia-clone", "ExecStart=/opt/claudia-clone-probe/bin/claudia-clone-probe --port 47993",
-            "StateDirectory=claudia-clone-probe", "Environment=HOME=/var/lib/claudia-clone-probe", "Restart=on-failure", "NoNewPrivileges=yes", "WantedBy=multi-user.target")
+            "StateDirectory=claudia-clone-probe", "Environment=HOME=/var/lib/claudia-clone-probe", "Restart=on-failure", "NoNewPrivileges=yes", "WantedBy=multi-user.target", "StartLimitIntervalSec=300", "StartLimitBurst=5")
             .forEach { assertTrue(it, it in lines) }
         assertFalse("Type=simple: nicht selbst forken", unit.contains("--daemon"))
         assertFalse("kein Schlüssel in der Unit", Regex("[0-9a-f]{32}").containsMatchIn(unit))

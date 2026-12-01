@@ -94,7 +94,10 @@ fun ConfigEditorLayer(app: Claudia, doc: Claudia.ConfigDoc, modifier: Modifier =
         scope.launch { try { check = app.checkConfig(text) } finally { checking = false } }
     }
     fun applySuggestion(s: String) { hist.checkpoint(); hist.edit(s); hist.checkpoint(); apply(s, 0); status = tr("Vorschlag übernommen – mit Rückgängig zurück."); check = check?.copy(suggestion = null) }
-    fun save() { errors = app.saveConfig(value.text); if (errors.isNotEmpty()) status = null }
+    fun save() {
+        if (doc.remote != null) { val t = value.text; status = tr("Speichere auf dem Server …"); scope.launch { errors = app.saveRemoteFile(t); status = null } }
+        else { errors = app.saveConfig(value.text); if (errors.isNotEmpty()) status = null }
+    }
 
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = b.ink)
     val vScroll = rememberScrollState()
@@ -122,7 +125,7 @@ fun ConfigEditorLayer(app: Claudia, doc: Claudia.ConfigDoc, modifier: Modifier =
             Box(Modifier.width(6.dp).fillMaxHeight().background(b.accent))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(tr(doc.title) + if (dirty) "  •" else "", fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp, maxLines = 1)
-                Text(doc.file.path.replace(System.getProperty("user.home"), "~"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = b.muted,
+                Text(doc.remote?.let { "${it.peerId}:${it.path}" } ?: doc.file.path.replace(System.getProperty("user.home"), "~"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = b.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             SmallIcon(Icons.Filled.Undo, tr(EDITOR_UNDO) + " (Strg+Z)", b.ink, enabled = canUndo, size = 20.dp, id = EDITOR_UNDO) { undo() }
@@ -131,7 +134,7 @@ fun ConfigEditorLayer(app: Claudia, doc: Claudia.ConfigDoc, modifier: Modifier =
             SmallIcon(Icons.Filled.ContentCopy, tr("Kopieren (Auswahl oder alles)"), b.ink, size = 20.dp, id = EDITOR_COPY) { copySel() }
             SmallIcon(Icons.Filled.ContentPaste, tr(EDITOR_PASTE), b.ink, size = 20.dp, id = EDITOR_PASTE) { paste() }
             Spacer(Modifier.width(10.dp))
-            OutlinedButton(onClick = { runCheck() }, enabled = !checking, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp),
+            if (doc.remote == null) OutlinedButton(onClick = { runCheck() }, enabled = !checking, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier.semantics { contentDescription = EDITOR_CHECK }) { Text(if (checking) tr("Prüfe …") else tr(EDITOR_CHECK), fontSize = 12.sp) }
             Spacer(Modifier.width(6.dp))
             OutlinedButton(onClick = { app.closeConfig() }, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp),

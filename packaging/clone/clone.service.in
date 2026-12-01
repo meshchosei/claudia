@@ -4,6 +4,9 @@
 Description=CLAUDiA abgesicherter Headless-Klon (@NAME@)
 After=network-online.target
 Wants=network-online.target
+# Dauerhaft kaputt (z. B. Port belegt): nach 5 Fehlstarts in 5 Minuten aufgeben statt endlos neu starten
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple

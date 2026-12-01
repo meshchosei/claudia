@@ -1,0 +1,471 @@
+package app.claudia.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.claudia.Claudia
+import app.claudia.i18n.tr
+import app.claudia.peer.CloneAdmin
+import app.claudia.peer.CloneList
+import app.claudia.peer.Peer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val ADMIN_LAYER = "Klon-Admin"
+const val ADMIN_CLOSE = "Admin schließen"
+const val ADMIN_TAB = "Admin-Tab: "
+const val ADMIN_CONFIRM = "Aktion bestätigen"
+const val ADMIN_CANCEL = "Aktion abbrechen"
+const val ADMIN_BAR = "Balken: "
+const val ADMIN_PORTS = "Lauschende Ports"
+const val SERVICE_ACTION = "Dienst-Aktion: "
+const val SERVICES_ALL = "Alle Dienste"
+const val LOGS_LOAD = "Logs laden"
+const val LOGS_UNIT = "Log-Dienst"
+const val LOGS_TEXT = "Log-Text"
+const val REMOTE_PATH = "Remote-Datei"
+const val REMOTE_OPEN = "Remote-Datei öffnen"
+const val CONTROL_WORKSPACE = "Klon-Arbeitsordner"
+const val CONTROL_SET_WS = "Arbeitsordner wechseln"
+const val CONTROL_RESTART = "Klon neu starten"
+const val CONTROL_REVOKE = "Sofort widerrufen & beenden"
+const val TERMINAL_TOGGLE = "Experten-Terminal"
+const val TERMINAL_INPUT = "Terminal-Befehl"
+const val TERMINAL_RUN = "Terminal ausführen"
+
+/** Die vier Bereiche des Admin-Overlays. */
+enum class AdminTab(val label: String) { SYSTEM("System & Ressourcen"), SERVICES("Dienste & Prozesse"), LOGS("Logs & Remote-Dateien"), CONTROL("Klon-Steuerung") }
+
+/** Rückfrage vor einer folgenreichen Aktion (Dienst stoppen, Neustart, Widerruf). */
+private data class Pending(val title: String, val text: String, val label: String, val danger: Boolean, val run: () -> Unit)
+
+/**
+ * Großes Bauhaus-Admin-Overlay für einen Klon (über dem Gespräch, wie der Editor-Layer): Kopf mit Name/Status, vier Tabs –
+ * System & Ressourcen (live), Dienste & Prozesse, Logs & Remote-Dateien (Editor-Layer), Klon-Steuerung (+ Experten-Terminal).
+ */
+@Composable
+fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifier = Modifier) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val peers by app.peers.peers.collectAsState()
+    val remotes by app.remotes.list.collectAsState()
+    val secure by app.secureClones.list.collectAsState()
+    val entry = CloneList.of(peers, remotes, secure).firstOrNull { it.url == target.url }
+    val peer = peers.firstOrNull { it.url == target.url }
+    var tab by remember(target) { mutableStateOf(AdminTab.SYSTEM) }
+    var pending by remember { mutableStateOf<Pending?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var note by remember(target) { mutableStateOf<String?>(null) }
+    val confirm: (Pending) -> Unit = { pending = it }
+
+    pending?.let { p ->
+        AlertDialog(onDismissRequest = { pending = null }, shape = Square, title = { Text(p.title) }, text = { Text(p.text) },
+            confirmButton = {
+                Button(onClick = { pending = null; p.run() }, shape = Square,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (p.danger) b.red else b.accent, contentColor = onColor(if (p.danger) b.red else b.accent)),
+                    modifier = Modifier.semantics { contentDescription = ADMIN_CONFIRM }) { Text(p.label, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }, modifier = Modifier.semantics { contentDescription = ADMIN_CANCEL }) { Text(tr("Abbrechen")) } })
+    }
+
+    Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
+        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+        .semantics { contentDescription = ADMIN_LAYER }
+        .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && pending == null) { app.closeAdmin(); true } else false }) {
+        // Kopf
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(6.dp).fillMaxHeight().background(b.red))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text("ADMIN · ${target.name}", fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(if (peer != null) b.green else b.muted)); Spacer(Modifier.width(6.dp))
+                    Text((entry?.badge()?.let { "$it · " } ?: "") + (if (peer != null) tr("verbunden") + (peer.hostname?.let { " · $it" } ?: "") else tr("nicht verbunden")) +
+                        " · " + target.url, fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (peer == null) OutlinedActionButton(tr(if (checking) "Prüfe …" else "Prüfen"), "Admin prüfen", enabled = !checking && entry != null) {
+                checking = true
+                scope.launch { note = entry?.let { app.checkClone(it) }?.fold({ null }, { "✕ " + (it.message ?: tr("nicht erreichbar")) }); checking = false }
+            }
+            Spacer(Modifier.width(6.dp))
+            Button(onClick = { app.closeAdmin() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+                modifier = Modifier.padding(end = 10.dp).semantics { contentDescription = ADMIN_CLOSE }) { Text(tr("Schließen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
+        // Tabs
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AdminTab.entries.forEachIndexed { i, t ->
+                val sel = tab == t
+                Box(Modifier.semantics { contentDescription = ADMIN_TAB + t.label; selected = sel }.border(1.5.dp, if (sel) b.accent else b.muted)
+                    .background(if (sel) b.accent else Color.Transparent).clickable { tab = t }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text("${i + 1}  " + tr(t.label), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (sel) onColor(b.accent) else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        note?.let { Text(it, fontSize = 12.sp, color = b.red, modifier = Modifier.padding(horizontal = 14.dp)) }
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                if (peer == null && tab != AdminTab.CONTROL)
+                    Text(tr("Der Klon ist nicht verbunden. Oben „Prüfen“ – bei Server-Klonen vorher den SSH-Tunnel öffnen (Tab 4)."), fontSize = 12.sp, color = b.muted)
+                else when (tab) {
+                    AdminTab.SYSTEM -> SystemTab(app, peer!!)
+                    AdminTab.SERVICES -> ServicesTab(app, peer!!, confirm)
+                    AdminTab.LOGS -> LogsTab(app, peer!!)
+                    AdminTab.CONTROL -> ControlTab(app, target, peer, confirm)
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(scroll),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bauhausScrollbarStyle())
+        }
+    }
+}
+
+@Composable
+private fun OutlinedActionButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) =
+    RowButton(text, desc, color, enabled, onClick)
+
+@Composable
+private fun SectionTitle(t: String) {
+    val b = LocalBauhaus.current
+    Text(t, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = b.muted, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun KeyValue(k: String, v: String) {
+    val b = LocalBauhaus.current
+    Row(Modifier.padding(vertical = 2.dp)) {
+        Text(k, fontSize = 12.sp, color = b.muted, modifier = Modifier.width(150.dp))
+        Text(v, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** Belegungsbalken (0..1) mit Beschriftung; ab 85 % rot, ab 65 % gelb. */
+@Composable
+private fun UsageBar(label: String, fraction: Double, detail: String) {
+    val b = LocalBauhaus.current
+    val f = fraction.coerceIn(0.0, 1.0)
+    val color = when { f >= 0.85 -> b.red; f >= 0.65 -> b.yellow; else -> b.green }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)
+        .semantics { contentDescription = ADMIN_BAR + label + " " + (f * 100).toInt() + "%" }) {
+        Text(label, fontSize = 12.sp, color = b.muted, modifier = Modifier.width(150.dp))
+        Box(Modifier.width(320.dp).height(14.dp).border(1.dp, b.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(f.toFloat()).background(color)) }
+        Text("  ${(f * 100).toInt()} % · $detail", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+private fun gb(v: Long) = "%.1f GB".format(v / 1_073_741_824.0)
+
+/** Tab 1: System & Ressourcen – alle 5 s neu (Echtzeit, nicht an die Bildfrequenz gekoppelt). */
+@Composable
+private fun SystemTab(app: Claudia, p: Peer) {
+    val b = LocalBauhaus.current
+    var s by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var err by remember(p.id) { mutableStateOf<String?>(null) }
+    var live by remember { mutableStateOf(true) }
+    LaunchedEffect(p.id, live) {
+        do {
+            runCatching { app.cloneCall(p.id, CloneAdmin.STATUS) }.onSuccess { s = it; err = null }.onFailure { err = it.message }
+            if (!live) break
+            withContext(Dispatchers.IO) { delay(5000) }
+        } while (true)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (live) "● " + tr("Live (alle 5 s)") else tr("Angehalten"), fontSize = 11.sp, color = if (live) b.green else b.muted,
+            modifier = Modifier.semantics { contentDescription = "Live-Schalter"; selected = live }.clickable { live = !live })
+    }
+    err?.let { Text("✕ $it", fontSize = 12.sp, color = b.red) }
+    val st = s ?: run { if (err == null) Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return }
+    SectionTitle(tr("SYSTEM"))
+    KeyValue(tr("Hostname"), st.optString("hostname"))
+    KeyValue(tr("OS / Kernel"), "${st.optString("os")} · ${st.optString("kernel")} · ${st.optString("arch")}")
+    KeyValue(tr("Uptime"), st.optString("uptime", "–"))
+    SectionTitle(tr("RESSOURCEN"))
+    val load = st.optJSONArray("cpu_load")?.let { a -> (0 until a.length()).map { a.getDouble(it) } } ?: emptyList()
+    val cpus = st.optInt("cpus", 1).coerceAtLeast(1)
+    UsageBar(tr("CPU-Last"), (load.firstOrNull() ?: 0.0) / cpus, load.joinToString(" ") { "%.2f".format(it) } + " · " + tr("{0} Kerne", cpus))
+    val mt = st.optLong("mem_total_bytes"); val mf = st.optLong("mem_free_bytes")
+    if (mt > 0) UsageBar(tr("RAM"), (mt - mf).toDouble() / mt, tr("{0} von {1} belegt", gb(mt - mf), gb(mt)))
+    val dt = st.optLong("disk_total_bytes"); val df = st.optLong("disk_free_bytes")
+    if (dt > 0) UsageBar(tr("Festplatte"), (dt - df).toDouble() / dt, tr("{0} von {1} belegt ({2})", gb(dt - df), gb(dt), st.optString("disk_path")))
+    SectionTitle(tr("LAUSCHENDE PORTS (ss -tlnp)"))
+    val ports = st.optJSONArray("ports") ?: JSONArray()
+    if (ports.length() == 0) Text(tr("keine Angaben (ss nicht verfügbar?)"), fontSize = 12.sp, color = b.muted)
+    Column(Modifier.semantics { contentDescription = ADMIN_PORTS }) {
+        (0 until ports.length()).map { ports.getJSONObject(it) }.forEach { o ->
+            Text("%-6s %-22s %s".format(o.optInt("port"), o.optString("local"), o.optString("process", "")), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+/** Tab 2: Dienste & Prozesse. */
+@Composable
+private fun ServicesTab(app: Claudia, p: Peer, confirm: (Pending) -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var data by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var all by remember { mutableStateOf(false) }
+    var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(p.id, all, reload) {
+        runCatching { app.cloneCall(p.id, CloneAdmin.SERVICES, JSONObject().put("action", "list").put("all", all)) }
+            .onSuccess { data = it }.onFailure { msg = ("✕ " + it.message) to false }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowButton(tr("Aktualisieren"), "Dienste aktualisieren") { reload++ }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = SERVICES_ALL; selected = all }.clickable { all = !all }) {
+            Box(Modifier.size(14.dp).border(1.5.dp, b.muted).background(if (all) b.green else Color.Transparent)); Spacer(Modifier.width(6.dp))
+            Text(tr("alle Dienste zeigen"), fontSize = 12.sp)
+        }
+    }
+    msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Dienst-Meldung" }) }
+    val d = data ?: run { Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return }
+    SectionTitle(tr("SYSTEMD-DIENSTE"))
+    val services = d.optJSONArray("services") ?: JSONArray()
+    if (services.length() == 0) Text(tr("Keine Dienste gefunden (systemd nicht verfügbar?)"), fontSize = 12.sp, color = b.muted)
+    (0 until services.length()).map { services.getJSONObject(it) }.forEach { sv ->
+        val unit = sv.optString("unit"); val active = sv.optString("active") == "active"
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Box(Modifier.size(10.dp).background(if (active) b.green else if (sv.optString("active") == "failed") b.red else b.muted)); Spacer(Modifier.width(8.dp))
+            Text(unit, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.width(260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${sv.optString("active")} (${sv.optString("sub")})", fontSize = 11.sp, color = if (active) b.green else b.muted, modifier = Modifier.width(140.dp))
+            Text(sv.optString("description"), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            listOf("start" to tr("Start"), "stop" to tr("Stopp"), "restart" to tr("Neustart")).forEach { (action, label) ->
+                Spacer(Modifier.width(6.dp))
+                RowButton(label, SERVICE_ACTION + action + ":" + unit, color = if (action == "stop") b.red else null) {
+                    confirm(Pending(tr("Dienst {0}", label), tr("Dienst ‚{0}‘ auf {1} wirklich {2}?", unit, p.hostname ?: p.id, when (action) {
+                        "start" -> tr("starten"); "stop" -> tr("stoppen"); else -> tr("neu starten") }), label, action == "stop") {
+                        scope.launch {
+                            msg = runCatching { app.cloneCall(p.id, CloneAdmin.SERVICES, JSONObject().put("action", action).put("unit", unit)) }.fold({ r ->
+                                (if (r.optBoolean("ok")) "✓ $unit: ${r.optString("active")}" else "✕ $unit: ${r.optString("output").ifBlank { "Exit ${r.optInt("exitCode")}" }}" +
+                                    (r.optString("hint").takeIf { it.isNotBlank() }?.let { " – $it" } ?: "")) to r.optBoolean("ok")
+                            }, { ("✕ " + it.message) to false })
+                            reload++
+                        }
+                    })
+                }
+            }
+        }
+    }
+    SectionTitle(tr("TOP-PROZESSE"))
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        listOf(tr("nach CPU") to "processes_cpu", tr("nach RAM") to "processes_mem").forEach { (label, key) ->
+            Column {
+                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("%7s %-10s %5s %5s %8s  %s".format("PID", tr("Nutzer"), "CPU%", "MEM%", "RSS", tr("Befehl")), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted)
+                val list = d.optJSONArray(key) ?: JSONArray()
+                (0 until list.length()).map { list.getJSONObject(it) }.forEach { pr ->
+                    Text("%7d %-10s %5.1f %5.1f %8s  %s".format(pr.optLong("pid"), pr.optString("user").take(10), pr.optDouble("cpu"), pr.optDouble("mem"),
+                        "${pr.optLong("rss_kb") / 1024} MB", pr.optString("command")), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+/** Tab 3: Logs (journalctl / Datei) und Remote-Dateien im Editor-Layer. */
+@Composable
+private fun LogsTab(app: Claudia, p: Peer) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var unit by remember(p.id) { mutableStateOf("") }
+    var lines by remember { mutableStateOf(200) }
+    var prio by remember { mutableStateOf("") }
+    var grep by remember { mutableStateOf("") }
+    var logFile by remember { mutableStateOf("") }
+    var text by remember(p.id) { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var path by remember(p.id) { mutableStateOf("") }
+    var fileMsg by remember(p.id) { mutableStateOf<String?>(null) }
+    SectionTitle(tr("LOGS (journalctl)"))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(unit, { unit = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Dienst (leer = alle)"), fontSize = 11.sp) },
+            placeholder = { Text("nginx", fontSize = 12.sp) }, modifier = Modifier.width(220.dp).semantics { contentDescription = LOGS_UNIT })
+        OutlinedTextField(grep, { grep = it }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Filter"), fontSize = 11.sp) },
+            modifier = Modifier.width(180.dp).semantics { contentDescription = "Log-Filter" })
+        OutlinedTextField(logFile, { logFile = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("oder Log-Datei"), fontSize = 11.sp) },
+            placeholder = { Text("/var/log/syslog", fontSize = 12.sp) }, modifier = Modifier.width(240.dp).semantics { contentDescription = "Log-Datei" })
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+        listOf(100, 500, 2000).forEach { n -> TabChip("$n", lines == n, "Log-Zeilen: $n") { lines = n } }
+        Spacer(Modifier.width(10.dp))
+        listOf("" to tr("alle"), "err" to tr("Fehler"), "warning" to tr("Warnungen")).forEach { (k, l) -> TabChip(l, prio == k, "Log-Priorität: ${k.ifEmpty { "alle" }}") { prio = k } }
+        Spacer(Modifier.width(10.dp))
+        Button(onClick = {
+            busy = true
+            scope.launch {
+                text = runCatching {
+                    app.cloneCall(p.id, CloneAdmin.LOGS, JSONObject().put("lines", lines).put("unit", unit).put("priority", prio).put("grep", grep).put("file", logFile))
+                }.fold({ r -> tr("{0} · {1} Zeilen", r.optString("source"), r.optInt("count")) + "\n" + r.optString("text") }, { "✕ " + it.message })
+                busy = false
+            }
+        }, enabled = !busy, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+            modifier = Modifier.semantics { contentDescription = LOGS_LOAD }) { Text(tr(if (busy) "Lade …" else "Logs laden"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    }
+    text?.let { t ->
+        val h = rememberScrollState()
+        Box(Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(max = 360.dp).border(1.dp, b.line).background(MaterialTheme.colorScheme.surface)) {
+            val v = rememberScrollState(Int.MAX_VALUE)
+            Text(t, fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false,
+                modifier = Modifier.verticalScroll(v).horizontalScroll(h).padding(8.dp).semantics { contentDescription = LOGS_TEXT })
+        }
+    }
+    SectionTitle(tr("REMOTE-DATEIEN"))
+    Text(tr("Text-/Konfigurationsdatei vom Server im großen Editor öffnen und zurückspeichern (atomar; abgelehnt, falls sie inzwischen geändert wurde)."), fontSize = 11.sp, color = b.muted)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        OutlinedTextField(path, { path = it; fileMsg = null }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Pfad auf dem Server"), fontSize = 11.sp) },
+            placeholder = { Text("/etc/nginx/nginx.conf", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+            modifier = Modifier.width(420.dp).semantics { contentDescription = REMOTE_PATH })
+        Button(onClick = {
+            busy = true
+            scope.launch { fileMsg = runCatching { app.openRemoteFile(p.id, path.trim()); null }.getOrElse { "✕ " + it.message }; busy = false }
+        }, enabled = !busy && path.isNotBlank(), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+            modifier = Modifier.semantics { contentDescription = REMOTE_OPEN }) { Text(tr("Im Editor öffnen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+        listOf("/etc/hosts", "/etc/ssh/sshd_config", "/etc/nginx/nginx.conf", "/etc/fstab", "~/.config/claudia/config.properties").forEach { q ->
+            TabChip(q, path == q, "Schnellwahl: $q") { path = q; fileMsg = null }
+        }
+    }
+    fileMsg?.let { Text(it, fontSize = 12.sp, color = b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Datei-Meldung" }) }
+}
+
+@Composable
+private fun TabChip(text: String, selected: Boolean, desc: String, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Box(Modifier.semantics { contentDescription = desc; this.selected = selected }.border(1.5.dp, if (selected) b.accent else b.muted)
+        .background(if (selected) b.accent else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text(text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (selected) onColor(b.accent) else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Tab 4: Klon-Steuerung – Port, Arbeitsordner, Restzeit, Befehle zum Kopieren, Neustart, Widerruf, Experten-Terminal. */
+@Composable
+private fun ControlTab(app: Claudia, target: Claudia.AdminTarget, p: Peer?, confirm: (Pending) -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val secure by app.secureClones.list.collectAsState()
+    val sc = secure.firstOrNull { it.url == target.url }
+    var status by remember(p?.id) { mutableStateOf<JSONObject?>(null) }
+    var ws by remember(p?.id) { mutableStateOf("") }
+    var msg by remember(p?.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var alsoDelete by remember { mutableStateOf(true) }
+    var termOpen by remember { mutableStateOf(false) }
+    var cmd by remember { mutableStateOf("") }
+    var out by remember(p?.id) { mutableStateOf<List<String>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(p?.id) {
+        if (p != null) runCatching { app.cloneCall(p.id, CloneAdmin.STATUS) }.onSuccess { status = it; if (ws.isEmpty()) ws = it.optString("workspace") }
+    }
+    SectionTitle(tr("KLON"))
+    KeyValue(tr("Adresse"), target.url)
+    status?.let { s ->
+        KeyValue(tr("Port (Server)"), s.optInt("port").toString())
+        KeyValue(tr("Arbeitsordner"), s.optString("workspace"))
+        KeyValue(tr("Restlaufzeit"), s.optString("remaining", "–") + (s.optString("expires_at").takeIf { it.isNotBlank() }?.let { " (bis $it)" } ?: ""))
+        KeyValue(tr("Version / Modell"), s.optString("version") + " · " + s.optString("model", "–"))
+    }
+    sc?.let { SectionTitle(tr("ZUGANG & PAKET")); SecureCloneDetails(it) }
+    if (p == null) return
+    SectionTitle(tr("ARBEITSORDNER"))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(ws, { ws = it }, singleLine = true, shape = Square, colors = fieldColors(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+            modifier = Modifier.width(420.dp).semantics { contentDescription = CONTROL_WORKSPACE })
+        RowButton(tr("Wechseln"), CONTROL_SET_WS, enabled = ws.isNotBlank()) {
+            scope.launch {
+                msg = runCatching { app.cloneCall(p.id, CloneAdmin.CONTROL, JSONObject().put("action", "set_workspace").put("path", ws.trim())) }
+                    .fold({ tr("✓ Arbeitsordner: {0}", it.optString("workspace")) to true }, { ("✕ " + it.message) to false })
+            }
+        }
+    }
+    SectionTitle(tr("STEUERUNG"))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowButton(tr("Klon neu starten"), CONTROL_RESTART) {
+            confirm(Pending(tr("Klon neu starten"), tr("Klon ‚{0}‘ jetzt neu starten? Er ist danach einige Sekunden nicht erreichbar.", target.name), tr("Neu starten"), false) {
+                scope.launch {
+                    msg = runCatching { app.cloneCall(p.id, CloneAdmin.CONTROL, JSONObject().put("action", "restart")) }
+                        .fold({ tr("✓ Neustart ausgelöst – „Prüfen“ in einigen Sekunden.") to true }, { ("✕ " + it.message) to false })
+                    app.peers.drop(target.url)
+                }
+            })
+        }
+        RowButton(tr(CONTROL_REVOKE), CONTROL_REVOKE, color = b.red) {
+            confirm(Pending(tr(CONTROL_REVOKE), tr("Klon ‚{0}‘ sofort beenden?", target.name) + if (alsoDelete && sc != null) " " + tr("Schlüssel und Eintrag werden hier gelöscht – der Klon ist danach nicht mehr erreichbar.") else "",
+                tr("Beenden"), true) {
+                scope.launch {
+                    val r = runCatching { app.cloneShutdown(p.id) }
+                    msg = r.fold({ tr("✓ Klon beendet.") to true }, { ("✕ " + it.message) to false })
+                    if (r.isSuccess && alsoDelete) {
+                        CloneList.of(app.peers.peers.value, app.remotes.list.value, app.secureClones.list.value).firstOrNull { it.url == target.url }?.let { app.deleteClone(it) }
+                        app.closeAdmin()
+                    }
+                }
+            })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp).semantics { contentDescription = "Widerruf löscht Eintrag"; selected = alsoDelete }
+        .clickable { alsoDelete = !alsoDelete }) {
+        Box(Modifier.size(14.dp).border(1.5.dp, b.muted).background(if (alsoDelete) b.red else Color.Transparent)); Spacer(Modifier.width(6.dp))
+        Text(tr("Beim Widerruf Schlüssel und Eintrag hier ebenfalls löschen"), fontSize = 12.sp)
+    }
+    msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Steuer-Meldung" }) }
+    // Experten-Terminal
+    Spacer(Modifier.height(10.dp))
+    Text((if (termOpen) "▴ " else "▸ ") + tr("Experten-Terminal (Einzelbefehle)"), fontSize = 12.sp, color = b.blue, fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { contentDescription = TERMINAL_TOGGLE }.clickable { termOpen = !termOpen }.padding(vertical = 6.dp))
+    if (termOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(cmd, { cmd = it }, singleLine = true, shape = Square, colors = fieldColors(), placeholder = { Text("df -h", fontSize = 12.sp) },
+                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), modifier = Modifier.weight(1f).semantics { contentDescription = TERMINAL_INPUT })
+            Button(onClick = {
+                val c = cmd.trim(); if (c.isEmpty()) return@Button
+                busy = true
+                scope.launch {
+                    val line = runCatching { app.cloneExec(p.id, c) }.fold({ r ->
+                        "$ $c\n" + r.optString("stdout").trimEnd() + (r.optString("stderr").takeIf { it.isNotBlank() }?.let { "\n" + it.trimEnd() } ?: "") +
+                            "\n[" + tr("Exit-Code {0}", r.optInt("exitCode")) + (if (r.optBoolean("timed_out")) " · " + tr("Zeitlimit") else "") + "]"
+                    }, { "$ $c\n✕ ${it.message}" })
+                    out = (out + line).takeLast(20); cmd = ""; busy = false
+                }
+            }, enabled = !busy && cmd.isNotBlank(), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+                modifier = Modifier.semantics { contentDescription = TERMINAL_RUN }) { Text(tr("Ausführen"), fontSize = 12.sp) }
+        }
+        if (out.isNotEmpty()) Box(Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(max = 300.dp).border(1.dp, b.line).background(Color(0xFF141414))) {
+            Text(out.joinToString("\n\n"), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Color(0xFFE8E4D8),
+                modifier = Modifier.verticalScroll(rememberScrollState(Int.MAX_VALUE)).padding(8.dp).semantics { contentDescription = "Terminal-Ausgabe" })
+        }
+    }
+}

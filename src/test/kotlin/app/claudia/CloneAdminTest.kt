@@ -26,13 +26,16 @@ import app.claudia.peer.STATUS_READY
 import app.claudia.peer.SecureClone
 import app.claudia.peer.SecureCloneStore
 import app.claudia.tools.ConfirmationGate
-import app.claudia.ui.ADMIN_EXEC_INPUT
-import app.claudia.ui.ADMIN_EXEC_OPEN
-import app.claudia.ui.ADMIN_EXEC_RUN
-import app.claudia.ui.ADMIN_SHUTDOWN
-import app.claudia.ui.ADMIN_STATUS
 import app.claudia.ui.CLONE_DELETE
 import app.claudia.ui.CLONE_ADMIN
+import app.claudia.ui.ADMIN_BAR
+import app.claudia.ui.ADMIN_TAB
+import app.claudia.ui.ADMIN_LAYER
+import app.claudia.ui.ADMIN_CONFIRM
+import app.claudia.ui.CONTROL_REVOKE
+import app.claudia.ui.TERMINAL_TOGGLE
+import app.claudia.ui.TERMINAL_INPUT
+import app.claudia.ui.TERMINAL_RUN
 import app.claudia.ui.CLONE_DELETE_CONFIRM
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
@@ -142,23 +145,26 @@ class CloneAdminTest {
         val name = "claudia-clone-probe"
         onNodeWithText("  verbunden", substring = true).assertExists()                            // grün verbunden in der Klon-Liste
         onNodeWithContentDescription(CLONE_ADMIN + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(ADMIN_STATUS + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        waitUntil(5000) { runCatching { onNodeWithContentDescription("Klon-Status").assertExists(); true }.getOrDefault(false) }
-        onNodeWithText("Uptime", substring = true).assertExists(); onNodeWithText("Restzeit 1 h", substring = true).assertExists()
-        onNodeWithContentDescription(ADMIN_EXEC_OPEN + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(ADMIN_EXEC_INPUT + name).performTextInput("printf 'antwort-%s' 42")
-        onNodeWithContentDescription(ADMIN_EXEC_RUN + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // Tab 1: System & Ressourcen (live) mit Balken
+        waitUntil(5000) { runCatching { onNodeWithText("Hostname").assertExists(); true }.getOrDefault(false) }
+        onNodeWithText("OS / Kernel").assertExists(); onNodeWithText("LAUSCHENDE PORTS (ss -tlnp)").assertExists()
+        listOf("CPU-Last", "RAM", "Festplatte").forEach { onNodeWithContentDescription(ADMIN_BAR + it, substring = true).assertExists() }
+        // Tab 4: Restlaufzeit, Experten-Terminal, Widerruf
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick(); waitForIdle()
+        waitUntil(5000) { runCatching { onNodeWithText("1 h 59 min (bis ", substring = true).assertExists(); true }.getOrDefault(false) }
+        onNodeWithContentDescription(TERMINAL_TOGGLE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(TERMINAL_INPUT).performTextInput("printf 'antwort-%s' 42")
+        onNodeWithContentDescription(TERMINAL_RUN).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil(5000) { runCatching { onNodeWithText("antwort-42", substring = true).assertExists(); true }.getOrDefault(false) }
         onNodeWithText("Exit-Code 0", substring = true).assertExists()
-        onNodeWithContentDescription(ADMIN_SHUTDOWN + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithText("Wirklich beenden?").assertExists()                                        // zweiter Klick bestätigt
+        onNodeWithContentDescription(CONTROL_REVOKE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithText("Klon ‚$name‘ sofort beenden?", substring = true).assertExists()             // erst bestätigen
         assertEquals(1L, down.count)
-        onNodeWithContentDescription(ADMIN_SHUTDOWN + name).performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithContentDescription(ADMIN_CONFIRM).performClick()
         assertTrue("Klon beendet sich", down.await(5, TimeUnit.SECONDS))
-        // ✕ löscht den Klon überall
+        waitUntil(5000) { ctrl.secureClones.list.value.isEmpty() }                                // Widerruf löscht Schlüssel & Eintrag
         waitForIdle()
-        onNodeWithContentDescription(CLONE_DELETE + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
+        onNodeWithContentDescription(ADMIN_LAYER).assertDoesNotExist()
         assertTrue(ctrl.secureClones.list.value.isEmpty() && ctrl.remotes.list.value.isEmpty() && ctrl.peers.peers.value.isEmpty())
     }
 

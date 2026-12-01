@@ -19,7 +19,8 @@ import app.claudia.llm.LlmDiscovery
 import app.claudia.peer.CloneBuild
 import app.claudia.peer.RemoteInstance
 import app.claudia.peer.SecureClone
-import app.claudia.ui.ADMIN_STATUS
+import app.claudia.ui.ADMIN_LAYER
+import app.claudia.ui.ADMIN_CLOSE
 import app.claudia.ui.BUILD_CLONE_TOGGLE
 import app.claudia.ui.CLONE_ADMIN
 import app.claudia.ui.CLONE_BUILD
@@ -92,7 +93,10 @@ class CloneRowTest {
         onNodeWithText("Abbrechen").performClick(); waitForIdle()
         // Admin klappt Details/Admin auf
         onNodeWithContentDescription(CLONE_ADMIN + name).performClick(); waitForIdle()
-        onNodeWithText("Admin-Funktionen, sobald der Klon verbunden ist (erst „Prüfen“).").assertExists()
+        onNodeWithContentDescription(ADMIN_LAYER).assertExists()                                  // Admin-Overlay
+        onNodeWithText("Der Klon ist nicht verbunden", substring = true).assertExists()
+        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
+        onNodeWithContentDescription(ADMIN_LAYER).assertDoesNotExist()
         // Bestätigen löscht überall
         onNodeWithContentDescription(CLONE_DELETE + name).performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
@@ -114,7 +118,9 @@ class CloneRowTest {
         onNodeWithText("  verbunden", substring = true).assertExists()
         // Admin des verbundenen Klons ist da
         onNodeWithContentDescription(CLONE_ADMIN + name).performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
-        onNodeWithContentDescription(ADMIN_STATUS + name).assertExists()
+        onNodeWithContentDescription(ADMIN_LAYER).assertExists()
+        waitUntil(5000) { runCatching { onNodeWithText("Hostname").assertExists(); true }.getOrDefault(false) }
+        onNodeWithContentDescription(ADMIN_CLOSE).performClick(); waitForIdle()
         // Klon weg → Prüfen meldet den Fehler und nimmt ihn aus der Liste
         clone.server.stop()
         onNodeWithContentDescription(CLONE_CHECK + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
