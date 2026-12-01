@@ -140,7 +140,7 @@ class FetchUrlTool(private val http: Http, private val resolve: (String) -> List
         const val TIMEOUT_MS = 15_000L
         const val DEFAULT_MAX = 20_000
         const val MAX_REDIRECTS = 5
-        const val USER_AGENT = "CLAUDiA-fetch_url/0.2"
+        const val USER_AGENT = "CLAUDiA-fetch_url/" + app.claudia.AppVersion.NAME
 
         /** github.com/<o>/<r>/blob/<ref>/<pfad> → Rohdatei (statt der schweren HTML-Ansicht). */
         fun rewrite(url: String): String = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)

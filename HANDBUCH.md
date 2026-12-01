@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.2 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.5 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -44,7 +44,7 @@ eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit S
 
 ```bash
 su -
-dpkg -i claudia_0.2_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.5_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 
@@ -53,7 +53,10 @@ exit
 - Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
 - Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
 - Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
-- Beim ersten Start je Version erscheint ein kurzer Hinweis mit Banner und Haftungshinweis.
+- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v0.5`, Banner, Disclaimer): CLAUDiA kann
+  Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
+  prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
+  starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → „Disclaimer erneut anzeigen“.
 
 ## 3. Kommandozeile
 
@@ -78,13 +81,13 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.2`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.5`.
 
 ## 4. Die Oberfläche
 
 **Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? Hilfe** (auch F1).
+Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? Hilfe** (auch F1) · **Über** (Version, Lizenz, Updates, Disclaimer).
 
 **Karten:** Alle Karten und Abschnitte – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben denselben
 ruhigen Kartenkopf im Stil von meshchōsei: neutrale Fläche mit feinem Rahmen, links ein vertikaler 4-dp-Farbbalken in
@@ -407,7 +410,7 @@ Schlüssel erzeugt und einmal ausgegeben. Gebaut wird in einer temporären Arbei
 Umgebung und landet nie im `build/`-Ordner.
 
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
-(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.2`. Nach Ablauf antwortet er mit
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.5`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
@@ -461,7 +464,10 @@ bauen/aktualisieren“.
 - **Setup exportieren/importieren** („Klone & Gedächtnis → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Update-Hinweis:** einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
+- **Über CLAUDiA** (Knopf oben rechts): `v0.5 · Linux`, Lizenz MIT, Repository https://github.com/meshchosei/claudia,
+  „Jetzt nach Updates suchen“ (Meldung „CLAUDiA v0.5 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund) und
+  „Disclaimer erneut anzeigen“.
+- **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 - **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.
 - **Design:** System/Hell/Dunkel und Paletten Bauhaus, Tactical, Nordic, Stealth unten rechts.
 
@@ -506,7 +512,7 @@ bauen/aktualisieren“.
 ```bash
 ./gradlew test                    # Unit-Tests
 ./gradlew run                     # starten
-./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.2_amd64.deb
+./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.5_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ```
 

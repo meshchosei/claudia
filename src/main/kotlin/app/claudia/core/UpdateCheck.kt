@@ -16,12 +16,31 @@ object UpdateCheck {
     /** URL aus der Konfiguration; null = abgeschaltet. */
     fun url(config: Config): String? = (config["update_url"] ?: DEFAULT_URL).trim().takeIf { it.startsWith("https://") }
 
-    /** Neuere Version als [current]? Sonst (oder bei jedem Fehler) null. */
-    fun check(http: Http, url: String, current: String): Release? = runCatching {
-        val r = http.get(url, mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CLAUDiA-update-check"), TIMEOUT_MS) ?: return null
-        if (r.status != 200) return null
-        parse(r.body)?.takeIf { newer(it.version, current) }
-    }.getOrNull()
+    /** Ergebnis einer Prüfung (für „Jetzt nach Updates suchen“). */
+    sealed interface Status {
+        /** Installierte Version ist die neueste (bzw. neuer als die veröffentlichte). */
+        data class UpToDate(val current: String, val latest: String) : Status
+        data class Available(val release: Release) : Status
+        /** Keine Antwort, HTTP-Fehler, Rate-Limit oder unlesbare Antwort – [reason] in Klartext. */
+        data class Unreachable(val reason: String) : Status
+        /** Prüfung abgeschaltet (`update_url=off`). */
+        data object Disabled : Status
+    }
+
+    /** Vollständige Prüfung gegen [url]; wirft nie (offline → [Status.Unreachable]). */
+    fun status(http: Http, url: String?, current: String): Status {
+        if (url == null) return Status.Disabled
+        val r = runCatching { http.get(url, mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "CLAUDiA-update-check"), TIMEOUT_MS) }.getOrNull()
+            ?: return Status.Unreachable("keine Verbindung (offline?)")
+        if (r.status == 404) return Status.Unreachable("noch keine Veröffentlichung gefunden (HTTP 404)")
+        if (r.status == 403 || r.status == 429) return Status.Unreachable("GitHub-Abfragelimit erreicht (HTTP ${r.status}) – später erneut versuchen")
+        if (r.status != 200) return Status.Unreachable("HTTP ${r.status}")
+        val rel = parse(r.body) ?: return Status.Unreachable("unlesbare Antwort")
+        return if (newer(rel.version, current)) Status.Available(rel) else Status.UpToDate(current, rel.version)
+    }
+
+    /** Neuere Version als [current]? Sonst (oder bei jedem Fehler) null – für die leise Prüfung beim Start. */
+    fun check(http: Http, url: String, current: String): Release? = (status(http, url, current) as? Status.Available)?.release
 
     /** GitHub-Release-JSON → Version (aus `tag_name`, ohne führendes `v`), Link; Entwürfe und Vorabversionen zählen nicht. */
     fun parse(body: String): Release? = runCatching {

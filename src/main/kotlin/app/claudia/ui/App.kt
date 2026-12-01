@@ -53,6 +53,7 @@ import app.claudia.agent.Attachments
 import app.claudia.agent.Attachment
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.LlmModel
+import app.claudia.core.UpdateCheck
 import app.claudia.llm.FreeCatalog
 import app.claudia.agent.MemoryStore
 import app.claudia.llm.ModelHealth
@@ -185,6 +186,7 @@ private fun TopBar(app: Claudia) {
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
     var open by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +247,9 @@ private fun TopBar(app: Claudia) {
             QuietButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), REFRESH_MODELS, Shortcut.RELOAD_MODELS.keys, enabled = !discovering) { scope.launch { app.discoverModels() } }
             // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
             QuietButton(tr("? Hilfe"), HELP_BUTTON, Shortcut.HELP.keys) { app.openHelp() }
+            QuietButton(tr("Über"), ABOUT_BUTTON) { about = true }
         }
+        if (about) AboutDialog(app) { about = false }
     }
 }
 
@@ -1556,30 +1560,146 @@ private fun ConfirmDialog(app: Claudia) {
 
 // ------------------------------------------------------------------ Start-Hinweis (erster Start je Version)
 
-const val DISCLAIMER_ACCEPT = "Verstanden – CLAUDiA starten"
+const val DISCLAIMER_ACCEPT = "Verstanden & starten"
+const val DISCLAIMER_CARD = "Start-Hinweis"
+const val DISCLAIMER_CLOSE = "Hinweis schließen"
 
-/** Start-Hinweis mit dem CLAUDiA-Banner. Erscheint, bis er für diese Version bestätigt wurde. */
+/** Was CLAUDiA tun kann – und worauf du achtest (Erststart-Splash, „Über“ → „Disclaimer erneut anzeigen“). */
+val DISCLAIMER_POINTS = listOf(
+    "CLAUDiA kann auf deinen Wunsch Shell-Befehle ausführen, Dateien anlegen und ändern und sich mit lokalen oder entfernten Klonen sowie mit KI-APIs von Drittanbietern verbinden.",
+    "Lege vorher Backups wichtiger Daten an.",
+    "Prüfe kritische Befehle und Änderungen sorgfältig, bevor du sie freigibst.",
+    "Gib gebaute Klon-Pakete und ihre Schlüssel nie an Dritte weiter.",
+    "Beachte die Nutzungsbedingungen der eingebundenen KI-Anbieter.",
+)
+
+/**
+ * Inhalt des Start-Hinweises: Signet, „CLAUDiA v…“, Banner, Disclaimer und die Punkte zur Eigenverantwortung (DE/EN).
+ * [onAccept] = „Verstanden & starten“ (Erststart); sonst nur „Schließen“ ([onClose]).
+ */
+@Composable
+fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (() -> Unit)? = null) {
+    val b = LocalBauhaus.current
+    BauhausCard(tr("HINWEIS & EIGENVERANTWORTUNG"), b.red, Modifier.widthIn(max = 760.dp).semantics { contentDescription = DISCLAIMER_CARD }, contentPadding = 20.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SignetMark(40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("CLAUDiA v${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.5.sp)
+                Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 12.sp, color = b.muted)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp).horizontalScroll(rememberScrollState())) {
+            Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        DISCLAIMER_POINTS.forEach { p ->
+            Row(Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.padding(top = 6.dp).size(6.dp).background(b.red)); Spacer(Modifier.width(10.dp))
+                Text(tr(p), fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            onQuit?.let { OutlinedButton(onClick = it, shape = Square) { Text(tr("Beenden")) } }
+            onClose?.let { OutlinedButton(onClick = it, shape = Square, modifier = Modifier.semantics { contentDescription = DISCLAIMER_CLOSE }) { Text(tr("Schließen")) } }
+            onAccept?.let {
+                Button(onClick = it, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent))) {
+                    Text(tr(DISCLAIMER_ACCEPT), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Einmaliger Erststart-Splash (eigenes ruhiges Fenster vor dem Hauptfenster, siehe Main.kt): erst „Verstanden & starten“
+ * schließt den Start ab und merkt sich das (`disclaimer_accepted_version`).
+ */
 @Composable
 fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(24.dp),
+        contentAlignment = Alignment.Center) {
+        DisclaimerContent(onAccept = onAccept, onQuit = onQuit)
+    }
+}
+
+/** „Über“ → „Disclaimer erneut anzeigen“: derselbe Hinweis, nur zum Lesen. */
+@Composable
+fun DisclaimerDialog(onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.heightIn(max = 760.dp).verticalScroll(rememberScrollState())) { DisclaimerContent(onAccept = null, onQuit = null, onClose = onClose) }
+    }
+}
+
+const val ABOUT_BUTTON = "Über CLAUDiA"
+const val ABOUT_DIALOG = "Über-Dialog"
+const val ABOUT_CHECK = "Jetzt nach Updates suchen"
+const val ABOUT_STATUS = "Update-Status"
+const val ABOUT_DISCLAIMER = "Disclaimer erneut anzeigen"
+const val ABOUT_REPO = "GitHub-Repository"
+const val REPO_URL = "https://github.com/meshchosei/claudia"
+
+/** Meldung zum Ergebnis einer Update-Prüfung (DE/EN). */
+fun updateStatusText(s: UpdateCheck.Status): String = when (s) {
+    is UpdateCheck.Status.UpToDate -> tr("CLAUDiA v{0} ist aktuell", s.current)
+    is UpdateCheck.Status.Available -> tr("Neue Version v{0} verfügbar (installiert: v{1})", s.release.version, AppVersion.NAME)
+    is UpdateCheck.Status.Unreachable -> tr("Update-Prüfung nicht möglich: {0}", tr(s.reason))
+    UpdateCheck.Status.Disabled -> tr("Update-Prüfung ist abgeschaltet (update_url=off)")
+}
+
+/** „Über CLAUDiA“ im ruhigen Bauhaus-Stil: Version, Lizenz, Repository, Update-Prüfung, Disclaimer. */
+@Composable
+fun AboutDialog(app: Claudia, onClose: () -> Unit) {
     val b = LocalBauhaus.current
-    BauhausDialog(onDismissRequest = {}, shape = Square, maxWidth = 720.dp,
-        title = { Text(tr("Willkommen bei CLAUDiA {0}", app.claudia.AppVersion.NAME)) },
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<UpdateCheck.Status?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var showDisclaimer by remember { mutableStateOf(false) }
+    if (showDisclaimer) { DisclaimerDialog { showDisclaimer = false }; return }
+    BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 560.dp, modifier = Modifier.width(520.dp).semantics { contentDescription = ABOUT_DIALOG },
+        title = { Text(tr("ÜBER CLAUDiA")) },
         text = {
-            Column {
-                // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen
-                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp)
-                    .horizontalScroll(rememberScrollState())) {
-                    Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
-                        softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SignetMark(36.dp); Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp)
+                        Text("v${AppVersion.NAME} · Linux", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = b.muted)
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 13.sp)
+                Text(tr("Lizenz: MIT (Open Source)"), fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(REPO_URL, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = b.blue,
+                        modifier = Modifier.clickable { openLink(REPO_URL) }.semantics { contentDescription = ABOUT_REPO })
+                    Text(" ↗", fontSize = 13.sp, color = b.blue)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
+                Spacer(Modifier.height(4.dp))
+                val s = status
+                Text(if (checking) tr("Suche nach Updates …") else s?.let { updateStatusText(it) } ?: tr("Beim Start wird einmal leise nach Updates gesucht."),
+                    fontSize = 13.sp, fontWeight = if (s != null) FontWeight.Bold else FontWeight.Normal,
+                    color = when (s) { is UpdateCheck.Status.UpToDate -> b.green; is UpdateCheck.Status.Available -> b.blue
+                        is UpdateCheck.Status.Unreachable -> b.red; else -> b.muted },
+                    modifier = Modifier.semantics { contentDescription = ABOUT_STATUS })
+                if (s is UpdateCheck.Status.Available) Text(s.release.url + " ↗", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.blue,
+                    modifier = Modifier.clickable { openLink(s.release.url) }.semantics { contentDescription = UPDATE_OPEN })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    RowButton(tr("Jetzt nach Updates suchen"), ABOUT_CHECK, enabled = !checking) {
+                        checking = true
+                        scope.launch { status = runCatching { app.checkUpdateNow() }.getOrElse { UpdateCheck.Status.Unreachable(it.message ?: "Fehler") }; checking = false }
+                    }
+                    RowButton(tr("Disclaimer erneut anzeigen"), ABOUT_DISCLAIMER) { showDisclaimer = true }
+                }
             }
         },
-        confirmButton = {
-            Button(onClick = onAccept, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent))) {
-                Text(tr(DISCLAIMER_ACCEPT))
-            }
-        },
-        dismissButton = { OutlinedButton(onClick = onQuit, shape = Square) { Text(tr("Beenden")) } })
+        confirmButton = { OutlinedButton(onClick = onClose, shape = Square) { Text(tr("Schließen")) } })
 }

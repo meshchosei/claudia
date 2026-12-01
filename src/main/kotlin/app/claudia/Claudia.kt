@@ -915,6 +915,11 @@ class Claudia(
     }
     fun dismissUpdate() { _update.value = null }
 
+    /** „Jetzt nach Updates suchen“: Prüfung im Hintergrund-Thread; neuere Version → zusätzlich der Hinweis über dem Gespräch. */
+    suspend fun checkUpdateNow(current: String = app.claudia.AppVersion.NAME): app.claudia.core.UpdateCheck.Status =
+        withContext(Dispatchers.IO) { app.claudia.core.UpdateCheck.status(http, app.claudia.core.UpdateCheck.url(config), current) }
+            .also { if (it is app.claudia.core.UpdateCheck.Status.Available) _update.value = it.release }
+
     // ------------------------------------------------------------------ Anhänge (Drag & Drop, Büroklammer)
 
     private val _attachments = MutableStateFlow<List<app.claudia.agent.Attachment>>(emptyList())

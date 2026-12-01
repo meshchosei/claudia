@@ -8,6 +8,9 @@ import java.util.Properties
  * Einstellungen in `~/.config/claudia/config.properties` – bewusst wenige: Design, zuletzt gewähltes Modell,
  * Arbeitsordner, MCP-Token, optional OpenRouter-Key. Die Datei bekommt Rechte 0600.
  */
+/** Schlüssel des Erststart-Merkers in `config.properties`. */
+const val DISCLAIMER_VERSION_KEY = "disclaimer_accepted_version"
+
 class Config(val dir: File = File(System.getProperty("user.home"), ".config/claudia")) {
     private val file = File(dir, "config.properties")
     private val p = Properties().apply { runCatching { file.inputStream().use { load(it) } } }
@@ -28,10 +31,16 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     var theme: String get() = this["theme"] ?: "SYSTEM"; set(v) { this["theme"] = v }
     var lastModel: String? get() = this["last_model"]; set(v) { this["last_model"] = v }
     var workspace: String? get() = this["workspace"]; set(v) { this["workspace"] = v }
-    /** Start-Hinweis bestätigt – einmalig und dauerhaft (Wert = Version beim Bestätigen, nur zur Info). */
+    /** Start-Hinweis irgendwann bestätigt (auch in einer älteren Version) – Wert = Version beim Bestätigen, nur zur Info. */
     var disclaimerAccepted: Boolean
-        get() = this["disclaimer_accepted"] != null
-        set(v) { this["disclaimer_accepted"] = if (v) app.claudia.AppVersion.NAME else null }
+        get() = this["disclaimer_accepted"] != null || this[DISCLAIMER_VERSION_KEY] != null
+        set(v) { this["disclaimer_accepted"] = if (v) app.claudia.AppVersion.NAME else null; this[DISCLAIMER_VERSION_KEY] = if (v) app.claudia.AppVersion.NAME else null }
+    /**
+     * Erststart-Splash bestätigt (`disclaimer_accepted_version`, ab v0.5). Fehlt der Eintrag, erscheint beim Start einmalig
+     * das Hinweis-Fenster – auch für Nutzer, die den älteren Start-Hinweis schon kannten.
+     */
+    val splashAccepted: Boolean get() = this[DISCLAIMER_VERSION_KEY] != null
+    val disclaimerAcceptedVersion: String? get() = this[DISCLAIMER_VERSION_KEY]
     /** Farbpalette (BAUHAUS, TACTICAL, NORDIC, STEALTH). */
     var palette: String get() = this["palette"] ?: "BAUHAUS"; set(v) { this["palette"] = v }
     /** Oberflächensprache (`de`/`en`); null = noch nie gewählt → Systemsprache. */

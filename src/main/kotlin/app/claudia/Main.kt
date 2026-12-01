@@ -45,10 +45,23 @@ fun main(args: Array<String>) {
     // clone_shutdown (nur nach Freigabe durch den Menschen): Fenster schließen und beenden
     app.onRemoteShutdown = { app.shutdown(); kotlin.system.exitProcess(0) }
     app.onRemoteRestart = { Daemon.restart(args, Daemon.defaultLog()); app.shutdown(); kotlin.system.exitProcess(0) }
-    app.start()
-    app.checkForUpdate()                                   // leise, einmalig, 4 s Timeout – nur bei neuerer Version ein Hinweis
+    // Erststart: erst nach „Verstanden & starten“ im Splash-Fenster wird der Start abgeschlossen (Server, Modelle, Update-Check)
+    val finishStart = { app.start(); app.checkForUpdate() }    // Update-Check: leise, einmalig, 4 s Timeout – nur bei neuerer Version ein Hinweis
+    if (!needsSplash(app.config)) finishStart()
     val systemDark = systemPrefersDark()
     application {
+        var ready by remember { mutableStateOf(!needsSplash(app.config)) }
+        if (!ready) {
+            Window(onCloseRequest = { app.shutdown(); exitApplication() }, title = "CLAUDiA v${AppVersion.NAME}", resizable = false,
+                icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
+                state = rememberWindowState(size = DpSize(860.dp, 720.dp), position = WindowPosition(Alignment.Center))) {
+                ClaudiaTheme(systemDark, Palette.of(app.config.palette)) {
+                    StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; finishStart(); ready = true },
+                        onQuit = { app.shutdown(); exitApplication() })
+                }
+            }
+            return@application
+        }
         // Schließen der Mutter mit laufenden Schwestern → erst fragen (Übergabe oder ohne Mutter beenden)
         var askHandover by remember { mutableStateOf(false) }
         // Ordnerwahl für Strg+O auf Fensterebene (wird gesetzt, sobald das Fenster steht)
@@ -62,9 +75,6 @@ fun main(args: Array<String>) {
             val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
             var palette by remember { mutableStateOf(Palette.of(app.config.palette)) }
             ClaudiaTheme(dark, palette) {
-                var showDisclaimer by remember { mutableStateOf(!app.config.disclaimerAccepted) }
-                if (showDisclaimer) StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; showDisclaimer = false },
-                    onQuit = { app.shutdown(); exitApplication() })
                 if (askHandover) HandoverDialog(app, onExit = quit, onCancel = { askHandover = false })
                 val pickFolder: () -> java.io.File? = {
                     val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
@@ -77,6 +87,9 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+/** Erststart-Splash nötig? (solange `disclaimer_accepted_version` nicht gespeichert ist) */
+fun needsSplash(config: app.claudia.core.Config): Boolean = !config.splashAccepted
 
 /** `--selftest`: prüft im installierten Paket die nötigen JDK-Module (HTTP-Client, HTTP-Server, HTTPS/EC). */
 object SelfTest {
