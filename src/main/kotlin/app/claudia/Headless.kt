@@ -4,17 +4,23 @@ import app.claudia.agent.HistoryEvent
 import app.claudia.core.SecureLock
 import app.claudia.mcp.McpServer
 import app.claudia.tools.ConfirmationGate
+import java.io.File
 import java.util.concurrent.CountDownLatch
 
 /**
- * `claudia --headless [--port <n>] [--name <name>] [--local] [--bind-all]`: CLAUDiA ohne Fenster als schlanker Hintergrund-Klon –
+ * `claudia --headless [--port <n>] [--name <name>] [--local] [--bind-all] [--daemon]`: CLAUDiA ohne Fenster als schlanker Hintergrund-Klon –
  * mit MCP-Server, LAN-Discovery (Standard: im LAN erreichbar, `--local` = nur 127.0.0.1), LLM-Pool und `delegate_task`.
  * Ideal für Linux-Mini-Server im LAN. Ohne Mensch am Gerät werden Aktionen, die eine Freigabe bräuchten (schreiben,
  * kritische Befehle), abgelehnt; lesende Werkzeuge und LLM-Arbeit laufen normal.
  */
 object Headless {
     /** [bindAll]: abgesicherter Klon auf allen Schnittstellen statt nur 127.0.0.1 (`--bind-all`). */
-    data class Options(val port: Int = McpServer.DEFAULT_PORT, val name: String? = null, val lan: Boolean = true, val bindAll: Boolean = false)
+    /**
+     * [fixedPort]: `--port` angegeben → genau dieser Port, kein Ausweichen (belegt → Exit-Code 1, systemd startet neu).
+     * [daemon]: `--daemon` → in den Hintergrund (setsid/nohup) und sofort zurück zum Shell-Prompt.
+     */
+    data class Options(val port: Int = McpServer.DEFAULT_PORT, val name: String? = null, val lan: Boolean = true, val bindAll: Boolean = false,
+                       val fixedPort: Boolean = false, val daemon: Boolean = false)
 
     /** Optionen aus der Kommandozeile; null = kein `--headless`. Ungültige Werte → [IllegalArgumentException]. */
     fun parse(args: Array<String>, implicit: Boolean = false): Options? {
@@ -26,10 +32,11 @@ object Headless {
                 "--headless" -> {}
                 "--local" -> o = o.copy(lan = false)
                 "--bind-all" -> o = o.copy(bindAll = true, lan = true)
-                "--port" -> o = o.copy(port = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
+                "--daemon" -> o = o.copy(daemon = true)
+                "--port" -> o = o.copy(fixedPort = true, port = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
                 "--name" -> o = o.copy(name = instanceId(args.getOrNull(++i) ?: throw IllegalArgumentException("--name braucht einen Namen")))
                 else -> when {
-                    a.startsWith("--port=") -> o = o.copy(port = a.substringAfter('=').toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
+                    a.startsWith("--port=") -> o = o.copy(fixedPort = true, port = a.substringAfter('=').toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
                     a.startsWith("--name=") -> o = o.copy(name = instanceId(a.substringAfter('=')))
                     else -> throw IllegalArgumentException("Unbekannte Option „$a“ (siehe claudia --help)")
                 }
@@ -54,7 +61,7 @@ object Headless {
 
     /** Klon erzeugen und starten (ohne Fenster). [factory] ist für Tests austauschbar. */
     fun start(o: Options, lock: SecureLock = EmbeddedSecurity.lock,
-              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll) }): Claudia {
+              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort) }): Claudia {
         val app = factory(o)
         app.gate = denyGate(app)
         app.start()
@@ -76,13 +83,23 @@ object Headless {
      * Läuft bis zum Prozessende (Strg+C / SIGTERM) bzw. bis das Zeitlimit eines abgesicherten Klons abläuft.
      * Abgesicherter Klon ([SecureLock.quiet]): im Terminal nur `CLAUDiA <version>` – keine Pfade, Tokens oder Optionen.
      */
-    fun run(args: Array<String>, lock: SecureLock = EmbeddedSecurity.lock, out: (String) -> Unit = Banner::print): Int {
+    fun run(args: Array<String>, lock: SecureLock = EmbeddedSecurity.lock, out: (String) -> Unit = Banner::print,
+            spawner: (List<String>, File?) -> Pair<Int, Long?> = { c, log -> Daemon.spawn(c, log) }): Int {
         val o = try { parse(args, implicit = lock.active)!! } catch (e: IllegalArgumentException) {
             if (lock.quiet) out(Banner.quiet()) else System.err.println(e.message); return 2
         }
         if (lock.quiet) out(Banner.quiet()) else out(Banner.TEXT)
         if (lock.expired()) return 0                          // abgelaufen: gar nicht erst starten
+        if (o.daemon) return spawner(Daemon.selfCommand(args), if (lock.quiet) null else Daemon.defaultLog()).let { (code, pid) ->
+            if (!lock.quiet) out(if (pid != null) "Headless-Klon läuft im Hintergrund (PID $pid) · Log: ${Daemon.defaultLog().path} · Beenden: kill $pid\n"
+                else "Hintergrund-Start fehlgeschlagen (Exit-Code $code) – Log: ${Daemon.defaultLog().path}\n")
+            code
+        }
         val app = start(o, lock)
+        if (o.fixedPort && !app.server.running) {             // fester Port belegt → nicht still weiterlaufen
+            if (!lock.quiet) System.err.println("MCP-Port ${o.port} belegt")
+            runCatching { app.shutdown() }; return 1
+        }
         val done = CountDownLatch(1)
         app.onExpired = { done.countDown() }
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { app.shutdown() }; done.countDown() })
@@ -103,4 +120,38 @@ object Headless {
             while (!lock.expired(now())) runCatching { Thread.sleep((lock.expiresAt - now() + 50).coerceIn(10, 30_000)) }
             onExpired()
         }, "claudia-expiry").apply { isDaemon = true; start() }
+}
+
+/**
+ * `--daemon`: startet denselben Befehl ohne `--daemon` in einer neuen Sitzung (`setsid`, sonst `nohup`), Ein-/Ausgabe
+ * von bzw. nach /dev/null (stiller Klon) oder ins Log, und kehrt zurück. Stirbt der Hintergrundprozess in den ersten
+ * [WAIT_MS] (z. B. Port belegt), wird dessen Exit-Code gemeldet.
+ */
+object Daemon {
+    const val WAIT_MS = 1500L
+
+    /** Programmaufruf dieses Prozesses (jpackage-Starter bzw. `java … MainKt …`) ohne `--daemon`. */
+    fun selfCommand(args: Array<String>, info: ProcessHandle.Info = ProcessHandle.current().info()): List<String> {
+        val cmd = info.command().orElse(null); val a = info.arguments().orElse(null)
+        val full = if (cmd != null && a != null) listOf(cmd) + a
+            else listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", System.getProperty("java.class.path"), "app.claudia.MainKt") + args
+        return full.filter { it != "--daemon" }
+    }
+
+    /** `setsid` (neue Sitzung, kein SIGHUP beim Schließen des Terminals), sonst `nohup`, sonst direkt. */
+    fun detached(cmd: List<String>, which: (String) -> String? = ::onPath): List<String> =
+        (which("setsid") ?: which("nohup"))?.let { listOf(it) + cmd } ?: cmd
+
+    fun onPath(tool: String): String? = listOf("/usr/bin/$tool", "/bin/$tool").firstOrNull { File(it).canExecute() }
+
+    fun defaultLog(): File = File(System.getProperty("user.home"), ".local/state/claudia/headless.log")
+
+    /** Startet im Hintergrund → (Exit-Code, PID); PID null = sofort beendet. [log] null = /dev/null (stiller Klon). */
+    fun spawn(cmd: List<String>, log: File?, waitMs: Long = WAIT_MS, start: (ProcessBuilder) -> Process = { it.start() }): Pair<Int, Long?> {
+        val pb = ProcessBuilder(detached(cmd)).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+        if (log == null) pb.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+        else { log.parentFile?.mkdirs(); pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)) }
+        val p = runCatching { start(pb) }.getOrElse { return 1 to null }
+        return if (p.waitFor(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) p.exitValue().let { if (it == 0) 1 else it } to null else 0 to p.pid()
+    }
 }

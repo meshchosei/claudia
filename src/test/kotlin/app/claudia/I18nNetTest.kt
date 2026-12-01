@@ -97,7 +97,7 @@ class I18nNetTest {
         assertTrue("zu wenige Schlüssel gefunden: ${keys.size}", keys.size > 120)
         keys += listOf("EXTERNE HINWEISE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
             app.claudia.ui.COPY_ALL, app.claudia.ui.CLEAR_CHAT, app.claudia.ui.COPY_ONE, app.claudia.ui.COPIED, app.claudia.ui.CHAT_SUBLINE, app.claudia.ui.INPUT_HINT,
-            app.claudia.ui.DISCLAIMER_ACCEPT, Banner.DISCLAIMER, app.claudia.ui.CLONE_NAME, app.claudia.ui.CLONE_BUILD, app.claudia.ui.CLONE_DEB, "Baue …", "ABGESICHERTER HEADLESS-KLON", "System", "Hell", "Dunkel", "fertig", "abgebrochen", "fehlgeschlagen", "Konfiguration", Provider.OLLAMA.label, Provider.LMSTUDIO.label) +
+            app.claudia.ui.DISCLAIMER_ACCEPT, Banner.DISCLAIMER, app.claudia.ui.CLONE_NAME, app.claudia.ui.CLONE_BUILD, app.claudia.ui.CLONE_DEB, "Baue …", app.claudia.ui.REMOTE_HOST, app.claudia.ui.REMOTE_PORT, "ABGESICHERTER HEADLESS-KLON", "System", "Hell", "Dunkel", "fertig", "abgebrochen", "fehlgeschlagen", "Konfiguration", Provider.OLLAMA.label, Provider.LMSTUDIO.label) +
             Tier.values().map { it.title } + app.claudia.peer.CloneBuild.Expiry.entries.map { it.label }
         val missing = keys.filter { it !in I18n.EN }
         assertTrue("ohne Übersetzung: $missing", missing.isEmpty())

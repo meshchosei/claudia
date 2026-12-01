@@ -35,8 +35,8 @@ class HeadlessAndCatalogSourcesTest {
     @Test fun parsesHeadlessOptions() {
         assertNull(Headless.parse(arrayOf("--version")))
         assertEquals(Headless.Options(McpServer.DEFAULT_PORT, null, lan = true), Headless.parse(arrayOf("--headless")))
-        assertEquals(Headless.Options(48000, "mini-server", lan = true), Headless.parse(arrayOf("--headless", "--port", "48000", "--name", "Mini Server")))
-        assertEquals(Headless.Options(0, "nas-01", lan = false), Headless.parse(arrayOf("--headless", "--port=0", "--name=NAS_01", "--local")))
+        assertEquals(Headless.Options(48000, "mini-server", lan = true, fixedPort = true), Headless.parse(arrayOf("--headless", "--port", "48000", "--name", "Mini Server")))
+        assertEquals(Headless.Options(0, "nas-01", lan = false, fixedPort = true), Headless.parse(arrayOf("--headless", "--port=0", "--name=NAS_01", "--local")))
         listOf(arrayOf("--headless", "--port"), arrayOf("--headless", "--port", "99999"), arrayOf("--headless", "--name", "x"), arrayOf("--headless", "--gui"))
             .forEach { a -> try { Headless.parse(a); fail(a.joinToString(" ")) } catch (_: IllegalArgumentException) {} }
         assertTrue(Banner.help().contains("--headless") && Banner.help().contains("--name"))

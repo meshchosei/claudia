@@ -17,7 +17,7 @@ Aufruf: ./build-secure-clone.sh --name <name> [--expires never|1h|24h|7d|30d|<n>
   --arch      amd64 (mit gebündelter Java-Laufzeit, Rückfall System-Java) oder arm64 (System-Java ≥ 17)
   --deb       zusätzlich claudia-clone-<name>.deb (nur amd64)
   --out       Zielordner (Standard: ~/claudia-clones)
-  --port      MCP-Port des Klons auf dem Server (Standard 47920, nur für den Tunnel-Vorschlag)
+  --port      MCP-Port des Klons auf dem Server (Standard 47920; systemd-Unit und Tunnel-Vorschlag)
   --online    Gradle darf Abhängigkeiten laden (Standard: --offline)
   --dry-run   nur prüfen und den Plan zeigen, nichts bauen
 
@@ -78,7 +78,7 @@ PKG="claudia-clone-${NAME}"
 TASKS="cloneDist"; [ "$DEB" = 1 ] && TASKS="cloneDist packageDeb"
 
 if [ "$DRY" = 1 ]; then
-  echo "PLAN: ${PKG} arch=${ARCH} expiresAt=${EXPIRES_AT} deb=${DEB} out=${OUT} tasks=${TASKS}"
+  echo "PLAN: ${PKG} arch=${ARCH} expiresAt=${EXPIRES_AT} deb=${DEB} port=${PORT} out=${OUT} tasks=${TASKS}"
   echo "PLAN: Schlüssel gesetzt (${#SECRET} Zeichen), Quellen ${SRC}"
   exit 0
 fi
@@ -91,7 +91,7 @@ tar -C "$SRC" --exclude=./build --exclude=./.gradle --exclude=./.git --exclude=.
 echo "Baue ${PKG} (${ARCH}$( [ "$EXPIRES_AT" = 0 ] && echo ", unbegrenzt" || echo ", Ablauf $(date -d "@$(( EXPIRES_AT / 1000 ))" '+%Y-%m-%d %H:%M')" )) …"
 # Schlüssel über die Umgebung (nicht in der Prozessliste); Gradle liest ORG_GRADLE_PROJECT_* als Project-Property
 ( cd "$WORK" && ORG_GRADLE_PROJECT_cloneSecret="$SECRET" ./gradlew $OFFLINE -q --console=plain \
-    -PcloneName="$NAME" -PcloneExpiresAt="$EXPIRES_AT" -PcloneStealth=true -PcloneArch="$ARCH" $TASKS )
+    -PcloneName="$NAME" -PcloneExpiresAt="$EXPIRES_AT" -PcloneStealth=true -PcloneArch="$ARCH" -PclonePort="$PORT" $TASKS )
 
 mkdir -p "$OUT"
 umask 077
@@ -102,5 +102,6 @@ if [ "$DEB" = 1 ]; then
   echo "PAKET: $OUT/${PKG}.deb"
 fi
 [ "$GENERATED" = 1 ] && echo "SCHLÜSSEL: ${SECRET}   (einmalig angezeigt – in CLAUDiA als Remote-Klon mit diesem Token eintragen)"
-echo "SERVER: tar xzf ${PKG}.tar.gz && ./${PKG}/bin/${PKG} --port ${PORT}"
+echo "SERVER: tar xzf ${PKG}.tar.gz && ./${PKG}/bin/${PKG} --port ${PORT} --daemon"
+echo "DIENST: sudo ./${PKG}/install-service.sh --port ${PORT} && sudo systemctl enable --now ${PKG}"
 echo "TUNNEL: ssh -N -L 47950:127.0.0.1:${PORT} <nutzer>@<server>   → http://127.0.0.1:47950/mcp"

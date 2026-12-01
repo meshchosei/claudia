@@ -1,0 +1,27 @@
+# Abgesicherter CLAUDiA-Headless-Klon @NAME@ – installiert, aber nicht gestartet.
+# Starten: systemctl enable --now @PKG@
+[Unit]
+Description=CLAUDiA abgesicherter Headless-Klon (@NAME@)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=claudia-clone
+Group=claudia-clone
+ExecStart=/opt/@PKG@/bin/@PKG@ --port @PORT@
+Environment=HOME=/var/lib/@PKG@
+StateDirectory=@PKG@
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/@PKG@
+# Zeitlimit abgelaufen → Exit-Code 0 → kein Neustart; Absturz oder Port belegt → Neustart nach 10 s
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -299,6 +299,7 @@ const val CLONE_DEB = "Zusätzlich .deb"
 const val CLONE_EXPIRY = "Zeitlimit: "
 const val CLONE_ARCH = "Architektur: "
 const val CLONE_FORGET = "Klon vergessen: "
+const val CLONE_COPY_TOKEN = "Token kopieren: "
 
 /** Auswahl-Chip im Bauhaus-Stil (eckig, gefüllt wenn gewählt). */
 @Composable
@@ -365,13 +366,19 @@ internal fun SecureCloneSection(app: Claudia) {
                     OutlinedButton(onClick = { app.forgetSecureClone(c.name) }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.semantics { contentDescription = CLONE_FORGET + c.name }) { Text(tr("Vergessen"), fontSize = 11.sp) }
                 }
-                listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand).forEach { (label, cmd) ->
+                listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand, tr("Dienst") to c.serviceCommand).forEach { (label, cmd) ->
                     var copied by remember(cmd) { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).clickable { copied = copy(cmd) }) {
                         Text("$label: ", fontSize = 11.sp, color = b.muted)
                         Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Text(if (copied) "  ✓ " + tr("kopiert") else "  ⧉", fontSize = 11.sp, color = if (copied) b.green else b.muted)
                     }
+                }
+                var tokenCopied by remember(c.secret) { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = { tokenCopied = copy(c.secret) }, shape = Square, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.semantics { contentDescription = CLONE_COPY_TOKEN + c.name }) { Text("⧉ " + tr("Token kopieren"), fontSize = 11.sp) }
+                    if (tokenCopied) Text("  ✓ " + tr("kopiert"), fontSize = 11.sp, color = b.green)
                 }
                 c.packages.forEach { Text(tr("Paket: {0}", it), fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace) }
             }

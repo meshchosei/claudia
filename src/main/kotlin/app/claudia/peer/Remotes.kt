@@ -66,4 +66,10 @@ class RemoteStore(val file: File) {
     /** Hinzufügen bzw. (gleiche URL) ersetzen. */
     fun add(r: RemoteInstance) { _list.value = _list.value.filter { it.url != r.url } + r; save() }
     fun remove(url: String) { _list.value = _list.value.filter { it.url != url }; save() }
+    /** Eintrag mit [oldUrl] an derselben Stelle durch [r] ersetzen (Host/Port bearbeitet); andere mit derselben neuen URL fallen weg. */
+    fun replace(oldUrl: String, r: RemoteInstance) {
+        _list.value = _list.value.filter { it.url == oldUrl || it.url != r.url }.map { if (it.url == oldUrl) r else it }
+            .let { l -> if (l.any { it === r }) l else l + r }
+        save()
+    }
 }

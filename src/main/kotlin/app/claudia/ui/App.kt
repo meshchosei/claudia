@@ -859,6 +859,39 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
         dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Abbrechen")) } })
 }
 
+const val REMOTE_EDIT = "Bearbeiten: "
+const val REMOTE_HOST = "IP / Host"
+const val REMOTE_PORT = "Port"
+const val REMOTE_SAVE = "Klon-Adresse speichern"
+
+/** IP/Host und Port eines eingetragenen Remote-/Tunnel-Klons ändern (Token und Name bleiben). */
+@Composable
+internal fun EditRemoteDialog(app: Claudia, r: app.claudia.peer.RemoteInstance, onClose: () -> Unit) {
+    val b = LocalBauhaus.current
+    var host by remember { mutableStateOf(r.host) }
+    var port by remember { mutableStateOf(r.port.toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = onClose, shape = Square, title = { Text(tr("Klon „{0}“ bearbeiten", r.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(380.dp)) {
+                OutlinedTextField(host, { host = it.trim(); error = null }, label = { Text(tr(REMOTE_HOST)) }, placeholder = { Text("127.0.0.1") },
+                    singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = REMOTE_HOST })
+                OutlinedTextField(port, { v -> port = v.filter { it.isDigit() }.take(5); error = null }, label = { Text(tr(REMOTE_PORT)) },
+                    placeholder = { Text("47921") }, singleLine = true, shape = Square, colors = fieldColors(),
+                    modifier = Modifier.width(140.dp).semantics { contentDescription = REMOTE_PORT })
+                Text(tr("Token und Name bleiben. Für lokale Tests ohne SSH-Tunnel z. B. 127.0.0.1 und den Port des Klons."), fontSize = 11.sp, color = b.muted)
+                error?.let { Text(it, fontSize = 12.sp, color = b.red) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching { app.editRemote(r, host, port.toIntOrNull() ?: 0) }
+                    .onSuccess { onClose() }.onFailure { error = tr(it.message ?: "Fehler") }
+            }, modifier = Modifier.semantics { contentDescription = REMOTE_SAVE }) { Text(tr("Speichern"), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Abbrechen")) } })
+}
+
 /**
  * Eingehender MCP-Server dieser CLAUDiA – neutral für jedes MCP-fähige Programm (Claude Code, Codex, Cursor, eigene Skripte,
  * andere CLAUDiA-Klone): URL und Bearer-Token zum Kopieren, dazu eine allgemeine `mcpServers`-Konfiguration.
@@ -1107,6 +1140,8 @@ internal fun InstancesCard(app: Claudia) {
     var hasSecret by remember { mutableStateOf(app.team() != null) }
     var copied by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
+    var editRemote by remember { mutableStateOf<app.claudia.peer.RemoteInstance?>(null) }
+    editRemote?.let { r -> EditRemoteDialog(app, r) { editRemote = null } }
     Card("CLAUDiA-KLONE (${peers.size + 1})", b.green, key = "CLAUDiA-KLONE", trailing = {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
@@ -1126,7 +1161,12 @@ internal fun InstancesCard(app: Claudia) {
             p.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
                 color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             remotes.firstOrNull { it.url == p.url }?.let { r ->
-                Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.removeRemote(r) })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("✎ " + tr("Bearbeiten"), fontSize = 11.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }
+                        .clickable { editRemote = r })
+                    Spacer(Modifier.width(10.dp))
+                    Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.removeRemote(r) })
+                }
             }
         }
         // gespeicherte, aber gerade nicht erreichbare Remote-Klonen
@@ -1137,6 +1177,7 @@ internal fun InstancesCard(app: Claudia) {
                 Spacer(Modifier.width(6.dp))
                 Text(r.name, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tr("nicht erreichbar"), fontSize = 11.sp, color = b.muted)
+                Text(" ✎", fontSize = 12.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }.clickable { editRemote = r })
                 Text(" ✕", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = tr("Entfernen") + " " + r.url }.clickable { app.removeRemote(r) })
             }
         }

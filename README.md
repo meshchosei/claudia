@@ -262,12 +262,17 @@ CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) un
 
 ```bash
 # auf dem Server
-tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/bin/claudia-clone-hetzner-1 --port 47920
+tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/bin/claudia-clone-hetzner-1 --port 47920 --daemon
+# oder dauerhaft als Dienst
+sudo ./claudia-clone-hetzner-1/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-hetzner-1
 # auf diesem Rechner
 ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
-- **amd64:** `.tar.gz` mit gebündelter Java-Laufzeit (passt sie nicht zur glibc des Servers, nimmt das Startskript das System-Java ≥ 17); optional zusätzlich `.deb` (`claudia-clone-<name>`, nur `libc6` als Abhängigkeit).
+- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 0.2`). `--port <n>` ist ein fester Port ohne Ausweichen – belegt → Exit-Code 1.
+- **systemd:** Jedes Klon-Paket enthält `claudia-clone-<name>.service` und `install-service.sh`. `.tar.gz`: `sudo ./claudia-clone-<name>/install-service.sh [--port n] && sudo systemctl enable --now claudia-clone-<name>` (legt den Nutzer `claudia-clone` an, kopiert nach `/opt/claudia-clone-<name>`, nur root/claudia-clone dürfen lesen). `.deb`: Unit liegt unter `/lib/systemd/system/` und ist installiert, aber nicht gestartet – `systemctl enable --now claudia-clone-<name>` genügt.
+- **Bearbeiten:** In der Klon-Liste (CLAUDiA-KLONE) ändert `✎` neben `✕` IP/Host und Port eines eingetragenen Klons (z. B. für lokale Tests direkt `127.0.0.1:47921` statt SSH-Tunnel); „Token kopieren“ in der Klon-Karte holt den Schlüssel in die Zwischenablage.
+- **amd64:** `.tar.gz` mit gebündelter Java-Laufzeit (eigene jlink-Laufzeit mit `bin/java`; passt sie nicht zur glibc des Servers, nimmt das Startskript das System-Java ≥ 17); optional zusätzlich `.deb` (`claudia-clone-<name>`, nur `libc6` als Abhängigkeit).
 - **arm64:** `.tar.gz` ohne Laufzeit – auf dem Server `openjdk-17-jre-headless` (oder neuer) installieren.
 - Ablage: `~/claudia-clones/`. Gebaut wird in einer temporären Arbeitskopie; der Schlüssel landet nie im `build/` der Quellen und wird nur über die Umgebung übergeben.
 - Quellen: `~/claudia` bzw. `clone_source_dir` in `config.properties`.

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Installiert @PKG@ als systemd-Dienst (startet ihn nicht). Aufruf: sudo ./install-service.sh [--port <n>]
+# Legt den Systemnutzer claudia-clone an, kopiert das entpackte Paket nach /opt/@PKG@ (nur root und claudia-clone
+# dürfen lesen – das Paket enthält den Schlüssel) und schreibt /etc/systemd/system/@PKG@.service.
+set -eu
+PKG="@PKG@"
+PORT="@PORT@"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PORT="${2:-}"; shift ;;
+    --port=*) PORT="${1#*=}" ;;
+    -h|--help) echo "Aufruf: sudo ./install-service.sh [--port <n>]   (Standard-Port @PORT@)"; exit 0 ;;
+    *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$PORT" in ''|*[!0-9]*) echo "--port: Zahl 1–65535" >&2; exit 2 ;; esac
+[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || { echo "--port: Zahl 1–65535" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen (sudo)" >&2; exit 1; }
+command -v systemctl >/dev/null 2>&1 || { echo "systemd (systemctl) nicht gefunden" >&2; exit 1; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEST="/opt/$PKG"
+if ! getent passwd claudia-clone >/dev/null 2>&1; then
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin claudia-clone
+fi
+if [ "$HERE" != "$DEST" ]; then
+  rm -rf "$DEST"; mkdir -p "$DEST"; cp -a "$HERE/." "$DEST/"
+fi
+chown -R root:claudia-clone "$DEST"
+chmod -R u=rwX,g=rX,o= "$DEST"
+
+UNIT="/etc/systemd/system/$PKG.service"
+sed "s|--port [0-9][0-9]*|--port $PORT|" "$DEST/$PKG.service" > "$UNIT"
+chmod 644 "$UNIT"
+systemctl daemon-reload
+echo "Dienst $PKG installiert (Port $PORT, nur 127.0.0.1). Starten: systemctl enable --now $PKG"

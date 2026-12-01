@@ -14,23 +14,27 @@ import java.nio.file.attribute.PosixFilePermissions
  * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -N -L <localPort>:127.0.0.1:<remotePort> …`).
  */
 data class SecureClone(val name: String, val secret: String, val expiresAt: Long, val arch: String, val localPort: Int,
-                       val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis()) {
+                       val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis(),
+                       /** Wo diese CLAUDiA den Klon erreicht: 127.0.0.1 (SSH-Tunnel) oder direkt eingetragene IP/Host. */
+                       val host: String = "127.0.0.1") {
     val pkg: String get() = "claudia-clone-$name"
-    val url: String get() = "http://127.0.0.1:$localPort/mcp"
+    val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
     /** Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). */
     val sshCommand: String get() = "ssh -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
     /** Startbefehl auf dem Server. */
-    val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort"
+    val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort --daemon"
+    /** Dauerhaft als systemd-Dienst (Unit und install-service.sh liegen im Paket). */
+    val serviceCommand: String get() = "sudo ./$pkg/install-service.sh --port $remotePort && sudo systemctl enable --now $pkg"
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
-        .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs)
+        .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host)
 
     companion object {
         fun parse(o: JSONObject): SecureClone? = runCatching {
             SecureClone(o.getString("name"), o.getString("secret"), o.optLong("expires_at"), o.optString("arch", "amd64"), o.getInt("local_port"),
                 o.optInt("remote_port", 47920), o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                o.optLong("created_ms"))
+                o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" })
         }.getOrNull()
     }
 }
@@ -59,6 +63,11 @@ class SecureCloneStore(val file: File) {
     fun nextLocalPort(): Int = generateSequence(FIRST_LOCAL_PORT) { it + 1 }.first { p -> _list.value.none { it.localPort == p } }
 
     @Synchronized fun add(c: SecureClone) { _list.value = _list.value.filter { it.name != c.name } + c; save() }
+    /** Erreichbarkeit nach Bearbeiten des Remote-Eintrags übernehmen (Eintrag mit [oldUrl]). */
+    @Synchronized fun moved(oldUrl: String, host: String, port: Int) {
+        if (_list.value.none { it.url == oldUrl }) return
+        _list.value = _list.value.map { if (it.url == oldUrl) it.copy(host = host, localPort = port) else it }; save()
+    }
     @Synchronized fun remove(name: String) { _list.value = _list.value.filter { it.name != name }; save() }
 
     companion object { const val FIRST_LOCAL_PORT = 47950 }

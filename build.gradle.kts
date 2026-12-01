@@ -163,6 +163,7 @@ val renameDeb by tasks.registering {
  */
 val finishDeb by tasks.registering {
     dependsOn(renameDeb)
+    if (cloneName != null) dependsOn("cloneService")
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     val stage = layout.buildDirectory.dir("deb-staging")
     doLast {
@@ -195,6 +196,12 @@ val finishDeb by tasks.registering {
             """.trimIndent() + "\n")
         val icon = project.file("packaging/claudia.png")
         listOf("usr/share/icons/hicolor/256x256/apps/claudia.png", "usr/share/pixmaps/claudia.png").forEach { icon.copyTo(File(root, it), overwrite = true) }
+        } else {
+            // systemd-Unit (installiert, nicht gestartet) und install-service.sh (anderer Port: sudo /opt/<pkg>/install-service.sh --port n)
+            val extra = layout.buildDirectory.dir("clone-extra").get().asFile
+            File(extra, "$pkgName.service").copyTo(File(root, "lib/systemd/system/$pkgName.service"), overwrite = true)
+            File(extra, "$pkgName.service").copyTo(File(root, "opt/$pkgName/$pkgName.service"), overwrite = true)
+            File(extra, "install-service.sh").copyTo(File(root, "opt/$pkgName/install-service.sh"), overwrite = true).setExecutable(true, false)
         }
         // Befehl `claudia` im PATH: /usr/local/bin (gewünscht) und /usr/bin (falls /usr/local/bin nicht im PATH ist).
         // Wiederholbar: auch ein schon vervollständigtes Paket (packageDeb aktuell) erneut bearbeiten.
@@ -208,8 +215,14 @@ val finishDeb by tasks.registering {
             if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
             if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true; fi
         """.trimIndent()
+        // Klon: Systemnutzer claudia-clone, Paket nur für root/claudia-clone lesbar (enthält den Schlüssel), Unit bekannt machen – nicht starten
+        val cloneSetup = if (cloneName == null) "" else """
+            if ! getent passwd claudia-clone >/dev/null 2>&1; then useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin claudia-clone; fi
+            chown -R root:claudia-clone /opt/$pkgName && chmod -R u=rwX,g=rX,o= /opt/$pkgName
+            if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+        """.trimIndent() + "\n"
         val scripts = mapOf(
-            "postinst" to "#!/bin/sh\nset -e\ncase \"$1\" in\n  configure)\n$refresh\n  ;;\nesac\nexit 0\n",
+            "postinst" to "#!/bin/sh\nset -e\ncase \"$1\" in\n  configure)\n$cloneSetup$refresh\n  ;;\nesac\nexit 0\n",
             "postrm" to "#!/bin/sh\nset -e\ncase \"$1\" in\n  remove|purge)\n$refresh\n  ;;\nesac\nexit 0\n",
         )
         scripts.forEach { (n, t) -> File(root, "DEBIAN/$n").apply { writeText(t); setExecutable(true, false) } }
@@ -244,12 +257,28 @@ afterEvaluate { tasks.findByName("packageDeb")?.finalizedBy(renameDeb, finishDeb
 
 /**
  * `cloneDist`: abgesicherter Headless-Klon als build/clone/claudia-clone-<name>.tar.gz – Programm-Jars (ohne Skia-Grafik),
- * Startskript bin/claudia-clone-<name> und bei amd64 die gebündelte Java-Laufzeit (passt sie nicht zur glibc des Servers,
+ * Startskript bin/claudia-clone-<name> und bei amd64 eine gebündelte Java-Laufzeit mit bin/java (cloneRuntime) (passt sie nicht zur glibc des Servers,
  * nimmt das Skript das System-Java ≥ 17). arm64: nur System-Java (`apt install openjdk-17-jre-headless`).
  * Aufruf über build-secure-clone.sh (Arbeitskopie, Schlüssel aus der Umgebung).
  */
 val cloneArch: String = ((findProperty("cloneArch") as String?)?.trim()?.ifEmpty { null } ?: "amd64").also {
     if (it !in listOf("amd64", "arm64")) throw GradleException("cloneArch: amd64 oder arm64")
+}
+/** MCP-Port des Klons auf dem Server (systemd-Unit, Startvorschlag); `-PclonePort`. */
+val clonePort: Int = ((findProperty("clonePort") as String?)?.trim()?.ifEmpty { null } ?: "47920").toIntOrNull()?.takeIf { it in 1..65535 }
+    ?: throw GradleException("clonePort: 1–65535")
+/** systemd-Unit `<pkg>.service` und `install-service.sh` aus den Vorlagen packaging/clone/<datei>.in (@PKG@, @NAME@, @PORT@). */
+val cloneService by tasks.registering {
+    val out = layout.buildDirectory.dir("clone-extra")
+    val templates = project.file("packaging/clone")
+    inputs.property("pkg", pkgName); inputs.property("port", clonePort); inputs.dir(templates)
+    outputs.dir(out)
+    doLast {
+        val dir = out.get().asFile.apply { deleteRecursively(); mkdirs() }
+        fun render(t: String) = File(templates, t).readText().replace("@PKG@", pkgName).replace("@NAME@", cloneName ?: "claudia").replace("@PORT@", clonePort.toString())
+        File(dir, "$pkgName.service").writeText(render("clone.service.in"))
+        File(dir, "install-service.sh").apply { writeText(render("install-service.sh.in")); setExecutable(true, false) }
+    }
 }
 val cloneLauncher by tasks.registering {
     val out = layout.buildDirectory.dir("clone-bin")
@@ -272,6 +301,27 @@ val cloneLauncher by tasks.registering {
         f.setExecutable(true, false)
     }
 }
+/**
+ * Java-Laufzeit für den Klon (amd64): dieselben Module wie die App, aber mit `bin/java` (die Compose-Laufzeit hat keinen
+ * java-Befehl, ihr Starter lädt die JVM direkt). Gebaut mit jlink des Paket-JDKs (claudia.jdk) bzw. des Gradle-JDKs.
+ */
+val cloneRuntime by tasks.registering {
+    dependsOn("createRuntimeImage")
+    val src = layout.buildDirectory.dir("compose/tmp/main/runtime")
+    val out = layout.buildDirectory.dir("clone-runtime")
+    inputs.dir(src)
+    outputs.dir(out)
+    doLast {
+        val modules = File(src.get().asFile, "release").readLines().firstOrNull { it.startsWith("MODULES=") }
+            ?.substringAfter('=')?.trim('"')?.split(' ')?.filter { it.isNotBlank() } ?: throw GradleException("Module der Laufzeit unbekannt")
+        val jdk = packagingJdk ?: System.getProperty("java.home")
+        val dir = out.get().asFile.apply { deleteRecursively() }
+        val p = ProcessBuilder("$jdk/bin/jlink", "--add-modules", modules.joinToString(","), "--output", dir.path,
+            "--strip-debug", "--no-header-files", "--no-man-pages").redirectErrorStream(true).start()
+        val log = p.inputStream.bufferedReader().readText()
+        if (p.waitFor() != 0) throw GradleException("jlink fehlgeschlagen:\n$log")
+    }
+}
 val cloneDist by tasks.registering(Tar::class) {
     group = "distribution"
     description = "Abgesicherter Headless-Klon als .tar.gz (braucht -PcloneName und cloneSecret)"
@@ -285,6 +335,8 @@ val cloneDist by tasks.registering(Tar::class) {
             from(configurations.runtimeClasspath.map { cp -> cp.filter { !it.name.startsWith("skiko-awt-runtime") } })
         }
         into("bin") { from(cloneLauncher); fileMode = "755".toInt(8) }
-        if (cloneArch == "amd64") into("runtime") { from(tasks.named("createRuntimeImage")) }
+        from(cloneService) { include("*.service") }
+        from(cloneService) { include("install-service.sh"); fileMode = "755".toInt(8) }
+        if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }
 }

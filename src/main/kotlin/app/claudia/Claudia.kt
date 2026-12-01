@@ -100,6 +100,8 @@ class Claudia(
     val lock: SecureLock = EmbeddedSecurity.lock,
     /** Abgesicherter Klon: `--bind-all` = auf allen Schnittstellen statt nur 127.0.0.1. */
     private val bindAll: Boolean = false,
+    /** `--port` ausdrücklich angegeben: genau dieser Port, kein Ausweichen auf 47921 … */
+    fixedPort: Boolean = false,
 ) {
     /** Abgesicherter Klon: Zeitlimit abgelaufen (eine Anfrage wurde mit 403 abgelehnt) – Headless beendet sich dann. */
     @Volatile var onExpired: () -> Unit = {}
@@ -212,6 +214,21 @@ class Claudia(
         scope.launch { runCatching { peers.refresh() } }
     }
 
+    /**
+     * IP/Host und Port eines eingetragenen Remote-/Tunnel-Klons ändern (Token und Name bleiben), z. B. für lokale Tests
+     * direkt auf 127.0.0.1:47921 statt über den SSH-Tunnel. Ungültige Eingaben → [IllegalArgumentException] mit Klartext.
+     */
+    fun editRemote(old: app.claudia.peer.RemoteInstance, host: String, port: Int): app.claudia.peer.RemoteInstance {
+        val r = app.claudia.peer.RemoteInstance.of(host, port, old.token, old.name).copy(addedMs = old.addedMs)
+        if (r.url == old.url) return old
+        require(remotes.list.value.none { it.url == r.url }) { tr("{0} ist schon eingetragen", r.url) }
+        remotes.replace(old.url, r)
+        secureClones.moved(old.url, r.host, r.port)
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} geändert: {1}", r.name, r.url))
+        scope.launch { runCatching { peers.refresh() } }
+        return r
+    }
+
     fun removeRemote(r: app.claudia.peer.RemoteInstance) {
         remotes.remove(r.url)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} entfernt", r.url))
@@ -246,6 +263,7 @@ class Claudia(
      * nur 127.0.0.1 (für `ssh -L`), außer mit `--bind-all`.
      */
     val server = McpServer({ lock.secret ?: config.mcpToken }, ::servedTools, mcpPort,
+        candidates = if (fixedPort || mcpPort == 0) listOf(mcpPort) else (mcpPort until mcpPort + McpServer.RANGE_SIZE).toList(),
         lan = { if (lock.active) bindAll else forceLan || config.lanMode },
         extraTokens = { if (lock.active) emptyList() else listOfNotNull(team()?.token) },
         lock = lock, onExpired = { onExpired() })

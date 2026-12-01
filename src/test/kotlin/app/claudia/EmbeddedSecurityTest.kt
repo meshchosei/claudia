@@ -120,7 +120,7 @@ class EmbeddedSecurityTest {
         assertTrue(all.startServer()); assertTrue(all.server.boundLan)
         // Headless: --bind-all wird erkannt, im abgesicherten Klon auch ohne --headless
         assertEquals(Headless.Options(bindAll = true), Headless.parse(arrayOf("--headless", "--bind-all")))
-        assertEquals(Headless.Options(port = 47999), Headless.parse(arrayOf("--port", "47999"), implicit = true))
+        assertEquals(Headless.Options(port = 47999, fixedPort = true), Headless.parse(arrayOf("--port", "47999"), implicit = true))
         assertNull(Headless.parse(arrayOf("--port", "47999")))
     }
 

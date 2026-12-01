@@ -31,10 +31,11 @@ object Banner {
         |  --version    Banner und Version
         |  --selftest   gebündelte Java-Module prüfen (Exit-Code 0 = alles da)
         |  --headless   ohne Fenster als Hintergrund-Klon (MCP-Server, LAN-Discovery, LLM-Pool, delegate_task)
-        |    --port <n>   MCP-Port (Standard 47920, belegt → nächster freier)
+        |    --port <n>   fester MCP-Port (belegt → Exit-Code 1); ohne: 47920, belegt → nächster freier
         |    --name <n>   Klon-Name/ID (z. B. mini-server)
         |    --local      nur 127.0.0.1 statt LAN
         |    --bind-all   abgesicherter Klon: auf allen Schnittstellen statt nur 127.0.0.1
+        |    --daemon     im Hintergrund starten (setsid/nohup) und sofort zurückkehren
         |
         |MCP-Server für Claude Code: http://127.0.0.1:47920/mcp (Bearer-Token in der Seitenleiste)
         |Konfiguration: ~/.config/claudia/config.properties
