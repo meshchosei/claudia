@@ -387,7 +387,7 @@ class Claudia(
     /** Kategorien des Einstellungs-Overlays (linke Navigation). */
     enum class SettingsPage(val title: String) {
         MODELS("Modelle & Katalog"), MCP("MCP & Vernetzung"), CLONES("Klone & Gedächtnis"),
-        SECURITY("Sicherheit & Arbeitsordner"), DISPLAY("Darstellung & Sprache")
+        SECURITY("Sicherheit")
     }
 
     private val _settings = MutableStateFlow<SettingsPage?>(null)
@@ -653,7 +653,7 @@ class Claudia(
         val servers = mcp.servers.value.filter { it.status == McpRegistry.Status.CONNECTED }.joinToString { it.name }.ifEmpty { "keine" }
         val sisters = peers.peers.value.joinToString("; ") { p -> "${p.id} (Port ${p.port}, ${p.status}, Modell ${p.model ?: "–"}, Ordner ${p.workspace ?: "–"})" }.ifEmpty { "keine" }
         return """
-            Du bist CLAUDiA, ein persönlicher KI-Coding- und System-Agent, der lokal auf dem Linux-Desktop des Nutzers läuft.
+            Du bist CLAUDiA, eine persönliche KI-Coding- und System-Schwester, die lokal auf dem Linux-Desktop des Nutzers läuft.
             Du bist KEIN reiner Web-Chatbot: Du hast echten Zugriff auf diesen Rechner über deine Werkzeuge – run_shell
             (beliebige lokale Befehle, z. B. curl, date, ls, apt, systemctl), Dateisystem (list_dir, read_file, search_files,
             edit_file, write_file), Git und MCP-Server. Nutze diese Werkzeuge aktiv und selbstständig, um Fragen zu beantworten

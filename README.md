@@ -11,7 +11,7 @@
    ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\(uUµ_µUu)  |dDDÐÞ)   |i!¡|@@@@@@ @@@@@@AaL\
 ```
 
-Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
+Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit
 **bidirektionalem MCP**: CLAUDiA ruft MCP-Server auf (z. B. meshchōsei) und ist selbst ein MCP-Server für jedes MCP-fähige Programm.
 
 ## Installation
@@ -107,9 +107,9 @@ CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 20
    CLI-Backends im großen Editor, eigener Endpunkt.
 2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
 3. **Klone & Gedächtnis** – LAN-Modus, Team-Secret, Remote-Klone sowie `memory.md` (global & Projekt) im großen Editor.
-4. **Sicherheit & Arbeitsordner** – Arbeitsordner, Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
+4. **Sicherheit** – Arbeitsordner, Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
    (ohne Dialog / immer mit Dialog) im Überblick.
-5. **Darstellung & Sprache** – Hell/Dunkel/System, die vier Paletten, Deutsch/Englisch.
+Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereich um.
 
 Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
 springen direkt in die passende Kategorie.
@@ -167,7 +167,7 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 | **Automatik aus:** Dateien schreiben/ändern, alle nicht lesenden Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
 
-Schalter **„Im Nutzerverzeichnis automatisch erlauben“** unter „Einstellungen → Sicherheit & Arbeitsordner“ (Standard an, gespeichert als
+Schalter **„Im Nutzerverzeichnis automatisch erlauben“** unter „Einstellungen → Sicherheit“ (Standard an, gespeichert als
 `auto_allow_home` in `config.properties`). Ist der Arbeitsordner selbst ein Systemordner, gilt die Automatik dort nicht.
 
 ## MCP-Server (eingehend)

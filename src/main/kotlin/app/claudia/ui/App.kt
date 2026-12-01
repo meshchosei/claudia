@@ -145,7 +145,7 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
             val settings by app.settings.collectAsState()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 ChatPane(app, Modifier.fillMaxSize())
-                settings?.let { SettingsLayer(app, it, theme, onTheme, palette, onPalette, pickFolder, Modifier.fillMaxSize()) }
+                settings?.let { SettingsLayer(app, it, pickFolder, Modifier.fillMaxSize()) }
                 editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
             }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz
@@ -228,7 +228,7 @@ private fun app_version() = app.claudia.AppVersion.NAME
 
 /** Kennung und Unterzeile des Banners im leeren Gespräch. */
 const val CHAT_BANNER = "CLAUDiA-Banner"
-const val CHAT_SUBLINE = "Persönlicher KI-Coding- & System-Agent – frag etwas zum Arbeitsordner (Strg+Enter sendet)."
+const val CHAT_SUBLINE = "Persönliche KI-Coding- & System-Schwester – frag etwas zum Arbeitsordner (Strg+Enter sendet)."
 
 /**
  * Gruppen der Modell-Leiste nach Fähigkeit & Verfügbarkeit: lokal → kostenlos mit Key (Tools & Coding) → anonym ohne

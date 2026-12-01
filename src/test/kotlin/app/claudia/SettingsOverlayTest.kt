@@ -89,24 +89,25 @@ class SettingsOverlayTest {
         onNodeWithContentDescription(SECTION_PREFIX + "CLAUDiA-KLONE").assertExists()
         onNodeWithContentDescription(SECTION_PREFIX + "GEDÄCHTNIS").assertExists()
         onNodeWithContentDescription("✎ Global: 0/40 Fakten").performScrollTo().assertIsDisplayed()
-        // 4. Sicherheit & Arbeitsordner
-        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").performClick(); waitForIdle()
+        // 4. Sicherheit
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit").performClick(); waitForIdle()
         onNodeWithContentDescription(AUTO_ALLOW_SWITCH).assert(selected(true))
         onNodeWithText("IMMER MIT DIALOG").assertExists()
         onNodeWithText("sudo, su, pkexec, doas – jeder Aufruf", substring = true).assertExists()
-        // 5. Darstellung & Sprache – Auswahl wirkt sofort
-        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Darstellung & Sprache").performClick(); waitForIdle()
-        onNodeWithText("DESIGN").assertExists()
-        onNodeWithContentDescription(app.claudia.ui.CHOICE_PREFIX + "Design: Dunkel").performClick(); waitForIdle()
+        // nur vier Kategorien: Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
+        assertEquals(listOf("Modelle & Katalog", "MCP & Vernetzung", "Klone & Gedächtnis", "Sicherheit"), SettingsPage.values().map { it.title })
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Darstellung & Sprache").assertDoesNotExist()
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").assertDoesNotExist()
+        onNodeWithText("DESIGN").assertDoesNotExist()
+        // Design weiter im Fuß, während das Overlay offen ist
+        onNodeWithContentDescription("Design: Dunkel").performClick(); waitForIdle()
         assertEquals("DARK", theme)
-        onNodeWithContentDescription(app.claudia.ui.CHOICE_PREFIX + "Palette Nordic").performClick(); waitForIdle()
-        assertEquals(Palette.NORDIC, palette)
         // Fertig schließt; Kategorie bleibt gemerkt
         onNodeWithContentDescription(SETTINGS_DONE).performClick(); waitForIdle()
         onNodeWithContentDescription(SETTINGS_LAYER).assertDoesNotExist()
         assertNull(c.settings.value)
         onNodeWithContentDescription(SETTINGS_BUTTON).performClick(); waitForIdle()
-        assertEquals(SettingsPage.DISPLAY, c.settings.value)
+        assertEquals(SettingsPage.SECURITY, c.settings.value)
     }
 
     @OptIn(ExperimentalTestApi::class)

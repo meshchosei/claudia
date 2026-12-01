@@ -127,8 +127,7 @@ fun ClonesStatusCard(app: Claudia) {
  * Formulare als Abschnitte). Schließen mit „Fertig“ oder Esc.
  */
 @Composable
-fun SettingsLayer(app: Claudia, page: SettingsPage, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
-                  pickFolder: () -> File?, modifier: Modifier = Modifier) {
+fun SettingsLayer(app: Claudia, page: SettingsPage, pickFolder: () -> File?, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -178,7 +177,6 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, theme: String, onTheme: (Str
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
                             SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app) }
                             SettingsPage.SECURITY -> SecuritySection(app, pickFolder)
-                            SettingsPage.DISPLAY -> DisplaySection(app, theme, onTheme, palette, onPalette)
                         }
                     }
                 }
@@ -190,10 +188,8 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, theme: String, onTheme: (Str
 }
 
 const val SETTINGS_CONTENT = "Einstellungen-Inhalt"
-/** Präfix der Auswahlfelder in „Darstellung & Sprache“ (eindeutig neben den Symbolen im Fuß). */
-const val CHOICE_PREFIX = "Auswahl "
 
-/** 4. Sicherheit & Arbeitsordner: Arbeitsordner, Schalter Auto-Freigabe und die Regeln im Überblick. */
+/** 4. Sicherheit: Arbeitsordner, Schalter Auto-Freigabe und die Regeln im Überblick. */
 @Composable
 private fun SecuritySection(app: Claudia, pickFolder: () -> File?) {
     val b = LocalBauhaus.current
@@ -236,47 +232,5 @@ private fun RuleColumn(title: String, color: Color, modifier: Modifier, rules: L
     Column(modifier.border(1.dp, b.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).background(color)); Spacer(Modifier.width(8.dp)); Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
         rules.forEach { Text("· $it", fontSize = 12.sp) }
-    }
-}
-
-/** 5. Darstellung & Sprache: Hell/Dunkel/System, die 4 Paletten, DE/EN – groß und gut klickbar. */
-@Composable
-private fun DisplaySection(app: Claudia, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit) {
-    val b = LocalBauhaus.current
-    val dark = b.paper.luminance() < 0.5f
-    @Composable fun Choice(label: String, sel: Boolean, id: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit = {}) {
-        Row(Modifier.border(if (sel) 2.dp else 1.dp, if (sel) b.accent else b.line).background(if (sel) b.accent.copy(alpha = 0.1f) else Color.Transparent)
-            .semantics { contentDescription = id; selected = sel }.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            content()
-            Text(label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
-        }
-    }
-    SectionBlock("DESIGN", b.yellow) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            THEME_OPTIONS.forEach { (k, l, icon) ->
-                Choice(tr(l), theme == k, CHOICE_PREFIX + tr("Design: {0}", tr(l)), { onTheme(k) }) { Icon(icon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)) }
-            }
-        }
-    }
-    SectionBlock("PALETTE", b.red) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Palette.values().forEach { p ->
-                val shown = p.applyTo(if (dark) BauhausDark else BauhausLight, dark)
-                Choice(p.label, p == palette, CHOICE_PREFIX + "Palette ${p.label}", { onPalette(p) }) {
-                    Row(Modifier.size(width = 36.dp, height = 12.dp)) { listOf(shown.red, shown.blue, shown.yellow).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) } }
-                    Spacer(Modifier.width(8.dp))
-                }
-            }
-        }
-    }
-    SectionBlock("SPRACHE", b.blue) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Lang.values().forEach { l ->
-                Choice(l.label, l == I18n.lang, CHOICE_PREFIX + "Sprache: ${l.label}", { app.setLanguage(l) }) {
-                    Flag(l, Modifier.size(width = 21.dp, height = 14.dp)); Spacer(Modifier.width(8.dp))
-                }
-            }
-        }
     }
 }

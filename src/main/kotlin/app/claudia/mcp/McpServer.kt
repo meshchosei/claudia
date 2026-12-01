@@ -127,7 +127,7 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         const val MAX_FAILURES = 20
         const val FAIL_WINDOW_MS = 10 * 60_000L
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
-        const val INSTRUCTIONS = "CLAUDiA ist ein lokaler KI-Coding- & System-Agent. get_claudia_status zeigt Modell, Arbeitsordner, Git-Stand und " +
+        const val INSTRUCTIONS = "CLAUDiA ist eine lokale KI-Coding- & System-Schwester. get_claudia_status zeigt Modell, Arbeitsordner, Git-Stand und " +
             "verbundene MCP-Server; get_claudia_history die letzten Prompts, Werkzeugaufrufe, Dateiänderungen und Antworten. Mit " +
             "post_claudia_review kannst du einen Prüfhinweis oder Verbesserungsvorschlag direkt in CLAUDiAs Oberfläche schreiben. " +
             "claudia_hello ist der Handshake zwischen CLAUDiA-Instanzen; delegate_task/delegate_result übergeben einen Teilauftrag und holen das Ergebnis ab."

@@ -146,7 +146,7 @@ class AutoAllowTest {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
-        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Sicherheit").performClick(); waitForIdle()
         val sw = onNodeWithContentDescription(AUTO_ALLOW_SWITCH).performScrollTo()
         sw.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true))
         sw.performClick(); waitForIdle()

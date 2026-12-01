@@ -20,7 +20,7 @@ object Banner {
 
     fun help(): String = TEXT + """
         |
-        |CLAUDiA ${AppVersion.NAME} – persönlicher KI-Coding- & System-Agent (Compose Desktop, bidirektionales MCP)
+        |CLAUDiA ${AppVersion.NAME} – persönliche KI-Coding- & System-Schwester (Compose Desktop, bidirektionales MCP)
         |
         |Aufruf:  claudia [Option]
         |  (ohne)       Oberfläche starten; der aktuelle Ordner wird zum Arbeitsordner (außer / und ~)

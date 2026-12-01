@@ -52,8 +52,7 @@ object I18n {
         "Modelle & Katalog" to "Models & catalog",
         "MCP & Vernetzung" to "MCP & networking",
         "Klone & Gedächtnis" to "Clones & memory",
-        "Sicherheit & Arbeitsordner" to "Security & workspace",
-        "Darstellung & Sprache" to "Appearance & language",
+        "Sicherheit" to "Security",
         "Einstellungen (Strg+,)" to "Settings (Ctrl+,)",
         "Einstellungen" to "Settings",
         "Strg+," to "Ctrl+,",
@@ -85,9 +84,6 @@ object I18n {
         "Geräte-Werkzeuge über MCP (set_…, send_…, flash_…)" to "Device tools via MCP (set_…, send_…, flash_…)",
         "Jede schreibende Aktion (Automatik aus)" to "Every write action (automatic off)",
         "Gesperrt (nie ausgeführt): rm -rf /, mkfs auf Geräten, dd auf /dev/…, curl … | sh, shutdown/reboot." to "Blocked (never run): rm -rf /, mkfs on devices, dd to /dev/…, curl … | sh, shutdown/reboot.",
-        "DESIGN" to "THEME",
-        "PALETTE" to "PALETTE",
-        "SPRACHE" to "LANGUAGE",
         "Login-/Autostart-Datei – Befehle darin laufen bei jeder Anmeldung." to "Login/autostart file – commands in it run at every login.",
         "Befehl ausführen – {0}" to "Run command – {0}",
         "Root-Rechte (sudo/su/pkexec/doas)" to "root privileges (sudo/su/pkexec/doas)",
@@ -182,8 +178,8 @@ object I18n {
         "OPENROUTER · STANDARD (kostenpflichtig)" to "OPENROUTER · STANDARD (paid)",
         // Gespräch
         "GESPRÄCH" to "CONVERSATION",
-        "Persönlicher KI-Coding- & System-Agent – frag etwas zum Arbeitsordner (Strg+Enter sendet)." to
-            "Personal AI coding & system agent – ask something about the workspace (Ctrl+Enter sends).",
+        "Persönliche KI-Coding- & System-Schwester – frag etwas zum Arbeitsordner (Strg+Enter sendet)." to
+            "Personal AI coding & system sister – ask something about the workspace (Ctrl+Enter sends).",
         "Aufgabe für CLAUDiA … (Strg+Enter sendet)" to "Task for CLAUDiA … (Ctrl+Enter sends)",
         "Senden" to "Send",
         "Stopp" to "Stop",
