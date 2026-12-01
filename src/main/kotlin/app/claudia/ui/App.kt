@@ -59,6 +59,7 @@ import app.claudia.i18n.tr
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
 import app.claudia.peer.CloneEntry
+import app.claudia.peer.Role
 import app.claudia.peer.CloneList
 import app.claudia.peer.Peer
 import app.claudia.peer.PeerKind
@@ -1156,6 +1157,7 @@ internal fun InstancesCard(app: Claudia) {
     val found by app.lan.found.collectAsState()
     val remotes by app.remotes.list.collectAsState()
     val secure by app.secureClones.list.collectAsState()
+    val role by app.role.collectAsState()
     val scope = rememberCoroutineScope()
     var lanOn by remember { mutableStateOf(app.server.boundLan) }
     var secret by remember { mutableStateOf("") }
@@ -1170,9 +1172,10 @@ internal fun InstancesCard(app: Claudia) {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
         MotherLine(app, 12.sp)
+        SisterNotice(app)
         if (entries.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
             "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
-        entries.forEach { e -> CloneEntryRow(app, e) { editRemote = it } }
+        entries.forEach { e -> CloneEntryRow(app, e, role == Role.MOTHER) { editRemote = it } }
         Spacer(Modifier.height(4.dp))
         Text(tr("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben."), fontSize = 10.sp, color = b.muted)
 
@@ -1203,13 +1206,14 @@ internal fun InstancesCard(app: Claudia) {
 
         // ---- Aktionen (aufklappbar)
         Spacer(Modifier.height(8.dp))
-        Text((if (addOpen) "▲ " else "") + tr(ADD_REMOTE_TOGGLE), fontSize = 12.sp, color = b.blue,
-            modifier = Modifier.semantics { contentDescription = ADD_REMOTE_TOGGLE }.clickable { addOpen = !addOpen })
-        if (addOpen) RemoteForm(app) { addOpen = false }
+        val mother = role == Role.MOTHER
+        Text((if (addOpen) "▲ " else "") + tr(ADD_REMOTE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
+            modifier = Modifier.semantics { contentDescription = ADD_REMOTE_TOGGLE }.clickable(enabled = mother) { addOpen = !addOpen })
+        if (addOpen && mother) RemoteForm(app) { addOpen = false }
         Spacer(Modifier.height(4.dp))
-        Text((if (buildOpen) "▲ " else "") + tr(BUILD_CLONE_TOGGLE), fontSize = 12.sp, color = b.blue,
-            modifier = Modifier.semantics { contentDescription = BUILD_CLONE_TOGGLE }.clickable { buildOpen = !buildOpen })
-        if (buildOpen) SecureCloneBuildForm(app)
+        Text((if (buildOpen) "▲ " else "") + tr(BUILD_CLONE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
+            modifier = Modifier.semantics { contentDescription = BUILD_CLONE_TOGGLE }.clickable(enabled = mother) { buildOpen = !buildOpen })
+        if (buildOpen && mother) SecureCloneBuildForm(app)
     }
 }
 
@@ -1228,7 +1232,7 @@ internal fun RowButton(text: String, desc: String, color: Color? = null, enabled
  * abgesetzt ganz rechts in Warnfarbe – „Löschen“ (erst nach Bestätigung).
  */
 @Composable
-private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) -> Unit) {
+private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (RemoteInstance) -> Unit) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
     var checking by remember(e.name) { mutableStateOf(false) }
@@ -1265,12 +1269,13 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) 
                     checking = false
                 }
             }
-            e.remote?.let { r -> RowButton(tr("Bearbeiten"), CLONE_EDIT + e.name) { onEdit(r) } }
-            RowButton(tr("Admin"), CLONE_ADMIN + e.name, color = b.blue) { app.openAdmin(e) }
+            // Admin-Rechte nur für die Mutter
+            e.remote?.let { r -> RowButton(tr("Bearbeiten"), CLONE_EDIT + e.name, enabled = admin) { onEdit(r) } }
+            RowButton(tr("Admin"), CLONE_ADMIN + e.name, color = b.blue, enabled = admin) { app.openAdmin(e) }
             Spacer(Modifier.weight(1f))
             if (e.deletable) {
                 Spacer(Modifier.width(24.dp))
-                RowButton(tr("Löschen"), CLONE_DELETE + e.name, color = b.red) { confirmDelete = true }
+                RowButton(tr("Löschen"), CLONE_DELETE + e.name, color = b.red, enabled = admin) { confirmDelete = true }
             }
         }
         checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,

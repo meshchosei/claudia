@@ -18,6 +18,7 @@ import app.claudia.ui.Palette
 import app.claudia.i18n.tr
 import app.claudia.i18n.Lang
 import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.HandoverDialog
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.StartDisclaimer
 import app.claudia.ui.systemPrefersDark
@@ -48,7 +49,10 @@ fun main(args: Array<String>) {
     app.checkForUpdate()                                   // leise, einmalig, 4 s Timeout – nur bei neuerer Version ein Hinweis
     val systemDark = systemPrefersDark()
     application {
-        Window(onCloseRequest = { app.shutdown(); exitApplication() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
+        // Schließen der Mutter mit laufenden Schwestern → erst fragen (Übergabe oder ohne Mutter beenden)
+        var askHandover by remember { mutableStateOf(false) }
+        val quit = { app.shutdown(); exitApplication() }
+        Window(onCloseRequest = { if (app.isMother && app.handoverCandidates().isNotEmpty()) askHandover = true else quit() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
             onPreviewKeyEvent = { settingsShortcut(app, it) },
             state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))) {
             window.minimumSize = Dimension(1000, 640)
@@ -59,6 +63,7 @@ fun main(args: Array<String>) {
                 var showDisclaimer by remember { mutableStateOf(!app.config.disclaimerAccepted) }
                 if (showDisclaimer) StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; showDisclaimer = false },
                     onQuit = { app.shutdown(); exitApplication() })
+                if (askHandover) HandoverDialog(app, onExit = quit, onCancel = { askHandover = false })
                 ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = {
                     val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
                     if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null

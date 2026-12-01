@@ -61,7 +61,7 @@ object Headless {
 
     /** Klon erzeugen und starten (ohne Fenster). [factory] ist für Tests austauschbar. */
     fun start(o: Options, lock: SecureLock = EmbeddedSecurity.lock,
-              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort) }): Claudia {
+              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort, gui = false) }): Claudia {
         val app = factory(o)
         app.gate = denyGate(app)
         app.start()

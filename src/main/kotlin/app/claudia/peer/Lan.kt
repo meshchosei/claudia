@@ -26,12 +26,13 @@ class Team(secret: String) {
     /** Bearer-Token für MCP zwischen Team-Mitgliedern (64 Hex-Zeichen). */
     val token: String = hex(hmac(key, "claudia-team-mcp-token-v1"))
 
-    /** Nachweis für eine Ankündigung (32 Hex-Zeichen). */
-    fun proof(id: String, port: Int, ts: Long): String = hex(hmac(key, "announce|$id|$port|$ts")).take(32)
+    /** Nachweis für eine Ankündigung (32 Hex-Zeichen); mit Rolle ist auch sie abgesichert (nicht fälschbar). */
+    fun proof(id: String, port: Int, ts: Long, role: String? = null, since: Long = 0): String =
+        hex(hmac(key, "announce|$id|$port|$ts" + (role?.let { "|$it|$since" } ?: ""))).take(32)
 
     /** Nachweis prüfen (konstante Zeit). */
-    fun verify(id: String, port: Int, ts: Long, proof: String?): Boolean =
-        proof != null && MessageDigest.isEqual(proof(id, port, ts).toByteArray(), proof.toByteArray())
+    fun verify(id: String, port: Int, ts: Long, proof: String?, role: String? = null, since: Long = 0): Boolean =
+        proof != null && MessageDigest.isEqual(proof(id, port, ts, role, since).toByteArray(), proof.toByteArray())
 
     companion object {
         const val MIN_LEN = 8
@@ -42,7 +43,17 @@ class Team(secret: String) {
 }
 
 /** Inhalt einer UDP-Ankündigung – bewusst ohne Token. */
-data class LanAnnounce(val id: String, val host: String, val port: Int, val model: String?, val status: String, val ts: Long, val team: String? = null)
+data class LanAnnounce(val id: String, val host: String, val port: Int, val model: String?, val status: String, val ts: Long, val team: String? = null,
+                       /** mother / sister / clone; `gone` = Abmeldung beim Beenden. [since] = Mutter seit (Epoch-ms). */
+                       val role: String? = null, val since: Long = 0) {
+    val mother: Boolean get() = role == ROLE_MOTHER
+    val gone: Boolean get() = role == ROLE_GONE
+}
+
+const val ROLE_MOTHER = "mother"
+const val ROLE_SISTER = "sister"
+const val ROLE_CLONE = "clone"
+const val ROLE_GONE = "gone"
 
 /**
  * UDP-Paketformat (JSON, höchstens [MAX_BYTES]): `{"magic":"claudia-lan/1","id","host","port","model","status","ts","team"?}`.
@@ -58,7 +69,8 @@ object LanPacket {
     private val MODEL = Regex("[^\\u0000-\\u001f]{1,120}")
 
     fun encode(a: LanAnnounce, team: Team?): ByteArray = JSONObject().put("magic", MAGIC).put("id", a.id).put("host", a.host.take(64)).put("port", a.port)
-        .putOpt("model", a.model?.take(120)).put("status", a.status).put("ts", a.ts).putOpt("team", team?.proof(a.id, a.port, a.ts))
+        .putOpt("model", a.model?.take(120)).put("status", a.status).put("ts", a.ts).putOpt("team", team?.proof(a.id, a.port, a.ts, a.role, a.since))
+        .putOpt("role", a.role).apply { if (a.since > 0) put("since", a.since) }
         .toString().toByteArray().also { require(it.size <= MAX_BYTES) { "Ankündigung zu groß" } }
 
     /** Paket prüfen und lesen; alles Fremde/Kaputte → null. */
@@ -71,12 +83,13 @@ object LanPacket {
         val status = o.optString("status").takeIf { it == STATUS_READY || it == STATUS_BUSY } ?: return null
         val ts = o.optLong("ts", -1).takeIf { it > 0 } ?: return null
         return LanAnnounce(id, o.optString("host").takeIf { it.matches(HOST) } ?: "?", port, o.optString("model").takeIf { it.matches(MODEL) }, status, ts,
-            o.optString("team").takeIf { it.matches(Regex("[0-9a-f]{32}")) })
+            o.optString("team").takeIf { it.matches(Regex("[0-9a-f]{32}")) },
+            o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE, ROLE_GONE) }, o.optLong("since").coerceAtLeast(0))
     }
 
     /** Stammt die Ankündigung von einem Team-Mitglied (gleiches Secret, Zeit im Fenster)? */
     fun sameTeam(a: LanAnnounce, team: Team?, nowMs: Long): Boolean =
-        team != null && kotlin.math.abs(nowMs - a.ts) <= MAX_SKEW_MS && team.verify(a.id, a.port, a.ts, a.team)
+        team != null && kotlin.math.abs(nowMs - a.ts) <= MAX_SKEW_MS && team.verify(a.id, a.port, a.ts, a.team, a.role, a.since)
 }
 
 /** Eine im LAN gefundene CLAUDiA-Instanz. */
@@ -110,6 +123,8 @@ class LanDiscovery(
         if (a.id == selfId) return false
         val t = now()
         val inst = LanInstance(a, from.hostAddress.substringBefore('%'), LanPacket.sameTeam(a, team(), t), t)
+        // Abmeldung (beim Beenden): sofort entfernen – keine „Geister“ bis zum Ablauf der TTL
+        if (a.gone) { _found.value = _found.value.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs }; return true }
         _found.value = (_found.value.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs } + inst).sortedBy { it.announce.host }
         return true
     }
@@ -150,7 +165,15 @@ class LanDiscovery(
         broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, port)) } }
     }
 
-    fun stop() { running = false; socket?.close(); socket = null }
+    /** Abmeldung an alle (Rolle `gone`), damit andere den Eintrag sofort entfernen. */
+    fun bye() {
+        val a = announce() ?: return
+        val s = socket ?: return
+        val data = LanPacket.encode(a.copy(role = ROLE_GONE, since = 0, ts = now()), team())
+        broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, port)) } }
+    }
+
+    fun stop() { runCatching { bye() }; running = false; socket?.close(); socket = null }
 
     companion object {
         fun broadcastAddresses(): Set<InetAddress> = (runCatching {

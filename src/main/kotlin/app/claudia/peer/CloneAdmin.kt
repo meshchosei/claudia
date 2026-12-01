@@ -27,7 +27,9 @@ object CloneAdmin {
     const val READ_FILE = "clone_read_file"
     const val WRITE_FILE = "clone_write_file"
     const val CONTROL = "clone_control"
-    val TOOLS = listOf(STATUS, EXEC, SHUTDOWN, SERVICES, LOGS, READ_FILE, WRITE_FILE, CONTROL)
+    const val GET_MODELS = "clone_get_models"
+    const val SET_MODEL = "clone_set_model"
+    val TOOLS = listOf(STATUS, EXEC, SHUTDOWN, SERVICES, LOGS, READ_FILE, WRITE_FILE, CONTROL, GET_MODELS, SET_MODEL)
     /** Höchstens so viele Zeichen je stdout/stderr. */
     const val MAX_OUTPUT = 100_000
     const val DEFAULT_TIMEOUT_S = 60L
@@ -256,7 +258,7 @@ object ServerAdmin {
  * Werkzeug für das LLM: verbundene Klone verwalten (Status, Befehl, Beenden). Befehle und Beenden fragen hier den
  * Menschen; der Klon selbst führt sie mit dem gültigen Schlüssel direkt aus.
  */
-class CloneAdminTool(private val net: PeerNetwork) : Tool {
+class CloneAdminTool(private val net: PeerNetwork, private val isMother: () -> Boolean = { true }) : Tool {
     override val name = "clone_admin"
     override val description = "Fern-Administration eines verbundenen Klons (Server): action=status (Hostname, OS, Uptime, CPU-Last, RAM, Platz, " +
         "Restlaufzeit des Schlüssels), action=exec (Administrationsbefehl auf dem Klon-Rechner, liefert exitCode/stdout/stderr), " +
@@ -272,6 +274,7 @@ class CloneAdminTool(private val net: PeerNetwork) : Tool {
     }
 
     override suspend fun run(args: JSONObject): ToolOutput {
+        if (!isMother()) return ToolOutput(app.claudia.i18n.tr(app.claudia.MOTHER_ONLY), isError = true)
         val id = args.optString("instance").ifBlank { return ToolOutput("instance fehlt", isError = true) }
         val (tool, a, timeout) = when (args.optString("action")) {
             "status" -> Triple(CloneAdmin.STATUS, JSONObject(), 60_000L)

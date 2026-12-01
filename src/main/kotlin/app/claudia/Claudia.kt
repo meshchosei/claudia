@@ -102,6 +102,12 @@ class Claudia(
     private val bindAll: Boolean = false,
     /** `--port` ausdrücklich angegeben: genau dieser Port, kein Ausweichen auf 47921 … */
     fixedPort: Boolean = false,
+    /** Oberfläche (true) oder Headless-Klon (false). Nur eine Oberfläche kann Mutter sein. */
+    val gui: Boolean = true,
+    /** Mutter-Sperre; Standard `~/.local/state/claudia/mother.lock` (Test-Konfigurationen: daneben). Null = nie Mutter. */
+    motherLock: app.claudia.peer.MotherLock? = if (!gui || lock.active) null else app.claudia.peer.MotherLock(
+        if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile) app.claudia.peer.MotherLock.defaultFile()
+        else File(config.dir, "mother.lock")),
 ) {
     /** Abgesicherter Klon: Zeitlimit abgelaufen (eine Anfrage wurde mit 403 abgelehnt) – Headless beendet sich dann. */
     @Volatile var onExpired: () -> Unit = {}
@@ -162,6 +168,75 @@ class Claudia(
     val instances = if (instanceId != null) InstanceRegistry(instancesDir, selfId = instanceId, alive = instanceAlive) else InstanceRegistry(instancesDir, alive = instanceAlive)
     val peers = PeerNetwork(instances, http, ::helloJson, extra = ::extraTargets)
 
+    // ---- Mutter-Rolle: genau eine GUI ist Mutter (Admin); weitere GUIs starten als Schwester, Headless als Klon
+    val motherLock: app.claudia.peer.MotherLock? = motherLock
+    @Volatile private var motherSince: Long = 0
+    private val _role = MutableStateFlow(when {
+        motherLock != null && motherLock.tryAcquire(app.claudia.peer.MotherLock.Info(instances.selfId, ProcessHandle.current().pid(), 0, System.currentTimeMillis())) ->
+            app.claudia.peer.Role.MOTHER.also { motherSince = System.currentTimeMillis() }
+        gui && !lock.active -> app.claudia.peer.Role.SISTER
+        else -> app.claudia.peer.Role.CLONE
+    })
+    /** Rolle dieser Instanz. */
+    val role: StateFlow<app.claudia.peer.Role> = _role
+    val isMother: Boolean get() = _role.value == app.claudia.peer.Role.MOTHER
+
+    /** Admin-Aktionen (Klone bauen/löschen/administrieren, Rollen vergeben) nur als Mutter. */
+    fun requireMother() { check(isMother) { tr(MOTHER_ONLY) + motherInfo()?.let { " – " + tr("Mutter: {0}", it) }.orEmpty() } }
+
+    /** Wer ist gerade Mutter? (diese Instanz, eine andere hier auf dem Rechner oder im LAN) */
+    fun motherInfo(): String? {
+        if (isMother) return tr("diese Instanz · Port {0}", server.actualPort)
+        motherLock?.holder()?.let { return tr("{0} · Port {1} (dieser Rechner)", it.id, it.port) }
+        app.claudia.peer.MotherLock(app.claudia.peer.MotherLock.defaultFile()).takeIf { motherLock == null }?.holder()?.let { return tr("{0} · Port {1} (dieser Rechner)", it.id, it.port) }
+        lan.found.value.firstOrNull { it.sameTeam && it.announce.mother }?.let { return tr("{0} · {1} (LAN)", it.announce.host, it.id) }
+        return null
+    }
+
+    /** Mutter-Rolle abgeben (Beenden/Übergabe). */
+    fun releaseMother() {
+        if (!isMother) return
+        motherLock?.release()
+        _role.value = if (gui && !lock.active) app.claudia.peer.Role.SISTER else app.claudia.peer.Role.CLONE
+        runCatching { lan.send() }
+    }
+
+    /** Mutter-Rolle übernehmen (Übergabe von der bisherigen Mutter); nur Oberflächen. */
+    fun takeMother(): Boolean {
+        if (isMother) return true
+        val lk = motherLock ?: return false
+        if (!lk.tryAcquire(app.claudia.peer.MotherLock.Info(instances.selfId, ProcessHandle.current().pid(), server.actualPort, System.currentTimeMillis()))) return false
+        motherSince = System.currentTimeMillis()
+        _role.value = app.claudia.peer.Role.MOTHER
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Diese Instanz ist jetzt die Mutter (Admin-Rechte)."))
+        runCatching { lan.send() }
+        return true
+    }
+
+    /** Laufende Schwester-Oberflächen (lokal oder im LAN-Team), an die die Mutter-Rolle übergeben werden kann. */
+    fun handoverCandidates(): List<Peer> = peers.peers.value.filter { it.role == app.claudia.peer.ROLE_SISTER }
+
+    /** Übergabe: Rolle abgeben, Schwester übernimmt sofort; klappt das nicht, bleibt diese Instanz Mutter. */
+    suspend fun transferMother(peerId: String) {
+        requireMother()
+        releaseMother()
+        val r = runCatching { peers.call(peerId, "claudia_take_mother", JSONObject().put("from", instances.selfId)) }
+        if (r.isFailure || r.getOrNull()?.optBoolean("ok") != true) {
+            takeMother()
+            error(tr("Übergabe an {0} fehlgeschlagen: {1}", peerId, r.exceptionOrNull()?.message ?: r.getOrNull()?.optString("error").orEmpty()))
+        }
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Mutter-Rolle an {0} übergeben", peerId))
+    }
+
+    /** LAN: Sieht diese Mutter eine ältere Team-Mutter, wird sie Schwester (es gibt nur eine Mutter). */
+    fun checkLanMother(list: List<app.claudia.peer.LanInstance>) {
+        if (!isMother) return
+        val older = list.firstOrNull { it.sameTeam && it.announce.mother && it.id != instances.selfId &&
+            (it.announce.since < motherSince || (it.announce.since == motherSince && it.id < instances.selfId)) } ?: return
+        releaseMother()
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Im LAN ist bereits eine Mutter aktiv ({0}) – diese Instanz läuft als Schwester.", older.announce.host))
+    }
+
     // ---- LAN & Internet: Team-Secret, UDP-Discovery, Remote-Klonen
     @Volatile private var teamCache: Pair<String, app.claudia.peer.Team>? = null
     /** Team aus dem gespeicherten Team-Secret (null = keins oder zu kurz). */
@@ -176,7 +251,11 @@ class Claudia(
     /** Eigene Ankündigung – nur im LAN-Modus bei laufendem Server (sonst wäre die Instanz von außen gar nicht erreichbar). */
     private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (lock.active || !server.running || !server.boundLan) null else
         app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
-            if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis())
+            if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis(), role = roleName(),
+            since = if (isMother) motherSince else 0)
+
+    private fun roleName(): String = when (_role.value) { app.claudia.peer.Role.MOTHER -> app.claudia.peer.ROLE_MOTHER
+        app.claudia.peer.Role.SISTER -> app.claudia.peer.ROLE_SISTER; app.claudia.peer.Role.CLONE -> app.claudia.peer.ROLE_CLONE }
 
     /** Weitere Handshake-Ziele: Team-Mitglieder im LAN (Team-Token) und gespeicherte Remote-Klonen (eigener Token). */
     private fun extraTargets(): List<app.claudia.peer.PeerTarget> {
@@ -211,6 +290,7 @@ class Claudia(
 
     /** Remote-Klon dauerhaft hinzufügen (vorher am besten [testRemote]). */
     fun addRemote(r: app.claudia.peer.RemoteInstance) {
+        requireMother()
         remotes.add(r)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} hinzugefügt", r.url))
         scope.launch { runCatching { peers.refresh() } }
@@ -221,6 +301,7 @@ class Claudia(
      * direkt auf 127.0.0.1:47921 statt über den SSH-Tunnel. Ungültige Eingaben → [IllegalArgumentException] mit Klartext.
      */
     fun editRemote(old: app.claudia.peer.RemoteInstance, host: String, port: Int): app.claudia.peer.RemoteInstance {
+        requireMother()
         val r = app.claudia.peer.RemoteInstance.of(host, port, old.token, old.name).copy(addedMs = old.addedMs)
         if (r.url == old.url) return old
         require(remotes.list.value.none { it.url == r.url }) { tr("{0} ist schon eingetragen", r.url) }
@@ -233,6 +314,7 @@ class Claudia(
 
     /** Klon vollständig löschen: Remote-Eintrag, gebauter Klon (secure_clones.json mit Schlüssel) und Eintrag in der Klon-Liste. */
     fun removeRemote(r: app.claudia.peer.RemoteInstance) {
+        requireMother()
         remotes.remove(r.url)
         secureClones.list.value.filter { it.url == r.url }.forEach { secureClones.remove(it.name) }
         peers.drop(r.url)
@@ -252,7 +334,7 @@ class Claudia(
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
-        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers)) +
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
     private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
@@ -309,6 +391,7 @@ class Claudia(
         lanJob = scope.launch {
             var known = emptySet<String>()
             lan.found.collect { list ->
+                checkLanMother(list)
                 val fresh = list.filter { it.id !in known && instances.others().none { o -> o.id == it.id } }
                 fresh.forEach { history.add(HistoryEvent.Kind.SYSTEM, tr("CLAUDiA im LAN gefunden: {0} ({1}){2}", it.announce.host, it.address,
                     if (it.sameTeam) tr(" – gleiches Team, automatisch gekoppelt") else "")) }
@@ -327,6 +410,7 @@ class Claudia(
             history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message))
             return false
         }
+        motherLock?.update(app.claudia.peer.MotherLock.Info(instances.selfId, ProcessHandle.current().pid(), server.actualPort, motherSince))
         // abgesicherter Klon: Schlüssel nicht ins Instanz-Verzeichnis schreiben
         if (!lock.active) runCatching { instances.register(server.actualPort, config.mcpToken) }
         if (server.port != 0 && server.actualPort != server.port)
@@ -336,7 +420,12 @@ class Claudia(
 
     private var lanJob: Job? = null
 
-    fun shutdown() { archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel(); lan.stop(); runCatching { instances.unregister() }; server.stop() }
+    /** Sauber abmelden: Mutter-Sperre lösen, LAN-Abmeldung senden, Instanz-Eintrag entfernen – keine Geister beim nächsten Start. */
+    fun shutdown() {
+        archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel()
+        runCatching { motherLock?.release() }
+        lan.stop(); runCatching { instances.unregister() }; server.stop()
+    }
 
     /** Externe MCP-Server prüfen; neu nötige Tokens als ruhige Systemzeile im Gespräch melden. */
     suspend fun refreshMcp() {
@@ -350,6 +439,7 @@ class Claudia(
     fun helloJson(): JSONObject = JSONObject().put("instance_id", instances.selfId).put("port", server.actualPort)
         .put("model", _model.value?.id ?: JSONObject.NULL).put("workspace", _workspace.value.path)
         .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY).put("version", AppVersion.NAME)
+        .put("role", roleName()).put("gui", gui)
 
     suspend fun discoverModels() {
         _discovering.value = true
@@ -653,6 +743,7 @@ class Claudia(
                          portFree: (Int) -> Boolean = { app.claudia.peer.SecureCloneStore.portFree(it) }): Job? {
         if (_cloneBuild.value.running) return null
         val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
+        if (!isMother) return fail(tr(MOTHER_ONLY))
         val id = runCatching { Headless.instanceId(name) }.getOrElse { return fail(tr("Name: mindestens 3 Zeichen (a–z, 0–9, -)")) }
         if (arch !in app.claudia.peer.CloneBuild.ARCHS) return fail(tr("Unbekannte Architektur: {0}", arch))
         if (deb && arch != "amd64") return fail(tr(".deb gibt es nur für amd64"))
@@ -707,6 +798,7 @@ class Claudia(
 
     /** Gebauten Klon vergessen (Schlüssel und Remote-Eintrag löschen). */
     fun forgetSecureClone(name: String) {
+        requireMother()
         secureClones.list.value.firstOrNull { it.name == name }?.let { c -> remotes.remove(c.url); peers.drop(c.url) }
         secureClones.remove(name)
         _cloneBuild.update { if (it.done?.name == name) CloneBuildState() else it }
@@ -904,7 +996,7 @@ class Claudia(
 
     // ------------------------------------------------------------------ MCP-Server-Werkzeuge (für Claude Code)
 
-    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools()
+    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools() + modelTools()
 
     /** Hilfsbefehle der Server-Verwaltung (systemctl, journalctl, ss, ps); Tests ersetzen ihn. */
     @Volatile var adminShell: app.claudia.peer.AdminShell = app.claudia.peer.AdminShell.PROCESS
@@ -1033,7 +1125,13 @@ class Claudia(
     fun peerFor(url: String): Peer? = peers.peers.value.firstOrNull { it.url == url }
 
     /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
-    suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject = peers.call(peerId, tool, args, timeoutMs)
+    suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject {
+        requireMother()
+        return try { peers.call(peerId, tool, args, timeoutMs) } catch (e: Exception) {
+            // älterer Klon-Build kennt das Werkzeug noch nicht → verständlicher Hinweis statt „Unbekanntes Werkzeug“
+            if (outdated(e)) throw IllegalStateException(tr(OUTDATED_CLONE), e) else throw e
+        }
+    }
 
     /** Remote-Datei im großen Editor-Layer öffnen; Fehler als Exception. */
     suspend fun openRemoteFile(peerId: String, path: String) {
@@ -1056,18 +1154,49 @@ class Claudia(
     }
 
     // ---- Fern-Administration verbundener Klone (Buttons in der Klon-Karte)
-    suspend fun cloneStatus(peerId: String): JSONObject = peers.call(peerId, app.claudia.peer.CloneAdmin.STATUS, JSONObject())
+    suspend fun cloneStatus(peerId: String): JSONObject = cloneCall(peerId, app.claudia.peer.CloneAdmin.STATUS)
     suspend fun cloneExec(peerId: String, command: String, timeoutS: Long = app.claudia.peer.CloneAdmin.DEFAULT_TIMEOUT_S): JSONObject {
         history.add(HistoryEvent.Kind.SYSTEM, tr("Befehl an Klon {0}: {1}", peerId, command))
-        return peers.call(peerId, app.claudia.peer.CloneAdmin.EXEC, JSONObject().put("command", command).put("timeout_seconds", timeoutS), (timeoutS + 15) * 1000)
+        return cloneCall(peerId, app.claudia.peer.CloneAdmin.EXEC, JSONObject().put("command", command).put("timeout_seconds", timeoutS), (timeoutS + 15) * 1000)
     }
     suspend fun cloneShutdown(peerId: String): JSONObject {
         val url = peers.peers.value.firstOrNull { it.id == peerId }?.url
-        val r = peers.call(peerId, app.claudia.peer.CloneAdmin.SHUTDOWN, JSONObject())
+        val r = cloneCall(peerId, app.claudia.peer.CloneAdmin.SHUTDOWN)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} aus der Ferne beendet", peerId))
         url?.let { peers.drop(it) }
         return r
     }
+
+    /** Modell-Werkzeuge jedes Klons: aktives LLM + verfügbare Modelle sehen und aus der Ferne umschalten. */
+    private fun modelTools(): List<ServedTool> = listOf(
+        ServedTool(app.claudia.peer.CloneAdmin.GET_MODELS, "Aktives Modell (LLM) dieses Klons und alle verfügbaren Modelle (key, id, Anbieter, Vision, CLI).",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
+            val m = _model.value
+            JSONObject().put("active", m?.let { modelJson(it) } ?: JSONObject.NULL).put("models", JSONArray(_models.value.map { modelJson(it) }))
+                .put("discovering", _discovering.value)
+        },
+        ServedTool(app.claudia.peer.CloneAdmin.SET_MODEL, "Schaltet das aktive Modell dieses Klons live um (model = key oder id aus clone_get_models).",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("model", JSONObject().put("type", "string")))
+                .put("required", JSONArray(listOf("model"))), readOnly = false) { a ->
+            val want = a.optString("model").trim()
+            require(want.isNotEmpty()) { "model fehlt" }
+            val m = _models.value.firstOrNull { it.key == want } ?: _models.value.filter { it.id == want }.let { if (it.size == 1) it.single() else null }
+                ?: error(tr("Modell „{0}“ gibt es auf diesem Klon nicht", want))
+            if (!adminAllowed(ConfirmRequest("clone_set_model", tr("Modell aus der Ferne wechseln: {0}", m.id)))) error("abgelehnt (keine Freigabe)")
+            selectModel(m)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Modell aus der Ferne gewechselt: {0}", m.id))
+            JSONObject().put("ok", true).put("active", modelJson(m))
+        },
+        // Übergabe der Mutter-Rolle (nur Oberflächen; abgesicherte Klone und Headless nie)
+    ) + (if (!gui || lock.active) emptyList() else listOf(
+        ServedTool("claudia_take_mother", "Übergabe: Diese CLAUDiA-Oberfläche übernimmt sofort die Mutter-Rolle (die bisherige Mutter hat sie abgegeben).",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("from", JSONObject().put("type", "string"))), readOnly = false) {
+            val ok = takeMother()
+            JSONObject().put("ok", ok).put("role", roleName()).apply { if (!ok) put("error", tr("Mutter-Sperre ist noch belegt")) }
+        }))
+
+    private fun modelJson(m: LlmModel): JSONObject = JSONObject().put("key", m.key).put("id", m.id).put("provider", m.provider.label)
+        .put("vision", m.vision).put("cli", m.cli)
 
     private fun baseTools(): List<ServedTool> = listOf(
         ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob CLAUDiA gerade arbeitet.",
@@ -1151,4 +1280,14 @@ class Claudia(
             .put("jobs", JSONArray(jobs.jobs.value.takeLast(10).map { it.toJson() }))
             .put("task_grants", JSONArray(agent.grantedForTask().sorted()))
     }
+}
+
+/** Hinweis auf Schwester-Instanzen. */
+const val MOTHER_ONLY = "Nur die aktive Mutter-Instanz hat Admin-Rechte"
+/** Hinweis, wenn ein Klon ein neueres Admin-Werkzeug noch nicht kennt. */
+const val OUTDATED_CLONE = "Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren"
+
+/** „Unbekanntes Werkzeug“ / „Methode nicht unterstützt“ vom Klon = älterer Build. */
+fun outdated(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { t ->
+    val m = t.message.orEmpty(); m.contains("Unbekanntes Werkzeug") || m.contains("Methode nicht unterstützt") || m.contains("Unknown tool", true)
 }

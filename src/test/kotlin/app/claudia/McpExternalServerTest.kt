@@ -91,7 +91,7 @@ class McpExternalServerTest {
 
         val s = reg.addServer("lan", url, remote.config.mcpToken)
         assertEquals(McpRegistry.Status.CONNECTED, s.status)
-        assertEquals(14, s.tools.size)
+        assertEquals(17, s.tools.size)
         assertEquals(url to remote.config.mcpToken, cfg.externalServers().toMap()["lan"])
         assertTrue(reg.servers.value.any { it.name == "lan" && it.status == McpRegistry.Status.CONNECTED })
         assertEquals(true, reg.readOnly("lan", "get_claudia_status"))
@@ -122,7 +122,7 @@ class McpExternalServerTest {
 
         val ok = tool.run(args)
         assertFalse(ok.text, ok.isError)
-        assertTrue(ok.text.contains("14 Werkzeuge")); assertTrue(ok.text.contains("get_claudia_status"))
+        assertTrue(ok.text.contains("17 Werkzeuge")); assertTrue(ok.text.contains("get_claudia_status"))
         assertFalse("Token nie im Ergebnis", ok.text.contains(token))
         assertEquals(remote.server.url, cfg.serverUrl("meshchosei-android"))
         assertEquals(token, cfg.serverToken("meshchosei-android"))

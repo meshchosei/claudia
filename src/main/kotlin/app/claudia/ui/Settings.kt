@@ -36,6 +36,8 @@ import app.claudia.Claudia
 import app.claudia.core.SetupBackup
 import app.claudia.peer.CloneBuild
 import app.claudia.peer.CloneList
+import app.claudia.peer.Role
+import app.claudia.MOTHER_ONLY
 import app.claudia.peer.SecureClone
 import app.claudia.Claudia.SettingsPage
 import app.claudia.i18n.I18n
@@ -108,9 +110,31 @@ fun cloneCardTitle(count: Int): String = "CLAUDiA-KLONE ($count)"
 /** Die eigene Instanz: jede CLAUDiA-Oberfläche, an der der Mensch arbeitet, ist die administrierende Mutter. */
 @Composable
 internal fun MotherLine(app: Claudia, size: androidx.compose.ui.unit.TextUnit) {
-    Text(tr("Mutter (diese Instanz · Port {0})", app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = size, fontWeight = FontWeight.Bold,
-        modifier = Modifier.semantics { contentDescription = MOTHER_LINE })
+    val role by app.role.collectAsState()
+    Text(if (role == Role.MOTHER) tr("Mutter (diese Instanz · Port {0})", app.server.actualPort) else tr("Schwester (diese Instanz · Port {0})", app.server.actualPort),
+        fontFamily = FontFamily.Monospace, fontSize = size, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { contentDescription = MOTHER_LINE })
 }
+
+/**
+ * Hinweis auf einer Schwester: keine Admin-Rechte, wer Mutter ist; ist gerade keine Mutter aktiv, kann diese Instanz
+ * die Rolle übernehmen.
+ */
+@Composable
+internal fun SisterNotice(app: Claudia) {
+    val b = LocalBauhaus.current
+    val role by app.role.collectAsState()
+    if (role == Role.MOTHER) return
+    var tick by remember { mutableStateOf(0) }
+    val mother = remember(role, tick) { app.motherInfo() }
+    Column(Modifier.padding(vertical = 6.dp).fillMaxWidth().border(1.5.dp, b.yellow).padding(8.dp).semantics { contentDescription = SISTER_NOTICE }) {
+        Text(tr(MOTHER_ONLY), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(mother?.let { tr("Mutter: {0}", it) } ?: tr("Keine Mutter aktiv (nächste gestartete Instanz wird Mutter)"), fontSize = 11.sp, color = b.muted)
+        if (mother == null && app.motherLock != null) Spacer(Modifier.height(4.dp))
+        if (mother == null && app.motherLock != null) RowButton(tr("Mutter-Rolle übernehmen"), TAKE_MOTHER) { app.takeMother(); tick++ }
+    }
+}
+const val SISTER_NOTICE = "Schwester-Hinweis"
+const val TAKE_MOTHER = "Mutter-Rolle übernehmen"
 const val MOTHER_LINE = "Mutter-Instanz"
 
 /** Klone: Anzahl & Status; Verwalten im Overlay. */
@@ -125,12 +149,15 @@ fun ClonesStatusCard(app: Claudia) {
     val clones = CloneList.of(peers, remotes, secure)
     Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true) {
         // Mutter zweizeilig wie die Klon-Einträge darunter
+        val role by app.role.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = MOTHER_LINE }) {
-            Dot(b.green); Spacer(Modifier.width(6.dp))
-            Text(tr("Mutter"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Dot(if (role == Role.MOTHER) b.green else b.yellow); Spacer(Modifier.width(6.dp))
+            Text(tr(if (role == Role.MOTHER) "Mutter" else "Schwester"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         Text(tr("diese Instanz · Port {0}", app.server.actualPort), fontSize = 11.sp, color = b.muted, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
+        if (role != Role.MOTHER) Text(app.motherInfo()?.let { tr("Mutter: {0}", it) } ?: tr("keine Mutter aktiv"), fontSize = 11.sp, color = b.yellow,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
         if (peers.isEmpty()) Text(tr("Noch kein Klon verbunden."), fontSize = 11.sp, color = b.muted)
         peers.forEach { p ->
             Row(verticalAlignment = Alignment.CenterVertically) {

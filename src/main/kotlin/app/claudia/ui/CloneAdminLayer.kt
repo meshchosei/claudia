@@ -390,6 +390,7 @@ private fun ControlTab(app: Claudia, target: Claudia.AdminTarget, p: Peer?, conf
     LaunchedEffect(p?.id) {
         if (p != null) runCatching { app.cloneCall(p.id, CloneAdmin.STATUS) }.onSuccess { status = it; if (ws.isEmpty()) ws = it.optString("workspace") }
     }
+    if (p != null) ModelSection(app, p)
     SectionTitle(tr("KLON"))
     KeyValue(tr("Adresse"), target.url)
     status?.let { s ->
@@ -468,4 +469,109 @@ private fun ControlTab(app: Claudia, target: Claudia.AdminTarget, p: Peer?, conf
                 modifier = Modifier.verticalScroll(rememberScrollState(Int.MAX_VALUE)).padding(8.dp).semantics { contentDescription = "Terminal-Ausgabe" })
         }
     }
+}
+
+const val HANDOVER_DIALOG = "Mutter-Übergabe"
+const val HANDOVER_TRANSFER = "Mutter-Rolle übertragen"
+const val HANDOVER_NONE = "Ohne Mutter beenden"
+const val HANDOVER_CANCEL = "Beenden abbrechen"
+const val HANDOVER_PICK = "Übergabe an: "
+
+/**
+ * Beim Schließen der Mutter mit laufenden Schwestern: Rolle an eine Schwester übertragen (sie übernimmt sofort) oder
+ * ohne Mutter beenden (die nächste gestartete Instanz wird Mutter). [onExit] beendet die App.
+ */
+@Composable
+fun HandoverDialog(app: Claudia, onExit: () -> Unit, onCancel: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val sisters = remember { app.handoverCandidates() }
+    var pick by remember { mutableStateOf(sisters.firstOrNull()?.id) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = { if (!busy) onCancel() }, shape = Square, modifier = Modifier.semantics { contentDescription = HANDOVER_DIALOG },
+        title = { Text(tr("Mutter-Rolle an eine laufende Schwester übertragen?")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("Diese Instanz ist die Mutter (Admin). Es laufen weitere CLAUDiA-Oberflächen:"), fontSize = 12.sp)
+                sisters.forEach { p ->
+                    val sel = pick == p.id
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = HANDOVER_PICK + p.id; selected = sel }
+                        .clickable { pick = p.id }.padding(vertical = 4.dp)) {
+                        Box(Modifier.size(14.dp).border(1.5.dp, b.muted).background(if (sel) b.accent else Color.Transparent)); Spacer(Modifier.width(8.dp))
+                        Text("${p.label ?: p.id} · ${p.kindLabel()} · ${p.host}:${p.port}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+                Text(tr("Oder: keine Mutter aktiv – die nächste gestartete Instanz wird Mutter."), fontSize = 11.sp, color = b.muted)
+                err?.let { Text(it, fontSize = 12.sp, color = b.red) }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { app.releaseMother(); onExit() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = HANDOVER_NONE }) {
+                    Text(tr("Keine Mutter aktiv (nächste gestartete Instanz wird Mutter)"), fontSize = 12.sp)
+                }
+                Button(onClick = {
+                    val id = pick ?: return@Button
+                    busy = true
+                    scope.launch { runCatching { app.transferMother(id) }.onSuccess { onExit() }.onFailure { err = "✕ " + it.message; busy = false } }
+                }, enabled = !busy && pick != null, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+                    modifier = Modifier.semantics { contentDescription = HANDOVER_TRANSFER }) { Text(tr("Übertragen & beenden"), fontWeight = FontWeight.Bold) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancel, enabled = !busy, modifier = Modifier.semantics { contentDescription = HANDOVER_CANCEL }) { Text(tr("Abbrechen")) } })
+}
+
+const val MODEL_ACTIVE = "Aktives Klon-Modell"
+const val MODEL_PICK = "Klon-Modell wählen"
+const val MODEL_SWITCH = "Modell wechseln"
+
+/** Aktives LLM des Klons prominent; Auswahl + „Modell wechseln“ (clone_get_models / clone_set_model). */
+@Composable
+private fun ModelSection(app: Claudia, p: Peer) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var data by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var err by remember(p.id) { mutableStateOf<String?>(null) }
+    var pick by remember(p.id) { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf(false) }
+    var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(p.id, reload) {
+        runCatching { app.cloneCall(p.id, CloneAdmin.GET_MODELS) }.onSuccess { data = it; err = null }.onFailure { err = it.message }
+    }
+    SectionTitle(tr("AKTIVES LLM"))
+    err?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = "Modell-Fehler" }); return }
+    val d = data ?: run { Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return }
+    val active = d.optJSONObject("active")
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.border(2.dp, b.accent).padding(horizontal = 12.dp, vertical = 8.dp)
+        .semantics { contentDescription = MODEL_ACTIVE }) {
+        Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(8.dp))
+        Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 16.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+        active?.let { Text("  " + it.optString("provider"), fontSize = 12.sp, color = b.muted) }
+    }
+    val models = d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    val chosen = models.firstOrNull { it.optString("key") == pick }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        Box {
+            RowButton((chosen?.let { "${it.optString("id")} · ${it.optString("provider")}" } ?: tr("Modell wählen …")) + " ▾", MODEL_PICK, enabled = models.isNotEmpty()) { open = true }
+            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                models.forEach { m ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("${m.optString("id")} · ${m.optString("provider")}" + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 12.sp) },
+                        onClick = { pick = m.optString("key"); open = false }, modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + m.optString("key") })
+                }
+            }
+        }
+        Button(onClick = {
+            val k = pick ?: return@Button
+            scope.launch {
+                msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
+                    .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
+                reload++
+            }
+        }, enabled = pick != null && pick != active?.optString("key"), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
+            modifier = Modifier.semantics { contentDescription = MODEL_SWITCH }) { Text(tr("Modell wechseln"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        Text(tr("{0} Modelle auf dem Klon", models.size), fontSize = 11.sp, color = b.muted)
+    }
+    msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Modell-Meldung" }) }
 }

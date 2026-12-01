@@ -83,7 +83,9 @@ data class PeerTarget(val url: String, val token: String, val kind: PeerKind, va
 data class Peer(val id: String, val port: Int, val model: String?, val workspace: String?, val status: String, val version: String?, val lastSeenMs: Long,
                 val url: String = "http://127.0.0.1:$port/mcp", val kind: PeerKind = PeerKind.LOCAL, val label: String? = null,
                 /** Ablauf des Klon-Schlüssels (Epoch-ms, 0 = unbegrenzt/unbekannt) – aus clone_status. */
-                val expiresAt: Long = 0, val hostname: String? = null) {
+                val expiresAt: Long = 0, val hostname: String? = null,
+                /** mother / sister / clone (aus claudia_hello); null = ältere Version oder abgesicherter Klon. */
+                val role: String? = null) {
     val ready: Boolean get() = status == STATUS_READY
     /** Host aus der URL (für Anzeige). */
     val host: String get() = runCatching { java.net.URI(url).host?.removeSurrounding("[", "]") }.getOrNull() ?: "?"
@@ -205,8 +207,8 @@ class PeerNetwork(
             val id = o.optString("instance_id").takeIf { it.matches(ID_RE) } ?: return null
             val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
             val status = o.optString("status").takeIf { it == STATUS_READY || it == STATUS_BUSY } ?: STATUS_BUSY
-            return Peer(id, port, o.optString("model").takeIf { it.isNotBlank() }, o.optString("workspace").takeIf { it.isNotBlank() }, status,
-                o.optString("version").takeIf { it.isNotBlank() }, nowMs)
+            return Peer(id, port, o.optString("model").takeIf { it.isNotBlank() && it != "null" }, o.optString("workspace").takeIf { it.isNotBlank() }, status,
+                o.optString("version").takeIf { it.isNotBlank() }, nowMs, role = o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE) })
         }
     }
 }

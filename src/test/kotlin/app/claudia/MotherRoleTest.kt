@@ -1,0 +1,325 @@
+package app.claudia
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.claudia.Claudia.SettingsPage
+import app.claudia.core.Config
+import app.claudia.core.HttpResult
+import app.claudia.core.JdkHttp
+import app.claudia.core.SecureLock
+import app.claudia.llm.LlmDiscovery
+import app.claudia.mcp.McpClient
+import app.claudia.mcp.McpServer
+import app.claudia.mcp.ServedTool
+import app.claudia.peer.CloneAdmin
+import app.claudia.peer.CloneAdminTool
+import app.claudia.peer.CloneBuild
+import app.claudia.peer.CloneList
+import app.claudia.peer.LanAnnounce
+import app.claudia.peer.LanDiscovery
+import app.claudia.peer.LanPacket
+import app.claudia.peer.MotherLock
+import app.claudia.peer.ROLE_GONE
+import app.claudia.peer.ROLE_MOTHER
+import app.claudia.peer.ROLE_SISTER
+import app.claudia.peer.RemoteInstance
+import app.claudia.peer.Role
+import app.claudia.peer.STATUS_READY
+import app.claudia.peer.SecureClone
+import app.claudia.peer.Team
+import app.claudia.ui.ADMIN_TAB
+import app.claudia.ui.ADD_REMOTE_TOGGLE
+import app.claudia.ui.BUILD_CLONE_TOGGLE
+import app.claudia.ui.CLONE_ADMIN
+import app.claudia.ui.CLONE_DELETE
+import app.claudia.ui.CLONE_NAME
+import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.ClaudiaTheme
+import app.claudia.ui.HANDOVER_NONE
+import app.claudia.ui.HANDOVER_PICK
+import app.claudia.ui.HANDOVER_TRANSFER
+import app.claudia.ui.HandoverDialog
+import app.claudia.ui.MODEL_ACTIVE
+import app.claudia.ui.MODEL_PICK
+import app.claudia.ui.MODEL_SWITCH
+import app.claudia.ui.SISTER_NOTICE
+import app.claudia.ui.TAKE_MOTHER
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.InetAddress
+
+/** Eine Mutter (mother.lock + role in der LAN-Discovery), Übergabe, Admin-Sperre auf Schwestern, Modelle der Klone, ältere Klon-Builds. */
+class MotherRoleTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val apps = mutableListOf<Claudia>()
+    private val servers = mutableListOf<McpServer>()
+    @After fun tearDown() { apps.forEach { it.shutdown() }; servers.forEach { it.stop() } }
+
+    private val lockFile by lazy { File(tmp.newFolder("state"), "mother.lock") }
+    private val instDir by lazy { tmp.newFolder("instances") }
+
+    private fun gui(lock: MotherLock? = MotherLock(lockFile), http: app.claudia.core.Http = JdkHttp()): Claudia {
+        val home = tmp.newFolder()
+        return Claudia(Config(tmp.newFolder()), http, mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = instDir,
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(), home, env = emptyMap()) }, motherLock = lock).also { apps += it; it.setWorkspace(tmp.newFolder()) }
+    }
+
+    // ------------------------------------------------------------------ mother.lock & Übergabe
+
+    @Test fun onlyOneMotherSecondGuiIsSisterAndHandoverWorks() {
+        val a = gui(); val b = gui()
+        assertEquals(Role.MOTHER, a.role.value); assertEquals(Role.SISTER, b.role.value)
+        assertTrue(a.startServer()); assertTrue(b.startServer())
+        val holder = MotherLock(lockFile).holder()!!
+        assertEquals(a.instances.selfId, holder.id); assertEquals(a.server.actualPort, holder.port)
+        assertTrue(b.motherInfo()!!.contains(a.instances.selfId))
+        // Rollen im Handshake: a sieht b als Schwester → Übergabe-Kandidat
+        val peers = runBlocking { a.peers.refresh() }
+        assertEquals("sister", peers.single().role); assertEquals(listOf(b.instances.selfId), a.handoverCandidates().map { it.id })
+        // Übergabe: b übernimmt sofort, a wird Schwester
+        runBlocking { a.transferMother(b.instances.selfId) }
+        assertEquals(Role.MOTHER, b.role.value); assertEquals(Role.SISTER, a.role.value)
+        assertEquals(b.instances.selfId, MotherLock(lockFile).holder()!!.id)
+        assertTrue(b.history.events.value.any { it.text.startsWith("Diese Instanz ist jetzt die Mutter") })
+        // Mutter beendet: Sperre und Datei weg – a wird NICHT von selbst Mutter, die nächste gestartete Instanz schon
+        b.shutdown(); apps.remove(b)
+        assertFalse(lockFile.exists()); assertNull(MotherLock(lockFile).holder())
+        assertEquals(Role.SISTER, a.role.value); assertNull(a.motherInfo())
+        val c = gui()
+        assertEquals(Role.MOTHER, c.role.value)
+    }
+
+    @Test fun staleLockFileWithoutHolderDoesNotBlock() {
+        lockFile.writeText(MotherLock.Info("caltalt", 999999, 47920, 1).toJson().toString())   // von einem Absturz übrig
+        assertNull(MotherLock(lockFile).holder())
+        assertEquals(Role.MOTHER, gui().role.value)
+    }
+
+    @Test fun failedHandoverKeepsMother() {
+        val a = gui(); a.startServer()
+        try { runBlocking { a.transferMother("cgibtsnicht") }; fail() } catch (e: Exception) { assertTrue(e.message!!.contains("fehlgeschlagen")) }
+        assertEquals(Role.MOTHER, a.role.value); assertEquals(a.instances.selfId, MotherLock(lockFile).holder()!!.id)
+    }
+
+    @Test fun headlessAndSecuredClonesAreNeverMother() {
+        val home = tmp.newFolder()
+        val h = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), gui = false,
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(), home, env = emptyMap()) }).also { apps += it }
+        assertEquals(Role.CLONE, h.role.value); assertNull(h.motherLock)
+        val s = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock("ab".repeat(32)),
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(), home, env = emptyMap()) }).also { apps += it }
+        assertEquals(Role.CLONE, s.role.value)
+        assertTrue(s.servedTools().none { it.name == "claudia_take_mother" })
+    }
+
+    // ------------------------------------------------------------------ LAN: role=mother, Abmeldung, eine Mutter im Team
+
+    @Test fun lanAnnouncesRoleSignedByTeamAndByeRemovesImmediately() {
+        val team = Team("team-secret-lang")
+        val a = LanAnnounce("cmother1", "box", 47920, null, STATUS_READY, System.currentTimeMillis(), role = ROLE_MOTHER, since = 1000)
+        val bytes = LanPacket.encode(a, team)
+        val d = LanPacket.decode(bytes)!!
+        assertEquals(ROLE_MOTHER, d.role); assertEquals(1000L, d.since); assertTrue(d.mother)
+        assertTrue(LanPacket.sameTeam(d, team, System.currentTimeMillis()))
+        // Rolle gefälscht → kein Team-Nachweis mehr
+        val forged = String(bytes).replace("\"since\":1000", "\"since\":1")
+        assertFalse(LanPacket.sameTeam(LanPacket.decode(forged.toByteArray())!!, team, System.currentTimeMillis()))
+        // Abmeldung beim Beenden entfernt den Eintrag sofort (kein Geist)
+        val lan = LanDiscovery("cself01", { null }, { team })
+        assertTrue(lan.receive(bytes, bytes.size, InetAddress.getLoopbackAddress())); assertEquals(1, lan.found.value.size)
+        val bye = LanPacket.encode(a.copy(role = ROLE_GONE, since = 0, ts = System.currentTimeMillis()), team)
+        lan.receive(bye, bye.size, InetAddress.getLoopbackAddress())
+        assertTrue(lan.found.value.isEmpty())
+    }
+
+    @Test fun youngerMotherYieldsToOlderTeamMotherInLan() {
+        val a = gui(); assertTrue(a.isMother)
+        val team = Team("team-secret-lang"); a.setTeamSecret("team-secret-lang")
+        fun inst(id: String, since: Long, role: String = ROLE_MOTHER) = app.claudia.peer.LanInstance(
+            LanAnnounce(id, "andere", 47920, null, STATUS_READY, System.currentTimeMillis(), role = role, since = since), "192.168.1.9", true, System.currentTimeMillis())
+        a.checkLanMother(listOf(inst("cjung01", System.currentTimeMillis() + 60_000)))           // jüngere Mutter: bleibt
+        assertTrue(a.isMother)
+        a.checkLanMother(listOf(inst("calt001", 5, ROLE_SISTER)))                              // Schwester: egal
+        assertTrue(a.isMother)
+        a.checkLanMother(listOf(inst("calt001", 5)))                                            // ältere Team-Mutter: Schwester werden
+        assertEquals(Role.SISTER, a.role.value); assertFalse(lockFile.exists())
+        assertTrue(a.history.events.value.any { it.text.startsWith("Im LAN ist bereits eine Mutter aktiv") })
+        assertTrue(team.token.isNotEmpty())
+    }
+
+    // ------------------------------------------------------------------ Admin-Sperre auf Schwestern
+
+    @Test fun sisterHasNoAdminRights() {
+        val a = gui(); val b = gui()
+        assertTrue(a.isMother); assertFalse(b.isMother)
+        val msg = "Nur die aktive Mutter-Instanz hat Admin-Rechte"
+        listOf<() -> Unit>(
+            { b.addRemote(RemoteInstance.of("10.0.0.2", 47920, "x".repeat(32), "x")) },
+            { b.removeRemote(RemoteInstance.of("10.0.0.2", 47920, "x".repeat(32), "x")) },
+            { b.forgetSecureClone("x") },
+            { runBlocking { b.cloneCall("cirgend1", CloneAdmin.STATUS) } },
+            { runBlocking { b.transferMother("cirgend1") } },
+        ).forEach { f -> try { f(); fail() } catch (e: IllegalStateException) { assertTrue(e.message, e.message!!.startsWith(msg)) } }
+        assertNull(b.buildSecureClone("test-box", CloneBuild.Expiry.HOUR, "amd64", false)); assertEquals(msg, b.cloneBuild.value.error)
+        val out = runBlocking { (b.tools["clone_admin"] as CloneAdminTool).run(JSONObject().put("instance", "x").put("action", "status")) }
+        assertTrue(out.isError); assertEquals(msg, out.text)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun sisterUiShowsNoticeDisablesAdminAndCanTakeOverWhenNoMother() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val a = gui(); a.startServer()
+        // b ist Schwester, hat aber einen (früher eingetragenen) Klon in seiner Konfiguration
+        val b = gui(); b.startServer()
+        b.secureClones.add(SecureClone("probe", "ab".repeat(32), 0, "amd64", 47999))
+        b.remotes.add(RemoteInstance("127.0.0.1", 47999, "ab".repeat(32), "claudia-clone-probe (SSH-Tunnel)"))
+        setContent { ClaudiaTheme(false) { ClaudiaApp(b, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        onNodeWithText("Schwester").assertExists()                                                  // Cockpit
+        onNodeWithText("Mutter: ${a.instances.selfId} · Port ${a.server.actualPort} (dieser Rechner)").assertExists()
+        b.openSettings(SettingsPage.CLONES); waitForIdle()
+        onNodeWithContentDescription(SISTER_NOTICE).assertExists()
+        onNodeWithText("Nur die aktive Mutter-Instanz hat Admin-Rechte").assertExists()
+        onNodeWithText("Schwester (diese Instanz · Port ${b.server.actualPort})").assertExists()
+        onNodeWithContentDescription(CLONE_ADMIN + "claudia-clone-probe").assertIsNotEnabled()
+        onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-probe").assertIsNotEnabled()
+        runCatching { onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performClick() }                // gesperrt: klappt nicht auf
+        waitForIdle(); onNodeWithContentDescription(CLONE_NAME).assertDoesNotExist()
+        onNodeWithContentDescription(TAKE_MOTHER).assertDoesNotExist()                              // es gibt ja eine Mutter
+        // Mutter beendet ohne Übergabe → b bietet „Mutter-Rolle übernehmen“ an
+        a.shutdown(); apps.remove(a)
+        b.closeSettings(); waitForIdle(); b.openSettings(SettingsPage.CLONES); waitForIdle()
+        onNodeWithText("Keine Mutter aktiv (nächste gestartete Instanz wird Mutter)").assertExists()
+        onNodeWithContentDescription(TAKE_MOTHER).performClick(); waitForIdle()
+        assertEquals(Role.MOTHER, b.role.value)
+        onNodeWithContentDescription(SISTER_NOTICE).assertDoesNotExist()
+        onNodeWithText("Mutter (diese Instanz · Port ${b.server.actualPort})").assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun handoverDialogTransfersOrLeavesNoMother() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val a = gui(); a.startServer(); val b = gui(); b.startServer()
+        runBlocking { a.peers.refresh() }
+        var exited = 0; var cancelled = 0
+        setContent { ClaudiaTheme(false) { HandoverDialog(a, onExit = { exited++ }, onCancel = { cancelled++ }) } }
+        waitForIdle()
+        onNodeWithText("Mutter-Rolle an eine laufende Schwester übertragen?").assertExists()
+        onNodeWithContentDescription(HANDOVER_PICK + b.instances.selfId).assertExists()
+        onNodeWithContentDescription(HANDOVER_TRANSFER).performClick()
+        waitUntil(5000) { exited == 1 }
+        assertEquals(Role.MOTHER, b.role.value); assertEquals(Role.SISTER, a.role.value)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun handoverDialogWithoutMotherReleasesOnly() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val a = gui(); a.startServer(); val b = gui(); b.startServer()
+        runBlocking { a.peers.refresh() }
+        var exited = 0
+        setContent { ClaudiaTheme(false) { HandoverDialog(a, onExit = { exited++ }, onCancel = {}) } }
+        waitForIdle()
+        onNodeWithContentDescription(HANDOVER_NONE).performClick(); waitForIdle()
+        assertEquals(1, exited); assertFalse(a.isMother); assertFalse(b.isMother); assertNull(MotherLock(lockFile).holder())
+    }
+
+    // ------------------------------------------------------------------ clone_get_models / clone_set_model
+
+    private val tags = HttpResult(200, """{"models":[{"name":"qwen2.5-coder:7b"},{"name":"llama3.2:3b"}]}""")
+
+    private fun securedCloneWithModels(): Claudia {
+        val home = tmp.newFolder()
+        return Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock("cd".repeat(32)),
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags)), home, env = emptyMap()) })
+            .also { apps += it; it.setWorkspace(tmp.newFolder()); runBlocking { it.discoverModels() }; assertTrue(it.startServer()) }
+    }
+
+    private fun mcp(c: Claudia, tool: String, args: JSONObject = JSONObject()): Pair<JSONObject, Boolean> {
+        val (t, e) = McpClient(JdkHttp(), "t", c.server.url) { c.lock.secret ?: c.config.mcpToken }.callTool(tool, args)
+        return runCatching { JSONObject(t) }.getOrElse { JSONObject().put("error", t) } to e
+    }
+
+    @Test fun getAndSetModelOnClone() {
+        val c = securedCloneWithModels()
+        val g = mcp(c, CloneAdmin.GET_MODELS).first
+        val models = g.getJSONArray("models").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        assertEquals(setOf("qwen2.5-coder:7b", "llama3.2:3b"), models.map { it.getString("id") }.toSet())
+        assertEquals(c.model.value!!.id, g.getJSONObject("active").getString("id"))
+        val other = models.first { it.getString("id") != c.model.value!!.id }
+        val s = mcp(c, CloneAdmin.SET_MODEL, JSONObject().put("model", other.getString("key"))).first
+        assertTrue(s.getBoolean("ok")); assertEquals(other.getString("id"), c.model.value!!.id)
+        assertEquals(other.getString("id"), mcp(c, CloneAdmin.GET_MODELS).first.getJSONObject("active").getString("id"))
+        assertTrue(mcp(c, CloneAdmin.SET_MODEL, JSONObject().put("model", "gibt-es-nicht")).second)
+        // per id geht auch (eindeutig)
+        assertTrue(mcp(c, CloneAdmin.SET_MODEL, JSONObject().put("model", "qwen2.5-coder:7b")).first.getBoolean("ok"))
+        assertEquals("qwen2.5-coder:7b", c.model.value!!.id)
+    }
+
+    @Test fun normalClaudiaAsksBeforeRemoteModelSwitch() {
+        val home = tmp.newFolder()
+        val c = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), motherLock = null,
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags)), home, env = emptyMap()) }).also { apps += it }
+        runBlocking { c.discoverModels() }; c.startServer()
+        val before = c.model.value!!.id
+        c.gate = app.claudia.tools.ConfirmationGate { false }
+        assertFalse(mcp(c, CloneAdmin.GET_MODELS).second)                                          // lesen ohne Rückfrage
+        assertTrue(mcp(c, CloneAdmin.SET_MODEL, JSONObject().put("model", "llama3.2:3b")).second)
+        assertEquals(before, c.model.value!!.id)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun controlTabShowsActiveModelAndSwitchesIt() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val clone = securedCloneWithModels()
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        runBlocking { ctrl.peers.refresh() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
+        val active = clone.model.value!!
+        waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
+        onNodeWithText(active.id).assertExists()
+        val target = clone.models.value.first { it.id != active.id }
+        onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
+        onNodeWithContentDescription("$MODEL_PICK: ${target.key}").performClick(); waitForIdle()
+        onNodeWithContentDescription(MODEL_SWITCH).performClick()
+        waitUntil(5000) { clone.model.value?.id == target.id }
+        waitUntil(5000) { runCatching { onNodeWithText("✓ Aktives Modell: ${target.id}").assertExists(); true }.getOrDefault(false) }
+    }
+
+    // ------------------------------------------------------------------ ältere Klon-Builds
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun olderCloneBuildGetsAClearHint() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val token = "ee".repeat(32)
+        // „alter“ Klon: kennt nur clone_status (kein claudia_hello, kein clone_services/clone_get_models)
+        val old = McpServer({ token }, { listOf(ServedTool(CloneAdmin.STATUS, "alt", JSONObject().put("type", "object"), true) {
+            JSONObject().put("instance_id", "calt001").put("port", 1).put("hostname", "alt").put("status", STATUS_READY) }) }, port = 0).also { servers += it; it.start() }
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.addRemote(RemoteInstance.of("127.0.0.1", old.actualPort, token, "alter-klon"))
+        val id = runBlocking { ctrl.peers.refresh() }.single().id
+        try { runBlocking { ctrl.cloneCall(id, CloneAdmin.SERVICES) }; fail() }
+        catch (e: IllegalStateException) { assertEquals("Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren", e.message) }
+        assertTrue(outdated(IllegalStateException("x", RuntimeException("t: Unbekanntes Werkzeug „clone_logs“"))))
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Dienste & Prozesse").performClick()
+        waitUntil(5000) { runCatching { onNodeWithText("✕ Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren").assertExists(); true }.getOrDefault(false) }
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
+        waitUntil(5000) { runCatching { onNodeWithContentDescription("Modell-Fehler").assertExists(); true }.getOrDefault(false) }
+    }
+}
