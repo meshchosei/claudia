@@ -121,9 +121,9 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
   `query_model` nutzt CLI-Modelle nicht.
 
 ## Oberfläche: Cockpit & Einstellungen
-Die **Kopfleiste** ist vollflächig in der Primärfarbe der gewählten Palette (Bauhaus-Rot …) mit weißer Schrift; darin die
+Die **Kopfleiste** ist ruhig und neutral (Theme-Fläche) mit feiner 2-dp-Akzentlinie darunter; darin Signet, die
 kompakte Modell-Auswahl (340–500 dp; das ausgeklappte Menü ist 520–760 dp breit und zeigt jeden Eintrag zweizeilig: vollständiger
-Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), **↻ Modelle**, **Neuer Chat** und **? Hilfe / Handbuch**. Alle
+Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), und rechts die neutralen Kontur-Knöpfe **↻ Modelle** und **? Hilfe** (neues Gespräch: Papierkorb in der GESPRÄCH-Leiste). Alle
 Karten – Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` mit voller farbiger Titelleiste.
 
 Die schmale rechte Spalte ist ein ruhiges **Live-Cockpit** mit kompakten Status-Karten: Arbeitsordner & Git-Branch (mit

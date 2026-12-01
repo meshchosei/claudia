@@ -82,9 +82,9 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.2
 
 ## 4. Die Oberfläche
 
-**Kopfzeile** (vollflächig in der Primärfarbe der Palette, z. B. Bauhaus-Rot): Signet und Version · kompakte
+**Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **Neuer Chat** · **? Hilfe / Handbuch** (auch F1).
+Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? Hilfe** (auch F1).
 
 **Karten:** Alle Karten und Abschnitte – Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben dieselbe volle
 farbige Bauhaus-Titelleiste mit kontraststarkem Titel und rechtsbündigen Aktionen.

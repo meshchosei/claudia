@@ -151,7 +151,8 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
     val b = LocalBauhaus.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> settingsShortcut(app, e) }) {
         TopBar(app)
-        Box(Modifier.fillMaxWidth().height(3.dp).background(b.line))
+        // Feine 2-dp-Bauhaus-Akzentlinie unter der ruhigen Kopfleiste
+        Box(Modifier.fillMaxWidth().height(TOP_BAR_LINE).background(b.accent).semantics { contentDescription = TOP_BAR_ACCENT })
         Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
             val editing by app.editing.collectAsState()
@@ -183,18 +184,16 @@ private fun TopBar(app: Claudia) {
     val discovering by app.discovering.collectAsState()
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
-    val busy by app.busy.collectAsState()
     var open by remember { mutableStateOf(false) }
-    // Vollflächiger Bauhaus-Kopf in der Primärfarbe der Palette (bei Bedarf abgedunkelt, damit weiße Schrift trägt)
-    val bar = topBarColor(b)
-    val fg = onColor(bar)
-    Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Signet unverändert (C-Ring + Akzentpunkt) auf eigener Papierfläche – so bleiben Form und Farben exakt erhalten
+    // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        // Signet: geometrischer C-Ring mit Akzentpunkt
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.background(b.paper).padding(4.dp)) { SignetMark(24.dp) }
+            SignetMark(24.dp)
             Spacer(Modifier.width(10.dp))
-            Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp, color = fg)
-            Text("  v${app_version()}", fontSize = 11.sp, color = fg.copy(alpha = 0.85f))
+            Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp)
+            Text("  v${app_version()}", fontSize = 11.sp, color = b.muted)
         }
         Spacer(Modifier.width(24.dp))
         // Modell-Leiste: kompakt (340–500 dp) auf eigener Fläche – innen hell bzw. dunkel lesbar wie bisher
@@ -241,12 +240,11 @@ private fun TopBar(app: Claudia) {
             }
         }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        // Frei gewordener Platz: kompakte Aktionen auf der Farbleiste
+        // Rechts: unaufdringliche, neutrale Kontur-Knöpfe (Neues Gespräch: Papierkorb in der GESPRÄCH-Titelleiste)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), bar, Modifier.semantics { contentDescription = REFRESH_MODELS }, enabled = !discovering) { scope.launch { app.discoverModels() } }
-            BarButton(tr("Neuer Chat"), bar, Modifier.semantics { contentDescription = NEW_CHAT }, enabled = !busy) { app.newChat() }
+            QuietButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), REFRESH_MODELS, enabled = !discovering) { scope.launch { app.discoverModels() } }
             // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (auch F1)
-            BarButton(tr("? Hilfe / Handbuch"), bar, Modifier.semantics { contentDescription = HELP_BUTTON }) { app.openHelp() }
+            QuietButton(tr("? Hilfe"), HELP_BUTTON) { app.openHelp() }
         }
     }
 }
@@ -267,18 +265,22 @@ private fun ModelInfoRow(m: LlmModel) {
 const val TOP_BAR = "Kopfleiste"
 const val MODEL_FIELD = "Modell-Auswahl"
 const val MODEL_ITEM = "Modell-Eintrag "
-const val NEW_CHAT = "Neuer Chat"
+const val TOP_BAR_ACCENT = "Kopfleisten-Akzentlinie"
+val TOP_BAR_LINE = 2.dp
 const val REFRESH_MODELS = "Modelle neu suchen"
 val MODEL_FIELD_MIN = 340.dp
 val MODEL_FIELD_MAX = 500.dp
 val MODEL_MENU_MIN_WIDTH = 520.dp
 val MODEL_MENU_MAX_WIDTH = 760.dp
 
-/**
- * Farbe der Kopfleiste: Primärfarbe der Palette (Bauhaus-Rot …). Ist sie zu hell für weiße Schrift (z. B. im Dunkel-
- * Modus aufgehellt), wird sie schrittweise abgedunkelt – höchstens um 40 %, danach entscheidet [onColor].
- */
-fun topBarColor(b: Bauhaus): Color = deepBar(b.red)
+/** Ruhiger Kontur-Knopf der Kopfleiste: neutraler Rahmen, Schrift in Textfarbe – kein Farbfeld. */
+@Composable
+private fun QuietButton(text: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+        modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) { Text(text, fontSize = 13.sp, maxLines = 1) }
+}
 
 /** [color] so weit abdunkeln (höchstens 40 %), dass weiße Schrift darauf trägt – für große Overlay- und Kopfleisten. */
 fun deepBar(color: Color): Color {

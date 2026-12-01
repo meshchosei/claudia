@@ -28,12 +28,11 @@ import app.claudia.ui.MODEL_FIELD_MIN
 import app.claudia.ui.MODEL_ITEM
 import app.claudia.ui.MODEL_MENU
 import app.claudia.ui.MODEL_MENU_MIN_WIDTH
-import app.claudia.ui.NEW_CHAT
+import app.claudia.ui.TOP_BAR_ACCENT
 import app.claudia.ui.Palette
 import app.claudia.ui.REFRESH_MODELS
 import app.claudia.ui.TOP_BAR
 import app.claudia.ui.onColor
-import app.claudia.ui.topBarColor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,33 +60,27 @@ class BauhausLayoutTest {
         return c
     }
 
-    @Test fun topBarUsesPalettePrimaryWithWhiteText() {
-        assertEquals(BauhausLight.red, topBarColor(BauhausLight))                         // Bauhaus-Rot trägt weiße Schrift unverändert
-        assertEquals(Color.White, onColor(topBarColor(BauhausLight)))
-        assertEquals(Color.White, onColor(topBarColor(BauhausDark)))                       // aufgehelltes Dunkel-Rot wird abgedunkelt
-        val nordic = Palette.NORDIC.applyTo(BauhausLight, dark = false)
-        assertTrue(topBarColor(nordic).luminance() <= nordic.red.luminance())
-    }
-
     @OptIn(ExperimentalTestApi::class)
     @Test fun headerFieldMenuAndCards() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        // Kopfleiste vollflächig in Bauhaus-Rot
+        // Kopfleiste ruhig: neutrale Theme-Fläche (kein Rot), darunter feine Akzentlinie in Akzentfarbe
         val px = onNodeWithContentDescription(TOP_BAR).captureToImage().toPixelMap()
-        assertEquals(BauhausLight.red.copy(alpha = 1f).value, px[px.width / 2 + 200, 4].copy(alpha = 1f).value)
-        // kompakte Modell-Auswahl, daneben Neuer Chat und Hilfe
+        val bg = px[px.width / 2 + 200, 4]
+        assertTrue("neutral statt Rot: $bg", kotlin.math.abs(bg.red - bg.green) < 0.08f && kotlin.math.abs(bg.green - bg.blue) < 0.08f)
+        val line = onNodeWithContentDescription(TOP_BAR_ACCENT).getBoundsInRoot()
+        assertEquals(2.dp, line.bottom - line.top)
+        val lp = onNodeWithContentDescription(TOP_BAR_ACCENT).captureToImage().toPixelMap()
+        assertEquals(BauhausLight.blue.value, lp[lp.width / 2, 0].copy(alpha = 1f).value)
+        // kompakte Modell-Auswahl, rechts nur ↻ Modelle und ? Hilfe (kein doppelter „Neuer Chat“)
         val field = onNodeWithContentDescription(MODEL_FIELD).getBoundsInRoot()
         val w = field.right - field.left
         assertTrue("Breite $w", w >= MODEL_FIELD_MIN - 1.dp && w <= MODEL_FIELD_MAX + 1.dp)
-        listOf(REFRESH_MODELS, NEW_CHAT, HELP_BUTTON).forEach { onNodeWithContentDescription(it).assertIsDisplayed() }
-        assertTrue(onNodeWithContentDescription(NEW_CHAT).getBoundsInRoot().left > field.right)
-        onNodeWithText("? Hilfe / Handbuch").assertExists()
-        // Neuer Chat beginnt ein neues Gespräch
-        val before = c.chatFrom.value
-        onNodeWithContentDescription(NEW_CHAT).performClick(); waitForIdle()
-        assertTrue(c.chatFrom.value > before)
+        listOf(REFRESH_MODELS, HELP_BUTTON).forEach { onNodeWithContentDescription(it).assertIsDisplayed() }
+        assertTrue(onNodeWithContentDescription(HELP_BUTTON).getBoundsInRoot().left > field.right)
+        onNodeWithText("? Hilfe").assertExists()
+        onNodeWithText("Neuer Chat").assertDoesNotExist()
         // Menü breit, Einträge zweizeilig, langer Name vollständig (umbrochen, nicht abgeschnitten)
         onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick(); waitForIdle()
         val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
