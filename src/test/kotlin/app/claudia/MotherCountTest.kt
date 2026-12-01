@@ -16,6 +16,9 @@ import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -40,11 +43,16 @@ class MotherCountTest {
         waitForIdle()
         val mother = "Mutter (diese Instanz · Port ${c.server.actualPort})"
         onNodeWithText("CLAUDiA-KLONE (0)").assertExists()                                        // Cockpit rechts
-        onNodeWithText(mother).assertExists()
+        // Cockpit: Mutter zweizeilig wie ein Klon – grünes Kästchen + fett „Mutter“, darunter dezent Instanz und Port
+        val name = onNodeWithText("Mutter").assertExists().getBoundsInRoot()
+        val sub = onNodeWithText("diese Instanz · Port ${c.server.actualPort}").assertExists().getBoundsInRoot()
+        assertTrue("zweite Zeile unter der ersten", sub.top >= name.bottom - 1.dp)
+        assertTrue("eingerückt wie Klon-Einträge", sub.left >= name.left - 1.dp && sub.left <= name.left + 4.dp)
         onNodeWithText("CLAUDiA-KLONE (1)").assertDoesNotExist()
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         assertEquals(2, onAllNodesWithText("CLAUDiA-KLONE (0)").fetchSemanticsNodes().size)        // Cockpit + Einstellungs-Karte
-        assertEquals(2, onAllNodesWithText(mother).fetchSemanticsNodes().size)
+        assertEquals(1, onAllNodesWithText(mother).fetchSemanticsNodes().size)                     // Einstellungs-Karte einzeilig
+        onNodeWithText("Mutter").assertExists()                                                   // Cockpit zweizeilig
         // ein eingetragener (noch nicht verbundener) Klon → 1 in beiden Karten, Mutter weiterhin nicht mitgezählt
         c.secureClones.add(SecureClone("probe", "ab".repeat(32), 0, "amd64", 47999))
         c.remotes.add(RemoteInstance("127.0.0.1", 47999, "ab".repeat(32), "claudia-clone-probe (SSH-Tunnel)"))
@@ -56,5 +64,6 @@ class MotherCountTest {
     @Test fun englishLabel() {
         I18n.lang = Lang.EN
         assertEquals("Mother (this instance · Port 47920)", tr("Mutter (diese Instanz · Port {0})", 47920))
+        assertEquals("Mother", tr("Mutter")); assertEquals("this instance · Port 47920", tr("diese Instanz · Port {0}", 47920))
     }
 }

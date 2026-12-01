@@ -124,7 +124,13 @@ fun ClonesStatusCard(app: Claudia) {
     // gezählt werden nur andere Instanzen – nie die Mutter selbst
     val clones = CloneList.of(peers, remotes, secure)
     Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true) {
-        MotherLine(app, 11.sp)
+        // Mutter zweizeilig wie die Klon-Einträge darunter
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = MOTHER_LINE }) {
+            Dot(b.green); Spacer(Modifier.width(6.dp))
+            Text(tr("Mutter"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(tr("diese Instanz · Port {0}", app.server.actualPort), fontSize = 11.sp, color = b.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
         if (peers.isEmpty()) Text(tr("Noch kein Klon verbunden."), fontSize = 11.sp, color = b.muted)
         peers.forEach { p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
