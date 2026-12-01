@@ -7,8 +7,8 @@
  ({[cC          |lL1|/aA^     ^Aa\   |uU|   |Uu| |dD    ÐÞ) |i!¡|/aA^     ^Aa\
  ({[cC          |lL1|aA^=======^Aa\  |uU|   |Uu| |dD    ÐÞ) |i!¡|aA^=======^Aa\
  ({[cC©🄯©       |lL1|L_L=-|   @@@Aa\ |uU|   |Uu| |dD   ÐÞ)  |i!¡|A@@@     @@@Aa\
-  ({[c©🄯©©Cc]}  |lL1⌊L_L=-|  @@@@AaL\\uUµ___µUu/ |dDD@ÐÞ)   |i!¡|@@@@    @@@@AaL\
-   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\(uUµ_µUu)  |dDDÐÞ)    |i!¡|@@@@    @@@@@AaL\
+  ({[c©🄯©©Cc]}  |lL1⌊L_L=-|  @@@@AaL\\uUµ___µUu/ |dDD@ÐÞ)   |i!¡|A@@@@   @@@@AaL\
+   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\(uUµ_µUu)  |dDDÐÞ)    |i!¡|@@@@@@ @@@@@@AaL\
 ```
 
 Persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Kotlin + Compose for Desktop, Bauhaus-Design) mit

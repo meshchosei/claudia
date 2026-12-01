@@ -20,7 +20,7 @@ class BannerTest {
     @get:Rule val tmp = TemporaryFolder()
 
     /** SHA-256 des vorgegebenen Banners (8 Zeilen, 699 Byte UTF-8) – schützt vor versehentlichen Änderungen. */
-    private val sha = "bd1b555c3647025a81ff5fd73088bf9c3f492088b1a0ad678723b29e73ee8bf8"
+    private val sha = "43f6087caea90688508714e8532251d2e546c95b8bdef1f35c50f10b6659bade"
     private fun sha256(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     @Test fun bannerIsExact() {
@@ -29,7 +29,7 @@ class BannerTest {
         val lines = Banner.TEXT.removeSuffix("\n").split("\n")
         assertEquals(8, lines.size)
         assertEquals("   ({[cCC©🄯c]}) |lL1|   /a^∆^a\\      |uU|   |Uu| |dDDÐÞ)    (¡i!    /a^∆^a\\ 🄯", lines.first())
-        assertEquals("   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\\(uUµ_µUu)  |dDDÐÞ)    |i!¡|@@@@    @@@@@AaL\\", lines.last())
+        assertEquals("   ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\\(uUµ_µUu)  |dDDÐÞ)    |i!¡|@@@@@@ @@@@@@AaL\\", lines.last())
     }
 
     @Test fun readmeShowsTheSameBanner() {
