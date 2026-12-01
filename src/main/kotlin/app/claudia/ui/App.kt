@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Banner
@@ -1580,22 +1581,26 @@ val DISCLAIMER_POINTS = listOf(
 @Composable
 fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (() -> Unit)? = null) {
     val b = LocalBauhaus.current
-    BauhausCard(tr("HINWEIS & EIGENVERANTWORTUNG"), b.red, Modifier.widthIn(max = 760.dp).semantics { contentDescription = DISCLAIMER_CARD }, contentPadding = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    // Kopf wie alle Karten (4-dp-Balken, feine Linie darunter), Überschrift hier farbig in Bauhaus-Rot hervorgehoben
+    BauhausCard(tr(DISCLAIMER_TITLE), b.red, Modifier.widthIn(max = 760.dp).semantics { contentDescription = DISCLAIMER_CARD }, barKey = DISCLAIMER_TITLE,
+        contentPadding = 20.dp, titleColor = b.red) {
+        // Zentriertes Branding wie im leeren Gespräch: Banner, darunter Signet, Name, Untertitel und die drei Bauhaus-Striche
+        Column(Modifier.fillMaxWidth().semantics { contentDescription = DISCLAIMER_BRAND }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp).horizontalScroll(rememberScrollState())) {
+                Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                    softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = DISCLAIMER_BANNER })
+            }
+            Spacer(Modifier.height(14.dp))
             SignetMark(40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text("CLAUDiA v${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.5.sp)
-                Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 12.sp, color = b.muted)
+            Spacer(Modifier.height(6.dp))
+            Text("CLAUDiA v${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center)
+            Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 12.sp, color = b.muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = DISCLAIMER_STRIPES }) {
+                listOf(b.red, b.yellow, b.blue).forEach { c -> Box(Modifier.size(width = 22.dp, height = 4.dp).background(c)) }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen
-        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp).horizontalScroll(rememberScrollState())) {
-            Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
-                softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface)
-        }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         DISCLAIMER_POINTS.forEach { p ->
@@ -1605,15 +1610,31 @@ fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            onQuit?.let { OutlinedButton(onClick = it, shape = Square) { Text(tr("Beenden")) } }
-            onClose?.let { OutlinedButton(onClick = it, shape = Square, modifier = Modifier.semantics { contentDescription = DISCLAIMER_CLOSE }) { Text(tr("Schließen")) } }
-            onAccept?.let {
-                Button(onClick = it, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent))) {
-                    Text(tr(DISCLAIMER_ACCEPT), fontWeight = FontWeight.Bold)
-                }
-            }
+        // Kantige Kontur-Knöpfe (4 dp): links „Beenden“ ruhig in Warnfarbe, rechts „Verstanden & starten“ in Bauhaus-Blau
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            onQuit?.let { DisclaimerButton(tr("Beenden"), b.red, DISCLAIMER_QUIT, strong = false, onClick = it) }
+            Spacer(Modifier.weight(1f))
+            onClose?.let { DisclaimerButton(tr("Schließen"), b.blue, DISCLAIMER_CLOSE, strong = true, onClick = it) }
+            onAccept?.let { DisclaimerButton(tr(DISCLAIMER_ACCEPT), b.blue, DISCLAIMER_ACCEPT_ID, strong = true, onClick = it) }
         }
+    }
+}
+
+const val DISCLAIMER_TITLE = "HINWEIS & EIGENVERANTWORTUNG"
+const val DISCLAIMER_BRAND = "Start-Hinweis Branding"
+const val DISCLAIMER_BANNER = "Start-Hinweis Banner"
+const val DISCLAIMER_STRIPES = "Bauhaus-Striche"
+const val DISCLAIMER_QUIT = "Hinweis: Beenden"
+const val DISCLAIMER_ACCEPT_ID = "Hinweis: Verstanden & starten"
+val DISCLAIMER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+
+/** Kantiger Kontur-Knopf (4 dp) des Start-Hinweises; [strong] = Akzent (2 dp, fett), sonst ruhig (1,5 dp). */
+@Composable
+private fun DisclaimerButton(text: String, color: Color, desc: String, strong: Boolean, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, shape = DISCLAIMER_SHAPE, border = androidx.compose.foundation.BorderStroke(if (strong) 2.dp else 1.5.dp, color),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = color, containerColor = if (strong) color.copy(alpha = 0.08f) else Color.Transparent),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = desc }) {
+        Text(text, fontWeight = if (strong) FontWeight.Black else FontWeight.Bold, maxLines = 1)
     }
 }
 

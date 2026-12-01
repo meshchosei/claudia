@@ -338,7 +338,7 @@ object I18n {
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
         "Verstanden & starten" to "Understood & start",
-        "HINWEIS & EIGENVERANTWORTUNG" to "NOTICE & YOUR RESPONSIBILITY",
+        "HINWEIS & EIGENVERANTWORTUNG" to "NOTICE & OWN RESPONSIBILITY",
         "Persönliche KI-Coding- & System-Schwester für Linux" to "Personal AI coding & system sister for Linux",
         "CLAUDiA kann auf deinen Wunsch Shell-Befehle ausführen, Dateien anlegen und ändern und sich mit lokalen oder entfernten Klonen sowie mit KI-APIs von Drittanbietern verbinden." to "On your request CLAUDiA can run shell commands, create and change files, and connect to local or remote clones and to third-party AI APIs.",
         "Lege vorher Backups wichtiger Daten an." to "Back up important data beforehand.",

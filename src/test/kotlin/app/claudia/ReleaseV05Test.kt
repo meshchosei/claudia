@@ -39,6 +39,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 
 /** Erste öffentliche Version v0.5: Versionsnummer überall, einmaliger Erststart-Splash, „Über“ mit Update-Prüfung. */
 class ReleaseV05Test {
@@ -167,5 +169,36 @@ class ReleaseV05Test {
         onNodeWithContentDescription(ABOUT_DIALOG).assertExists()
         assertEquals("Link im Dialog und Hinweis über dem Gespräch", 2,
             onAllNodes(androidx.compose.ui.test.hasContentDescription(UPDATE_OPEN)).fetchSemanticsNodes().size)
+    }
+    /** Layout des Start-Hinweises: farbige Kopfzeile mit Balken, zentriertes Branding, Kontur-Knöpfe Beenden (links) · Verstanden & starten (rechts). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun splashLayoutCenteredBrandingAndCalmButtons() = runDesktopComposeUiTest(width = 900, height = 760) {
+        setContent { ClaudiaTheme(false) { StartDisclaimer(onAccept = {}, onQuit = {}) } }
+        waitForIdle()
+        fun box(d: String) = onNodeWithContentDescription(d, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val card = box(DISCLAIMER_CARD)
+        val mid = (card.left + card.right) / 2
+        // Kopfzeile: Titel in Bauhaus-Rot, links 4-dp-Balken
+        onNodeWithContentDescription(app.claudia.ui.CARD_BAR + app.claudia.ui.DISCLAIMER_TITLE).assertExists()
+        onNodeWithText("HINWEIS & EIGENVERANTWORTUNG").assertExists()
+        // Banner, Signet, Name, Untertitel und Striche mittig
+        listOf(box(app.claudia.ui.DISCLAIMER_BANNER), box(app.claudia.ui.Signet.CONTENT_DESCRIPTION), box(app.claudia.ui.DISCLAIMER_STRIPES),
+            onNodeWithText("CLAUDiA v0.5").fetchSemanticsNode().boundsInRoot,
+            onNodeWithText("Persönliche KI-Coding- & System-Schwester für Linux").fetchSemanticsNode().boundsInRoot).forEach { r ->
+            assertTrue("mittig: $r / $mid", kotlin.math.abs((r.left + r.right) / 2 - mid) < 3f)
+        }
+        val banner = box(app.claudia.ui.DISCLAIMER_BANNER); val signet = box(app.claudia.ui.Signet.CONTENT_DESCRIPTION); val stripes = box(app.claudia.ui.DISCLAIMER_STRIPES)
+        assertTrue("Reihenfolge Banner → Signet → Striche", banner.bottom <= signet.top && signet.bottom <= stripes.top)
+        // drei Striche Rot · Gelb · Blau
+        val px = onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_STRIPES, useUnmergedTree = true).captureToImage().toPixelMap()
+        val third = px.width / 3
+        assertEquals(listOf(app.claudia.ui.BauhausLight.red, app.claudia.ui.BauhausLight.yellow, app.claudia.ui.BauhausLight.blue).map { it.value },
+            listOf(third / 2, third + third / 2, 2 * third + third / 2).map { px[it, px.height / 2].copy(alpha = 1f).value })
+        // Knöpfe: Beenden links, Verstanden & starten rechts, gleich hoch
+        val quit = box(app.claudia.ui.DISCLAIMER_QUIT); val ok = box(app.claudia.ui.DISCLAIMER_ACCEPT_ID)
+        assertTrue(quit.right < ok.left); assertTrue(kotlin.math.abs(quit.height - ok.height) < 1f)
+        assertTrue("rechtsbündig", card.right - ok.right < 40f)
+        app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.EN
+        try { assertEquals("NOTICE & OWN RESPONSIBILITY", app.claudia.i18n.tr("HINWEIS & EIGENVERANTWORTUNG")) } finally { app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.DE }
     }
 }

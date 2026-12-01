@@ -81,11 +81,15 @@ const val CARD_STRIPE_ID = "Kartenbalken"
 @Composable
 fun BauhausCard(title: String, color: Color, modifier: Modifier = Modifier, barKey: String? = title, onTitleClick: (() -> Unit)? = null,
                 trailing: (@Composable RowScope.() -> Unit)? = null, contentPadding: Dp = 12.dp,
+                /** Titel farbig hervorheben (z. B. in der Balkenfarbe); null = Textfarbe. */
+                titleColor: Color? = null,
                 content: (@Composable ColumnScope.() -> Unit)?) {
     val b = LocalBauhaus.current
     // Feiner Rahmen, ruhige Fläche; Kopf und Inhalt durch eine dünne Linie getrennt
     Column(modifier.fillMaxWidth().border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
-        BauhausBar(color, barKey = barKey, onClick = onTitleClick, trailing = trailing) { Text(title, style = LocalTextStyle.current) }
+        BauhausBar(color, barKey = barKey, onClick = onTitleClick, trailing = trailing) {
+            Text(title, style = LocalTextStyle.current.let { s -> if (titleColor != null) s.copy(color = titleColor) else s })
+        }
         content?.let {
             Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
             Column(Modifier.fillMaxWidth().padding(contentPadding), content = it)
