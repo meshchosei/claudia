@@ -773,6 +773,11 @@ internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     }
 }
 
+/** Kennungen der Zeilen-Buttons externer MCP-Server (für Tests). */
+const val MCP_EDIT = "MCP bearbeiten "
+const val MCP_DELETE = "MCP löschen "
+const val MCP_DELETE_CONFIRM = "MCP-Löschen bestätigen"
+
 @Composable
 internal fun McpServersCard(app: Claudia) {
     val b = LocalBauhaus.current
@@ -781,6 +786,7 @@ internal fun McpServersCard(app: Claudia) {
     var tokenFor by remember { mutableStateOf<String?>(null) }
     /** Dialog „MCP-Server“: null = zu, "" = neuer Server, sonst Name des bearbeiteten Servers. */
     var editFor by remember { mutableStateOf<String?>(null) }
+    var deleteFor by remember { mutableStateOf<String?>(null) }
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
         Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
@@ -793,12 +799,13 @@ internal fun McpServersCard(app: Claudia) {
                 Text(s.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> tr("verbunden · {0} Werkzeuge", s.tools.size); McpRegistry.Status.NEEDS_TOKEN -> tr("Token nötig"); else -> tr("nicht erreichbar") },
                     fontSize = 12.sp, color = b.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("✎", fontSize = 13.sp, modifier = Modifier.clickable { editFor = s.name }.padding(horizontal = 4.dp).semantics { contentDescription = tr("Bearbeiten") })
-                if (app.mcp.isConfigured(s.name))
-                    Text("✕", fontSize = 12.sp, color = b.muted, modifier = Modifier.clickable { scope.launch { app.mcp.removeServer(s.name) } }.padding(horizontal = 4.dp)
-                        .semantics { contentDescription = if (app.mcp.isBuiltIn(s.name)) tr("Standardadresse wiederherstellen") else tr("Entfernen") })
             }
             Text(s.url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted)
+            // Jeder Eintrag gleich: Bearbeiten und – nach Bestätigung – dauerhaft Löschen
+            Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RowButton(tr("Bearbeiten"), MCP_EDIT + s.name) { editFor = s.name }
+                RowButton(tr("Löschen"), MCP_DELETE + s.name, color = b.red) { deleteFor = s.name }
+            }
             if (s.status == McpRegistry.Status.NEEDS_TOKEN) Row {
                 if (s.name == "meshchosei") TextButton(onClick = { if (app.mcp.importMeshchoseiToken()) scope.launch { app.mcp.refresh() } }) { Text(tr("Token aus meshchōsei übernehmen"), fontSize = 12.sp) }
                 TextButton(onClick = { tokenFor = s.name }) { Text(tr("Token eingeben"), fontSize = 12.sp) }
@@ -808,6 +815,13 @@ internal fun McpServersCard(app: Claudia) {
         OutlinedButton(onClick = { editFor = "" }, shape = Square, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
             Text(tr("+ MCP-Server (URL & Token)"), fontSize = 12.sp, maxLines = 1)
         }
+    }
+    deleteFor?.let { name ->
+        AlertDialog(onDismissRequest = { deleteFor = null }, shape = Square, title = { Text(tr("MCP-Server löschen")) },
+            text = { Text(tr("MCP-Server ‚{0}‘ wirklich löschen? (Adresse und Token werden entfernt)", name)) },
+            confirmButton = { TextButton(onClick = { deleteFor = null; scope.launch { app.mcp.removeServer(name) } },
+                modifier = Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }) { Text(tr("Löschen"), fontWeight = FontWeight.Bold, color = b.red) } },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(tr("Abbrechen")) } })
     }
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }

@@ -234,8 +234,10 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
    `search_history(query)` schlägt darin gezielt nach.
 
 ## Externe MCP-Server
-Bekannte lokale Server (meshchōsei auf `127.0.0.1:47913`) werden automatisch geprüft. Weitere in
-`~/.config/claudia/config.properties`: `mcp.<name>.url=…` und `mcp.<name>.token=…`.
+Alle externen MCP-Server stehen in `~/.config/claudia/config.properties` (`mcp.server.<name>.url=…`, `mcp.server.<name>.token=…`)
+und sind gleichwertig: In „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)“ hat jeder Eintrag **Bearbeiten** und
+**Löschen** (nach Bestätigung, dauerhaft). meshchōsei (`127.0.0.1:47913`) wird nur beim allerersten Start einmal als Vorlage
+eingetragen (`mcp_defaults_initialized=true`); gelöscht kommt es nie von selbst zurück.
 
 ## Klone (Schwestern), LAN & Internet
 Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLAUDiAs, die einander Teilaufträge geben.

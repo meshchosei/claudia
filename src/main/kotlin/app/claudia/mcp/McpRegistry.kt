@@ -18,10 +18,23 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Externe MCP-Server: bekannte lokale Adressen (z. B. meshchōsei auf 127.0.0.1:47913) werden automatisch geprüft,
- * weitere stehen in der Konfiguration (`mcp.<name>.url`). Status: verbunden, Token nötig, nicht erreichbar.
+ * Externe MCP-Server – ausschließlich die Einträge der Konfiguration (`mcp.server.<name>.url`), alle gleichwertig und
+ * löschbar. meshchōsei (127.0.0.1:47913) wird nur einmal als Vorlage eingetragen ([TEMPLATES], Merker
+ * `mcp_defaults_initialized=true`); ein gelöschter Server kommt nie von selbst zurück. Status: verbunden, Token nötig, nicht erreichbar.
  */
 class McpRegistry(private val http: Http, private val config: Config) {
+    init { seedTemplates() }
+
+    /**
+     * Erststart-Vorlage: [TEMPLATES] einmalig als normale Einträge speichern (auch beim Umstieg von älteren Versionen,
+     * in denen meshchōsei fest eingebaut war) und den Merker setzen – danach nie wieder.
+     */
+    private fun seedTemplates() {
+        if (config[DEFAULTS_FLAG] == "true") return
+        TEMPLATES.forEach { (n, u) -> if (config.serverUrl(n) == null) config.setServerUrl(n, u) }
+        config[DEFAULTS_FLAG] = "true"
+    }
+
     enum class Status { CONNECTED, NEEDS_TOKEN, OFFLINE }
     data class Server(val name: String, val url: String, val status: Status, val tools: List<McpClient.RemoteTool> = emptyList(), val note: String? = null)
 
@@ -41,11 +54,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
         try { c.callTool(tool, args) } catch (e: Exception) { (e.message ?: "Fehler") to true }
     }
 
-    private fun candidates(): List<Pair<String, String>> {
-        val known = KNOWN.toMutableList()
-        config.externalServers().forEach { (n, v) -> known.removeAll { it.first == n }; known += n to v.first }
-        return known
-    }
+    private fun candidates(): List<Pair<String, String>> = config.externalServers().map { (n, v) -> n to v.first }
 
     /** Alle Kandidaten prüfen (initialize + tools/list). */
     suspend fun refresh(): List<Server> = withContext(Dispatchers.IO) {
@@ -64,9 +73,6 @@ class McpRegistry(private val http: Http, private val config: Config) {
     }
 
     fun setToken(name: String, token: String) { config.setServerToken(name, token.trim()) }
-
-    /** Eingebauter Server ([KNOWN])? Er lässt sich umstellen (URL/Token), aber nicht ganz entfernen. */
-    fun isBuiltIn(name: String): Boolean = KNOWN.any { it.first == name }
 
     /** Hat der Nutzer diesen Server selbst eingetragen (bzw. die eingebaute Adresse geändert)? */
     fun isConfigured(name: String): Boolean = config.serverUrl(name) != null
@@ -103,10 +109,12 @@ class McpRegistry(private val http: Http, private val config: Config) {
         return refresh().firstOrNull { it.name == name } ?: probe
     }
 
-    /** Eintrag entfernen; ein eingebauter Server fällt auf seine Standardadresse zurück. */
+    /** Eintrag dauerhaft entfernen (URL und Token) – auch meshchōsei bleibt danach gelöscht. */
     suspend fun removeServer(name: String): List<Server> {
         config.removeServer(name)
+        config[DEFAULTS_FLAG] = "true"
         clients.remove(name)
+        _servers.value = _servers.value.filter { it.name != name }
         return refresh()
     }
 
@@ -171,7 +179,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
         override val name = "mcp_add_server"
         override val description = "Bindet einen externen MCP-Server dauerhaft ein (z. B. meshchōsei Android im WLAN: http://192.168.178.163:47913/mcp) " +
             "mit Bearer-Token und listet danach seine Werkzeuge; diese sind anschließend über mcp_call nutzbar. Gleicher Name ersetzt den " +
-            "bisherigen Eintrag (\"meshchosei\" ersetzt die Standardadresse 127.0.0.1:47913). Der Nutzer bestätigt."
+            "bisherigen Eintrag. Der Nutzer bestätigt."
         override val parameters = params(
             "name" to str("Kurzer Servername: Kleinbuchstaben, Ziffern, - und _, z. B. meshchosei-android"),
             "url" to str("MCP-Endpunkt, z. B. http://192.168.178.163:47913/mcp"),
@@ -182,7 +190,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
             val n = args.optString("name").trim(); val u = args.optString("url").trim()
             validate(n, u)?.let { throw IllegalArgumentException(it) }
             val t = args.optString("token", "").trim()
-            val replaces = config.serverUrl(n) ?: KNOWN.firstOrNull { it.first == n }?.second
+            val replaces = config.serverUrl(n)
             return ConfirmRequest(name, tr("MCP-Server einbinden: {0} → {1}", n, u),
                 listOfNotNull(
                     tr("Token: {0}", if (t.isEmpty()) tr("keins") else maskToken(t)),
@@ -208,7 +216,9 @@ class McpRegistry(private val http: Http, private val config: Config) {
         /** Token für Anzeigen kürzen: erste 4 und letzte 4 Zeichen. */
         fun maskToken(t: String): String = if (t.length <= 10) "•".repeat(t.length) else t.take(4) + "…" + t.takeLast(4)
 
-        /** Automatisch geprüfte lokale MCP-Server. */
-        val KNOWN = listOf("meshchosei" to "http://127.0.0.1:47913/mcp")
+        /** Erststart-Vorlage (einmalig eingetragen, danach ein ganz normaler, löschbarer Eintrag). */
+        val TEMPLATES = listOf("meshchosei" to "http://127.0.0.1:47913/mcp")
+        /** Merker in config.properties: Vorlagen sind angelegt – gelöschte Server werden nie wieder ergänzt. */
+        const val DEFAULTS_FLAG = "mcp_defaults_initialized"
     }
 }

@@ -64,7 +64,7 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     /**
      * Externe MCP-Server (Name → URL, Token): `mcp.server.<name>.url` / `mcp.server.<name>.token`. Ältere Einträge
      * `mcp.<name>.url` / `mcp.<name>.token` werden weiter gelesen; das neue Schema hat Vorrang. Ein Eintrag mit dem Namen
-     * `meshchosei` ersetzt die eingebaute Adresse 127.0.0.1:47913 (z. B. meshchōsei Android im WLAN).
+     * Alle Einträge sind gleichwertig und löschbar (meshchosei ist nur eine einmalige Erststart-Vorlage).
      */
     fun externalServers(): List<Pair<String, Pair<String, String?>>> {
         val names = p.stringPropertyNames().filter { it.startsWith("mcp.") && it.endsWith(".url") }
@@ -88,7 +88,7 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     }
     /** Server samt Token dauerhaft speichern (neues Schema). */
     fun setServer(name: String, url: String, token: String?) { setServerUrl(name, url); setServerToken(name, token) }
-    /** Eintrag entfernen (beide Schemata). Eingebaute Server erscheinen danach wieder mit ihrer Standardadresse. */
+    /** Eintrag entfernen (beide Schemata) – dauerhaft, auch für die frühere Vorlage meshchosei. */
     fun removeServer(name: String) {
         listOf("mcp.server.$name.url", "mcp.server.$name.token", "mcp.$name.url", "mcp.$name.token").forEach { if (this[it] != null) this[it] = null }
     }

@@ -42,7 +42,8 @@ class McpExternalServerTest {
     }
     @After fun tearDown() = remote.shutdown()
 
-    private fun freshConfig(dir: File = tmp.newFolder()) = Config(dir)
+    /** Ohne Erststart-Vorlage (meshchosei), damit nur die Einträge des Tests zählen. */
+    private fun freshConfig(dir: File = tmp.newFolder()) = Config(dir).apply { this[McpRegistry.DEFAULTS_FLAG] = "true" }
 
     @Test fun storesAndReadsWlanServerWithUrlAndToken() {
         val dir = tmp.newFolder("cfg")
@@ -98,7 +99,7 @@ class McpExternalServerTest {
         val (text, err) = reg.call("lan", "get_claudia_status", JSONObject())
         assertFalse(text, err); assertTrue(JSONObject(text).has("workspace"))
 
-        assertTrue(reg.isConfigured("lan")); assertFalse(reg.isBuiltIn("lan"))
+        assertTrue(reg.isConfigured("lan"))
         reg.removeServer("lan")
         assertTrue(reg.servers.value.none { it.name == "lan" })
     }
@@ -134,8 +135,8 @@ class McpExternalServerTest {
         try { tool.confirmation(JSONObject().put("name", "ok").put("url", "file:///etc/passwd")); org.junit.Assert.fail() } catch (_: IllegalArgumentException) {}
     }
 
-    @Test fun replacingTheBuiltInMeshchoseiAddressIsAnnounced() {
-        val reg = McpRegistry(JdkHttp(), freshConfig())
+    @Test fun replacingTheMeshchoseiAddressIsAnnounced() {
+        val reg = McpRegistry(JdkHttp(), Config(tmp.newFolder()))                 // Erststart: Vorlage meshchosei → 127.0.0.1:47913
         val tool = reg.agentTools().single { it.name == "mcp_add_server" }
         val req = tool.confirmation(JSONObject().put("name", "meshchosei").put("url", "http://192.168.178.163:47913/mcp").put("token", "abcdef0123456789"))!!
         assertTrue(req.detail.contains("127.0.0.1:47913"))
