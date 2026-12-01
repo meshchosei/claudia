@@ -59,14 +59,13 @@ import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 
-/** Zwischenablage (Tests ersetzen [sink]); true = übernommen. */
+/** Zwischenablage (Tests ersetzen [sink]); true = übernommen. Kopieren unter Linux über wl-copy/xclip, siehe [SystemClipboard]. */
 object Clip {
-    var sink: (String) -> Boolean = { text -> runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }.isSuccess }
+    var sink: (String) -> Boolean = { text -> SystemClipboard.DEFAULT.copy(text) }
     /** Text aus der System-Zwischenablage (null = leer/kein Text). */
     var source: () -> String? = { runCatching { Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String }.getOrNull() }
 }

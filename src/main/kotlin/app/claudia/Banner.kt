@@ -12,7 +12,7 @@ object Banner {
     }
 
     /** Start-Hinweis (Terminal und Dialog beim ersten Start). */
-    const val DISCLAIMER = "Nutzung auf eigene Verantwortung. CLAUDiA ist ein experimenteller KI-Agent: KI-Ausgaben können falsch " +
+    const val DISCLAIMER = "Nutzung auf eigene Verantwortung. CLAUDiA ist eine experimentelle KI-Schwester: KI-Ausgaben können falsch " +
         "sein – bitte kritisch prüfen. System- und Shell-Befehle sowie Dateiänderungen nur nach eigener Prüfung freigeben. " +
         "Keine Gewährleistung."
 

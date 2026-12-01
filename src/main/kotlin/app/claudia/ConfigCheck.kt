@@ -144,8 +144,8 @@ class ConfigChecker(
         private val FORMAT = mapOf(
             Claudia.ConfigKind.CATALOG_SOURCES to "Eine Quelle je Zeile: `status <url>` (JSON im Format von awesome-freellm-apis status.json) oder `readme <url>` (Markdown mit Tabelle). https:// oder file:///; # schaltet ab.",
             Claudia.ConfigKind.CLI_BACKENDS to "Eine Zeile je lokalem CLI-Programm: `Name | Modelle | Befehl`. Modelle kommagetrennt, `anzeige=wert` setzt `wert` für {model}. Platzhalter {model}, {prompt} (fehlt er: stdin), {dir} (Arbeitsordner). Aufruf ohne Shell; # schaltet ab. Das Programm soll nicht-interaktiv antworten und reinen Text ausgeben.",
-            Claudia.ConfigKind.MEMORY_GLOBAL to "Dauerhaftes globales Gedächtnis des Agenten: höchstens 40 kurze Stichpunkte `- …` (je ≤ 200 Zeichen), keine Geheimnisse; gilt für alle Projekte.",
-            Claudia.ConfigKind.MEMORY_PROJECT to "Dauerhaftes Projekt-Gedächtnis des Agenten: höchstens 40 kurze Stichpunkte `- …` (je ≤ 200 Zeichen) zu Regeln, Pfaden, Build-Befehlen, Entscheidungen; keine Geheimnisse.",
+            Claudia.ConfigKind.MEMORY_GLOBAL to "Dauerhaftes globales Gedächtnis von CLAUDiA: höchstens 40 kurze Stichpunkte `- …` (je ≤ 200 Zeichen), keine Geheimnisse; gilt für alle Projekte.",
+            Claudia.ConfigKind.MEMORY_PROJECT to "Dauerhaftes Projekt-Gedächtnis von CLAUDiA: höchstens 40 kurze Stichpunkte `- …` (je ≤ 200 Zeichen) zu Regeln, Pfaden, Build-Befehlen, Entscheidungen; keine Geheimnisse.",
         )
 
         fun prompt(kind: Claudia.ConfigKind, fileName: String, redacted: String, findings: List<Finding>): String = buildString {

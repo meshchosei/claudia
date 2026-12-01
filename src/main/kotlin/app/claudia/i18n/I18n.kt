@@ -327,9 +327,9 @@ object I18n {
         "Willkommen bei CLAUDiA {0}" to "Welcome to CLAUDiA {0}",
         "Verstanden – CLAUDiA starten" to "Understood – start CLAUDiA",
         "Beenden" to "Quit",
-        "Nutzung auf eigene Verantwortung. CLAUDiA ist ein experimenteller KI-Agent: KI-Ausgaben können falsch sein – bitte kritisch prüfen. " +
+        "Nutzung auf eigene Verantwortung. CLAUDiA ist eine experimentelle KI-Schwester: KI-Ausgaben können falsch sein – bitte kritisch prüfen. " +
             "System- und Shell-Befehle sowie Dateiänderungen nur nach eigener Prüfung freigeben. Keine Gewährleistung." to
-            "Use at your own risk. CLAUDiA is an experimental AI agent: AI output can be wrong – please review it critically. " +
+            "Use at your own risk. CLAUDiA is an experimental AI sister: AI output can be wrong – please review it critically. " +
             "Only approve system and shell commands and file changes after checking them yourself. No warranty.",
         "Arbeitsordner wählen" to "Choose workspace",
         // Systemhinweise im Gespräch

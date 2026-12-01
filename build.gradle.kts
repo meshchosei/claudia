@@ -3,7 +3,7 @@ import java.nio.file.Paths
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 /*
- * CLAUDiA v0.1 – persönlicher KI-Coding- & System-Agent für den Linux-Desktop (Compose for Desktop).
+ * CLAUDiA v0.2 – persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Compose for Desktop).
  * Bewusst schlank: LLM-Anbindung über java.net.http, MCP-Server über jdk.httpserver, JSON über org.json.
  */
 plugins {
@@ -11,7 +11,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.1"
+val appVersion = "0.2"
 group = "app.claudia"
 version = appVersion
 
@@ -56,7 +56,7 @@ compose.desktop {
             targetFormats(TargetFormat.Deb)
             packageName = "claudia"
             packageVersion = appVersion
-            description = "CLAUDiA – persönlicher KI-Coding- & System-Agent mit bidirektionalem MCP"
+            description = "CLAUDiA – persönliche KI-Coding- & System-Schwester mit bidirektionalem MCP"
             vendor = "CLAUDiA"
             // jlink: java.net.http (LLM), jdk.httpserver (MCP-Server), jdk.crypto.ec (HTTPS zu OpenRouter)
             modules("java.net.http", "jdk.httpserver", "jdk.crypto.ec", "jdk.unsupported", "java.naming", "java.sql", "java.management", "java.instrument")
@@ -74,7 +74,7 @@ compose.desktop {
     }
 }
 
-/** jpackage erzeugt claudia_0.1-1_amd64.deb → claudia_0.1_amd64.deb */
+/** jpackage erzeugt claudia_0.2-1_amd64.deb → claudia_0.2_amd64.deb */
 val renameDeb by tasks.registering {
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     doLast {
@@ -111,13 +111,13 @@ val finishDeb by tasks.registering {
             [Desktop Entry]
             Type=Application
             Name=CLAUDiA
-            GenericName=KI-Coding- & System-Agent
-            Comment=Persönlicher KI-Coding- & System-Agent mit bidirektionalem MCP
+            GenericName=KI-Coding- & System-Schwester
+            Comment=Persönliche KI-Coding- & System-Schwester mit bidirektionalem MCP
             Exec=/opt/claudia/bin/claudia
             Icon=claudia
             Terminal=false
             Categories=Development;
-            Keywords=KI;AI;LLM;MCP;Agent;Coding;Ollama;OpenRouter;
+            Keywords=KI;AI;LLM;MCP;Schwester;Coding;Ollama;OpenRouter;
             StartupWMClass=app-claudia-MainKt
             """.trimIndent() + "\n")
         val icon = project.file("packaging/claudia.png")

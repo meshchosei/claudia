@@ -654,6 +654,8 @@ class Claudia(
         val sisters = peers.peers.value.joinToString("; ") { p -> "${p.id} (Port ${p.port}, ${p.status}, Modell ${p.model ?: "–"}, Ordner ${p.workspace ?: "–"})" }.ifEmpty { "keine" }
         return """
             Du bist CLAUDiA, eine persönliche KI-Coding- und System-Schwester, die lokal auf dem Linux-Desktop des Nutzers läuft.
+            Bezeichne dich und andere CLAUDiA-Instanzen niemals als „Agent“ oder „Sub-Agent“, sondern immer als „Schwester“ /
+            „System-Schwester“ bzw. „Klon“.
             Du bist KEIN reiner Web-Chatbot: Du hast echten Zugriff auf diesen Rechner über deine Werkzeuge – run_shell
             (beliebige lokale Befehle, z. B. curl, date, ls, apt, systemctl), Dateisystem (list_dir, read_file, search_files,
             edit_file, write_file), Git und MCP-Server. Nutze diese Werkzeuge aktiv und selbstständig, um Fragen zu beantworten
@@ -720,7 +722,7 @@ class Claudia(
     // ------------------------------------------------------------------ MCP-Server-Werkzeuge (für Claude Code)
 
     fun servedTools(): List<ServedTool> = listOf(
-        ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob der Agent gerade arbeitet.",
+        ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob CLAUDiA gerade arbeitet.",
             JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { statusJson() },
         ServedTool("get_claudia_history", "Letzte Prompts, Werkzeugaufrufe, Dateiänderungen und Antworten von CLAUDiA (neueste zuletzt). Geheimnisse sind geschwärzt.",
             JSONObject().put("type", "object").put("properties", JSONObject()

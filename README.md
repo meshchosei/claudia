@@ -1,4 +1,4 @@
-# CLAUDiA v0.1
+# CLAUDiA v0.2
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -17,7 +17,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.1_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.2_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -130,7 +130,7 @@ kompakt unter dem Textfeld (✓ / ! / ✗ mit Zeilennummer, darunter die Einsch�
 verbesserte Datei vor, übernimmt **Vorschlag übernehmen** sie in den Editor (mit Rückgängig zurück; gespeichert wird erst mit
 Speichern). Vorschläge mit geschwärzten Stellen werden nicht angeboten, damit keine Keys verloren gehen.
 
-## Werkzeuge des Agenten
+## Werkzeuge von CLAUDiA
 Kleine lokale Modelle (z. B. `qwen2.5-coder:7b` über Ollama) liefern Werkzeugaufrufe oft als Text statt als `tool_calls`.
 Steht in der Antwort ein JSON-Objekt `{"name": "<Werkzeug>", "arguments": {…}}` – nackt, als ```` ```json ````-Block oder in
 `<tool_call>…</tool_call>` – und ist das Werkzeug bekannt, führt CLAUDiA es wie einen normalen Aufruf aus (mit derselben
@@ -148,7 +148,7 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
   im Prompt werden vorher geschwärzt; kostenpflichtige Modelle sind ausgeschlossen.
 
 - **`mcp_watch`** beobachtet ein lesendes MCP-Werkzeug über Zeit (z. B. meshchosei → `get_logs`, 15 Min alle 30 s) als
-  Hintergrundjob in CLAUDiA, speichert nur neue Einträge als JSONL und meldet sich am Ende automatisch – der Agent wertet dann aus.
+  Hintergrundjob in CLAUDiA, speichert nur neue Einträge als JSONL und meldet sich am Ende automatisch – CLAUDiA wertet dann aus.
 - **`analyze`** führt ein Python-Snippet zur Auswertung aus, abgeschottet per bubblewrap: kein Netz, Home/`/run`/`/tmp`
   ausgeblendet, Arbeitsordner nur lesend, beschreibbar nur der Scratch-Ordner. Ohne `bwrap` nur nach Bestätigung.
 - **Scratch-Ordner** `~/.cache/claudia/scratch` für Hilfsdateien und Zwischenergebnisse – lesen/schreiben ohne Rückfrage.
@@ -184,7 +184,7 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
 ## Gedächtnis (3 Stufen, token-sparsam)
 1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
    je höchstens 40 kurze Stichpunkte (älteste fallen weg, Geheimnisse geschwärzt). Beides steht kompakt im System-Prompt.
-   Der Agent pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
+   CLAUDiA pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
    Beide Dateien lassen sich über „Einstellungen → Klone & Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
 2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
    vollständig (ältere Werkzeug-Ergebnisse darin als Einzeiler); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
@@ -229,5 +229,5 @@ Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch)
 ```bash
 ./gradlew test          # Unit-Tests
 ./gradlew run           # starten
-./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.1_amd64.deb
+./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.2_amd64.deb
 ```
