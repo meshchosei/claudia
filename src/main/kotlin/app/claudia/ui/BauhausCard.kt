@@ -1,0 +1,112 @@
+package app.claudia.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/** Kennung der farbigen Titelleiste einer [BauhausCard] (Tests: `CARD_BAR + Titel`). */
+const val CARD_BAR = "Titelleiste: "
+
+/** Schrift aller Bauhaus-Titelleisten: fett, gesperrt, 12 sp. */
+val BarTitleStyle = TextStyle(fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp)
+
+/**
+ * Volle farbige Bauhaus-Titelleiste – genau wie im Cockpit: Hintergrund [color], kontraststarker Titel ([onColor]),
+ * rechts optionale Aktionen ([trailing], in Kontrastfarbe). Gemeinsam für Karten, Einstellungs-Abschnitte, Admin-Blöcke
+ * und Dialoge.
+ */
+@Composable
+fun BauhausBar(color: Color, modifier: Modifier = Modifier, barKey: String? = null, onClick: (() -> Unit)? = null,
+               trailing: (@Composable RowScope.() -> Unit)? = null, title: @Composable RowScope.() -> Unit) {
+    val fg = onColor(color)
+    Row(modifier.fillMaxWidth().background(color).let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
+        .let { m -> if (barKey != null) m.semantics { contentDescription = CARD_BAR + barKey } else m }
+        .heightIn(min = 28.dp).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalContentColor provides fg, LocalTextStyle provides LocalTextStyle.current.merge(BarTitleStyle).copy(color = fg)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { title() }
+            trailing?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { it() } }
+        }
+    }
+}
+
+/**
+ * Die eine Bauhaus-Karte: 2-dp-Rahmen, volle farbige [BauhausBar] oben, Inhalt darunter auf der Kartenfläche.
+ * [content] = null zeichnet nur die Leiste (eingeklappte Karte).
+ */
+@Composable
+fun BauhausCard(title: String, color: Color, modifier: Modifier = Modifier, barKey: String? = title, onTitleClick: (() -> Unit)? = null,
+                trailing: (@Composable RowScope.() -> Unit)? = null, contentPadding: Dp = 12.dp,
+                content: (@Composable ColumnScope.() -> Unit)?) {
+    val b = LocalBauhaus.current
+    Column(modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
+        BauhausBar(color, barKey = barKey, onClick = onTitleClick, trailing = trailing) { Text(title, style = LocalTextStyle.current) }
+        content?.let { Column(Modifier.fillMaxWidth().padding(contentPadding), content = it) }
+    }
+}
+
+/** Knopf auf einer farbigen Leiste: Rahmen und Schrift in der Kontrastfarbe von [bar]. */
+@Composable
+fun BarButton(text: String, bar: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val fg = onColor(bar)
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, border = BorderStroke(1.5.dp, fg.copy(alpha = if (enabled) 1f else 0.4f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = fg, disabledContentColor = fg.copy(alpha = 0.4f)),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp), modifier = modifier.heightIn(min = 32.dp)) {
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/**
+ * Dialog im Karten-Stil: dieselbe farbige Titelleiste wie [BauhausCard], darunter Text und rechtsbündig die Knöpfe.
+ * Parameter wie Material-`AlertDialog` (Austausch ohne Umbau); [color] = Farbe der Leiste (Standard: Akzent).
+ */
+@Composable
+fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
+                  dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null,
+                  text: (@Composable () -> Unit)? = null, color: Color? = null, @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = Square,
+                  maxWidth: Dp = 640.dp) {
+    val b = LocalBauhaus.current
+    val bar = color ?: b.accent
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(modifier.widthIn(min = 320.dp, max = maxWidth).border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
+            BauhausBar(bar) { title?.invoke() ?: Text("") }
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
+                text?.let { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalContentColor provides MaterialTheme.colorScheme.onSurface) { it() } }
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
+            }
+        }
+    }
+}

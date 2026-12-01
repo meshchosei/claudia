@@ -183,29 +183,33 @@ private fun TopBar(app: Claudia) {
     val discovering by app.discovering.collectAsState()
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
+    val busy by app.busy.collectAsState()
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Signet: geometrischer C-Ring mit Akzentpunkt
+    // Vollflächiger Bauhaus-Kopf in der Primärfarbe der Palette (bei Bedarf abgedunkelt, damit weiße Schrift trägt)
+    val bar = topBarColor(b)
+    val fg = onColor(bar)
+    Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Signet unverändert (C-Ring + Akzentpunkt) auf eigener Papierfläche – so bleiben Form und Farben exakt erhalten
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SignetMark(24.dp)
+            Box(Modifier.background(b.paper).padding(4.dp)) { SignetMark(24.dp) }
             Spacer(Modifier.width(10.dp))
-            Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp)
-            Text("  v${app_version()}", fontSize = 11.sp, color = b.muted)
+            Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.5.sp, color = fg)
+            Text("  v${app_version()}", fontSize = 11.sp, color = fg.copy(alpha = 0.85f))
         }
         Spacer(Modifier.width(24.dp))
-        // Modell-Leiste: ein Umschalter für alle erkannten Modelle
-        Box(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().border(2.dp, b.line, Square).clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+        // Modell-Leiste: kompakt (340–500 dp) auf eigener Fläche – innen hell bzw. dunkel lesbar wie bisher
+        Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
                 Text(model?.let { "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
                     it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
                     ?: if (discovering) tr("Suche Modelle …") else tr("Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen"),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
-                Text("▾", fontSize = 14.sp)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
-            DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = 620.dp)) {
+            DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste)
               val menuScroll = rememberScrollState()
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
@@ -213,13 +217,12 @@ private fun TopBar(app: Claudia) {
                 ModelGroups(models, down, excluded).forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
+                        // Zweizeilig: 1. vollständiger Name (bricht weich um, nie abgeschnitten), 2. Anbieter · Zugang · alle Kennzeichen
                         DropdownMenuItem(text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }) {
                                 Text(if (m.key in down) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (m.key in down) b.muted else Color.Unspecified, maxLines = 1, softWrap = false)
-                                if (!m.local) Text("  ${tr(m.provider.label)}", fontSize = 11.sp, color = b.muted, maxLines = 1, softWrap = false)
-                                if (!m.tools) Text(tr("  ohne Werkzeuge"), fontSize = 11.sp, color = b.red, maxLines = 1, softWrap = false)
-                                m.badges.forEach { badge -> Badge(badge) }
+                                    color = if (m.key in down) b.muted else Color.Unspecified, softWrap = true)
+                                ModelInfoRow(m)
                             }
                         }, onClick = { app.selectModel(m); open = false })
                     }
@@ -237,13 +240,58 @@ private fun TopBar(app: Claudia) {
               }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        TextButton(onClick = { scope.launch { app.discoverModels() } }, enabled = !discovering) { Text(if (discovering) tr("Suche …") else tr("↻ Modelle")) }
-        // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (auch F1)
-        OutlinedButton(onClick = { app.openHelp() }, shape = Square, contentPadding = PaddingValues(horizontal = 10.dp),
-            modifier = Modifier.height(34.dp).semantics { contentDescription = HELP_BUTTON }) { Text("?", fontWeight = FontWeight.Black, fontSize = 15.sp) }
+        Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
+        // Frei gewordener Platz: kompakte Aktionen auf der Farbleiste
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), bar, Modifier.semantics { contentDescription = REFRESH_MODELS }, enabled = !discovering) { scope.launch { app.discoverModels() } }
+            BarButton(tr("Neuer Chat"), bar, Modifier.semantics { contentDescription = NEW_CHAT }, enabled = !busy) { app.newChat() }
+            // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (auch F1)
+            BarButton(tr("? Hilfe / Handbuch"), bar, Modifier.semantics { contentDescription = HELP_BUTTON }) { app.openHelp() }
+        }
     }
 }
+
+/** Zweite Zeile eines Modell-Eintrags: Anbieter · Zugang, „ohne Werkzeuge“ und alle Kennzeichen – umbrechend statt abgeschnitten. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ModelInfoRow(m: LlmModel) {
+    val b = LocalBauhaus.current
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(modelInfoLine(m), fontSize = 11.sp, color = b.muted, modifier = Modifier.align(Alignment.CenterVertically))
+        if (!m.tools) Text(tr("  ohne Werkzeuge"), fontSize = 11.sp, color = b.red, modifier = Modifier.align(Alignment.CenterVertically))
+        m.badges.forEach { badge -> Badge(badge) }
+    }
+}
+
+/** Kennungen der Kopfleiste (Tests, Barrierefreiheit). */
+const val TOP_BAR = "Kopfleiste"
+const val MODEL_FIELD = "Modell-Auswahl"
+const val MODEL_ITEM = "Modell-Eintrag "
+const val NEW_CHAT = "Neuer Chat"
+const val REFRESH_MODELS = "Modelle neu suchen"
+val MODEL_FIELD_MIN = 340.dp
+val MODEL_FIELD_MAX = 500.dp
+val MODEL_MENU_MIN_WIDTH = 520.dp
+val MODEL_MENU_MAX_WIDTH = 760.dp
+
+/**
+ * Farbe der Kopfleiste: Primärfarbe der Palette (Bauhaus-Rot …). Ist sie zu hell für weiße Schrift (z. B. im Dunkel-
+ * Modus aufgehellt), wird sie schrittweise abgedunkelt – höchstens um 40 %, danach entscheidet [onColor].
+ */
+fun topBarColor(b: Bauhaus): Color = deepBar(b.red)
+
+/** [color] so weit abdunkeln (höchstens 40 %), dass weiße Schrift darauf trägt – für große Overlay- und Kopfleisten. */
+fun deepBar(color: Color): Color {
+    var c = color
+    var t = 0f
+    while (c.luminance() > 0.179f && t < 0.4f) { t += 0.05f; c = androidx.compose.ui.graphics.lerp(color, Color.Black, t) }
+    return c
+}
+
+/** Anbieter · Zugang (lokal / CLI / anonym / mit Key / kostenpflichtig). */
+fun modelInfoLine(m: LlmModel): String = listOf(tr(m.provider.label), when {
+    m.local -> tr("lokal"); m.cli -> tr("CLI"); m.anonymous -> tr("anonym"); !m.free -> tr("kostenpflichtig"); else -> tr("mit Key")
+}).joinToString(" · ")
 
 private fun app_version() = app.claudia.AppVersion.NAME
 
@@ -693,36 +741,23 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
     // Auf-/Zuklappen je Karte ([key] bleibt stabil, auch wenn sich der Titel z. B. durch eine Anzahl ändert)
     var open by remember(key) { mutableStateOf(alert || initiallyOpen) }
     LaunchedEffect(alert, alertKey) { if (alert) open = true }
-    Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().background(color).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(key) + title.removePrefix(key), fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, color = onColor(color), modifier = Modifier.weight(1f))
-            trailing?.invoke()
-            Text(if (open) "▲" else "▼", fontSize = 11.sp, color = onColor(color),
-                modifier = Modifier.semantics { contentDescription = (if (open) tr("Einklappen: ") else tr("Ausklappen: ")) + tr(key) }
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
-                    .padding(start = 6.dp))
-        }
-        if (open) Column(Modifier.padding(12.dp), content = content)
-    }
+    BauhausCard(tr(key) + title.removePrefix(key), color, barKey = key, onTitleClick = { open = !open }, trailing = {
+        trailing?.invoke()
+        Text(if (open) "▲" else "▼", fontSize = 11.sp, color = onColor(color),
+            modifier = Modifier.semantics { contentDescription = (if (open) tr("Einklappen: ") else tr("Ausklappen: ")) + tr(key) }
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
+                .padding(start = 6.dp))
+    }, content = if (open) content else null)
 }
 
 /** true = [Card] zeichnet sich als großer Abschnitt (Einstellungs-Overlay). */
 val LocalCardSection = androidx.compose.runtime.staticCompositionLocalOf { false }
 
-/** Abschnitt im Einstellungs-Overlay: Bauhaus-Balken links, Titel, Inhalt immer sichtbar. */
+/** Abschnitt im Einstellungs-Overlay: dieselbe volle farbige Titelleiste wie im Cockpit ([BauhausCard]), Inhalt immer sichtbar. */
 @Composable
 fun SectionBlock(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, content: @Composable ColumnScope.() -> Unit) {
-    val b = LocalBauhaus.current
-    Column(Modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface).semantics { contentDescription = "$SECTION_PREFIX${tr(key)}" }) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(color.copy(alpha = 0.14f)), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(6.dp).fillMaxHeight().background(color))
-            Text(tr(key) + title.removePrefix(key), fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp))
-            // „↻“ & Co. in Kartenfarbe-auf-Farbe sind hier auf hellem Grund – in Textfarbe zeigen
-            trailing?.let { t -> CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides b.ink) { Box(Modifier.padding(end = 8.dp)) { t() } } }
-        }
-        Column(Modifier.padding(16.dp), content = content)
-    }
+    BauhausCard(tr(key) + title.removePrefix(key), color, Modifier.semantics { contentDescription = "$SECTION_PREFIX${tr(key)}" }, barKey = key,
+        trailing = trailing?.let { t -> { t() } }, contentPadding = 16.dp, content = content)
 }
 
 /** Präfix der Barrierefreiheits-Kennung eines Abschnitts im Einstellungs-Overlay. */
@@ -823,7 +858,7 @@ internal fun McpServersCard(app: Claudia) {
         }
     }
     deleteFor?.let { name ->
-        AlertDialog(onDismissRequest = { deleteFor = null }, shape = Square, title = { Text(tr("MCP-Server löschen")) },
+        BauhausDialog(onDismissRequest = { deleteFor = null }, shape = Square, color = b.red, title = { Text(tr("MCP-Server löschen")) },
             text = { Text(tr("MCP-Server ‚{0}‘ wirklich löschen? (Adresse und Token werden entfernt)", name)) },
             confirmButton = { TextButton(onClick = { deleteFor = null; scope.launch { app.mcp.removeServer(name) } },
                 modifier = Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }) { Text(tr("Löschen"), fontWeight = FontWeight.Bold, color = b.red) } },
@@ -831,7 +866,7 @@ internal fun McpServersCard(app: Claudia) {
     }
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
+        BauhausDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
             text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
             confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text(tr("Speichern")) } },
             dismissButton = { TextButton(onClick = { tokenFor = null }) { Text(tr("Abbrechen")) } })
@@ -856,7 +891,7 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
     var result by remember { mutableStateOf<McpRegistry.Server?>(null) }
     val effectiveToken = token.ifBlank { if (editing) app.config.serverToken(existing) ?: "" else "" }
     val problem = app.mcp.validate(name.trim(), url.trim())
-    AlertDialog(onDismissRequest = { if (!busy) onClose() }, shape = Square,
+    BauhausDialog(onDismissRequest = { if (!busy) onClose() }, shape = Square,
         title = { Text(if (editing) tr("MCP-Server „{0}“ ändern", existing) else tr("MCP-Server hinzufügen")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(420.dp)) {
@@ -900,7 +935,7 @@ internal fun EditRemoteDialog(app: Claudia, r: RemoteInstance, onClose: () -> Un
     var host by remember { mutableStateOf(r.host) }
     var port by remember { mutableStateOf(r.port.toString()) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onClose, shape = Square, title = { Text(tr("Klon „{0}“ bearbeiten", r.name)) },
+    BauhausDialog(onDismissRequest = onClose, shape = Square, title = { Text(tr("Klon „{0}“ bearbeiten", r.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(380.dp)) {
                 OutlinedTextField(host, { host = it.trim(); error = null }, label = { Text(tr(REMOTE_HOST)) }, placeholder = { Text("127.0.0.1") },
@@ -1341,7 +1376,7 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
     var checked by remember(e.name) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var confirmDelete by remember(e.name) { mutableStateOf(false) }
     val p = e.peer
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, shape = Square,
+    if (confirmDelete) BauhausDialog(onDismissRequest = { confirmDelete = false }, shape = Square, color = b.red,
         title = { Text(tr("Klon löschen")) },
         text = { Text(tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
         confirmButton = {
@@ -1473,8 +1508,8 @@ private fun ConfirmDialog(app: Claudia) {
     val b = LocalBauhaus.current
     val p by app.pending.collectAsState()
     val (req, _) = p ?: return
-    AlertDialog(onDismissRequest = {}, shape = Square,
-        title = { Text(if (req.critical) tr("⚠ Kritische Aktion bestätigen") else tr("Aktion bestätigen"), color = if (req.critical) b.red else MaterialTheme.colorScheme.onSurface) },
+    BauhausDialog(onDismissRequest = {}, shape = Square, color = if (req.critical) b.red else b.accent, maxWidth = 720.dp,
+        title = { Text(if (req.critical) tr("⚠ Kritische Aktion bestätigen") else tr("Aktion bestätigen")) },
         text = {
             Column {
                 Text(tr(req.summary), fontWeight = FontWeight.Bold)
@@ -1514,8 +1549,8 @@ const val DISCLAIMER_ACCEPT = "Verstanden – CLAUDiA starten"
 @Composable
 fun StartDisclaimer(onAccept: () -> Unit, onQuit: () -> Unit) {
     val b = LocalBauhaus.current
-    AlertDialog(onDismissRequest = {}, shape = Square,
-        title = { Text(tr("Willkommen bei CLAUDiA {0}", app.claudia.AppVersion.NAME), fontWeight = FontWeight.Bold) },
+    BauhausDialog(onDismissRequest = {}, shape = Square, maxWidth = 720.dp,
+        title = { Text(tr("Willkommen bei CLAUDiA {0}", app.claudia.AppVersion.NAME)) },
         text = {
             Column {
                 // Banner ungebrochen und einfarbig in Monospace; zu breit → waagerecht scrollen statt umbrechen

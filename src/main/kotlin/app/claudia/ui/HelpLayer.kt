@@ -83,18 +83,17 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeHelp(); true } else false }
         .focusRequester(focus).focusable()
         .semantics { contentDescription = HELP_LAYER }) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(6.dp).fillMaxHeight().background(b.blue))
+        val bar = deepBar(b.blue)
+        Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = CARD_BAR + "HILFE" }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(tr("HILFE"), fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp)
-                Text(tr("Alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch"), fontSize = 11.sp, color = b.muted)
+                Text(tr("HILFE"), style = BarTitleStyle.copy(fontSize = 13.sp), color = onColor(bar))
+                Text(tr("Alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch"), fontSize = 11.sp, color = onColor(bar).copy(alpha = 0.8f))
             }
+            // Suchfeld auf eigener heller/dunkler Fläche – auf der Farbleiste gut lesbar
             OutlinedTextField(query, { query = it }, singleLine = true, shape = Square, colors = fieldColors(),
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Suchen …"), fontSize = 12.sp) },
-                modifier = Modifier.width(260.dp).padding(vertical = 4.dp).semantics { contentDescription = HELP_SEARCH })
-            Button(onClick = { app.closeHelp() }, shape = Square, contentPadding = PaddingValues(horizontal = 16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
-                modifier = Modifier.padding(horizontal = 10.dp).semantics { contentDescription = HELP_CLOSE }) { Text(tr("Fertig"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                modifier = Modifier.width(260.dp).padding(vertical = 6.dp).background(MaterialTheme.colorScheme.surface).semantics { contentDescription = HELP_SEARCH })
+            BarButton(tr("Fertig"), bar, Modifier.padding(horizontal = 10.dp).semantics { contentDescription = HELP_CLOSE }) { app.closeHelp() }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.weight(1f).fillMaxWidth()) {

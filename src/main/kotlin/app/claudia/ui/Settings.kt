@@ -195,16 +195,15 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
         .focusRequester(focus).focusable()
         .semantics { contentDescription = SETTINGS_LAYER }) {
         // Kopfzeile
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(6.dp).fillMaxHeight().background(b.accent))
-            Icon(Icons.Filled.Settings, contentDescription = null, tint = b.ink, modifier = Modifier.padding(start = 12.dp).size(18.dp))
+        // Volle farbige Bauhaus-Titelleiste wie bei allen Karten
+        val bar = deepBar(b.accent)
+        Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = CARD_BAR + "EINSTELLUNGEN" }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Settings, contentDescription = null, tint = onColor(bar), modifier = Modifier.padding(start = 12.dp).size(18.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(tr("EINSTELLUNGEN"), fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.2.sp)
-                Text(tr(page.title), fontSize = 11.sp, color = b.muted)
+                Text(tr("EINSTELLUNGEN"), style = BarTitleStyle.copy(fontSize = 13.sp), color = onColor(bar))
+                Text(tr(page.title), fontSize = 11.sp, color = onColor(bar).copy(alpha = 0.8f))
             }
-            Button(onClick = { app.closeSettings() }, shape = Square, contentPadding = PaddingValues(horizontal = 16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
-                modifier = Modifier.padding(end = 10.dp).semantics { contentDescription = SETTINGS_DONE }) { Text(tr("Fertig"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            BarButton(tr("Fertig"), bar, Modifier.padding(end = 10.dp).semantics { contentDescription = SETTINGS_DONE }) { app.closeSettings() }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.weight(1f).fillMaxWidth()) {
