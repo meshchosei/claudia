@@ -64,6 +64,48 @@ fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graph
     SettingsPage.CLONES -> Icons.Filled.Dns to b.red
     SettingsPage.SECURITY -> Icons.Filled.Security to b.green
 }
+/** Untertitel je Kategorie (zweite Zeile im Menü). */
+fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
+    SettingsPage.MODELS -> "Anbieter, Keys, Katalog, Erreichbarkeit"
+    SettingsPage.MCP -> "Eingehender Server & externe Server"
+    SettingsPage.CLONES -> "Klone, LAN, Gedächtnis, Setup"
+    SettingsPage.SECURITY -> "Freigaben & Regeln"
+}
+
+/** Linke Menü-Spalte (meshchōsei): Einträge oben, die dreifarbige Bauhaus-Linie unten am Rand. */
+@Composable
+fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.width(NAV_WIDTH).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), content = content)
+        TriLine(Modifier.fillMaxWidth())
+        Spacer(Modifier.height(2.dp))           // Platz für den 2-dp-Rahmen des Overlays – die Linie bleibt voll sichtbar
+    }
+}
+
+/**
+ * Zweizeiliger Menüpunkt: Icon links, Titel oben, kurzer Untertitel darunter. Aktiv = dezente Akzent-Hinterlegung (~15 %),
+ * Icon in seiner Bauhaus-Farbe, Titel fett in Akzentfarbe; inaktiv = ruhiges helles Icon, Titel in Textfarbe, grauer Untertitel.
+ */
+@Composable
+fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, subtitle: String, selected: Boolean,
+            desc: String, iconDesc: String? = null, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Row(Modifier.fillMaxWidth().background(if (selected) b.accent.copy(alpha = NAV_ACTIVE_ALPHA) else Color.Transparent)
+        .semantics { contentDescription = desc; this.selected = selected }.clickable(onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = if (selected) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            modifier = Modifier.size(20.dp).let { m -> if (iconDesc != null) m.semantics { contentDescription = iconDesc } else m })
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Black else FontWeight.Medium, color = if (selected) b.accent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+val NAV_WIDTH = 240.dp
+const val NAV_ACTIVE_ALPHA = 0.15f
+
 const val SETTINGS_NAV_ICON = "Kategorie-Icon: "
 
 /** Früherer Name – alle Kürzel laufen jetzt über [handleShortcut]. */
@@ -85,7 +127,6 @@ fun SettingsButton(app: Claudia) {
                 Icon(Icons.Filled.Settings, contentDescription = null, tint = b.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Einstellungen"), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = b.ink, modifier = Modifier.weight(1f))
-                Kbd(Shortcut.SETTINGS.keys, b.ink)
             }
         }
     }
@@ -222,20 +263,10 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.weight(1f).fillMaxWidth()) {
             // Linke Navigation
-            Column(Modifier.width(230.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical = 8.dp)) {
-                SettingsPage.values().forEachIndexed { i, p ->
-                    val sel = p == page
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(if (sel) b.accent.copy(alpha = 0.12f) else Color.Transparent)
-                        .semantics { contentDescription = SETTINGS_NAV_PREFIX + tr(p.title); selected = sel }.clickable { app.openSettings(p) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(4.dp).fillMaxHeight().background(if (sel) b.accent else Color.Transparent))
-                        // Farbiges Bauhaus-Icon je Kategorie (Blau, Gelb, Rot, Grün) – wie die meshchōsei-Seitenleiste
-                        val (icon, tint) = settingsNavIcon(p, b)
-                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(start = 12.dp).size(18.dp)
-                            .semantics { contentDescription = SETTINGS_NAV_ICON + p.name })
-                        Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (sel) b.accent else b.muted, modifier = Modifier.padding(start = 10.dp).width(18.dp))
-                        Text(tr(p.title), fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(vertical = 11.dp, horizontal = 4.dp))
-                    }
+            NavColumn {
+                SettingsPage.values().forEach { p ->
+                    val (icon, tint) = settingsNavIcon(p, b)
+                    NavItem(icon, tint, tr(p.title), tr(settingsNavSubtitle(p)), p == page, SETTINGS_NAV_PREFIX + tr(p.title), SETTINGS_NAV_ICON + p.name) { app.openSettings(p) }
                 }
             }
             Box(Modifier.width(2.dp).fillMaxHeight().background(b.line))

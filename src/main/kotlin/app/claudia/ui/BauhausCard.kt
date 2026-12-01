@@ -133,3 +133,22 @@ fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () ->
         }
     }
 }
+
+/** Kantige Ecken (4 dp) aller Kontur-Knöpfe (meshchōsei-Stil). */
+val CALM_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+
+/**
+ * Ruhiger kantiger Kontur-Knopf für Dialoge (meshchōsei): nie Vollfläche. [color] = Rahmen und Schrift (null = neutral in
+ * Textfarbe); [strong] = Hauptaktion (2-dp-Rahmen, zarte Tönung, fette Schrift).
+ */
+@Composable
+fun CalmButton(text: String, color: Color? = null, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = color ?: MaterialTheme.colorScheme.onSurface
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE,
+        border = BorderStroke(if (strong) 2.dp else 1.dp, c.copy(alpha = if (!enabled) 0.35f else if (color == null) 0.5f else 1f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = c, containerColor = if (strong && color != null) c.copy(alpha = 0.08f) else Color.Transparent,
+            disabledContentColor = c.copy(alpha = 0.4f)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), modifier = modifier.heightIn(min = 38.dp)) {
+        Text(text, fontWeight = if (strong) FontWeight.Black else FontWeight.Medium, maxLines = 1)
+    }
+}

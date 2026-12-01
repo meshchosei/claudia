@@ -282,11 +282,13 @@ val MODEL_MENU_MAX_WIDTH = 760.dp
 @Composable
 private fun QuietButton(text: String, desc: String, keys: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-        modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) {
-        Text(text, fontSize = 13.sp, maxLines = 1)
-        keys?.let { Spacer(Modifier.width(8.dp)); Kbd(it, MaterialTheme.colorScheme.onSurface) }
+    // Kürzel nur im Tooltip – keine Kästchen im Knopf
+    Tip(if (keys != null) "$text (${tr(keys)})" else text) {
+        OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+            modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) {
+            Text(text, fontSize = 13.sp, maxLines = 1)
+        }
     }
 }
 
@@ -412,7 +414,6 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
                 tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
             SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { app.newChat() }
-            Kbd(Shortcut.NEW_CHAT.keys, fg, Modifier.padding(start = 2.dp, end = 4.dp))
           }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
@@ -664,6 +665,25 @@ val SIDE_PANE_WIDTH = 248.dp
 const val COPYLEFT = "🄯 2026 AHGH"
 
 /** Design-Umschalter: Kontrast-Kreis = System, Sonne = Hell, Mond = Dunkel. */
+/** Quadratische Fuß-Kachel (26 dp, 4-dp-Ecken): aktiv = feiner Akzent-Rahmen und zarte Tönung, sonst kaum sichtbarer Rahmen. */
+@Composable
+private fun FooterTile(desc: String, selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val b = LocalBauhaus.current
+    Box(Modifier.size(26.dp).semantics { contentDescription = desc; this.selected = selected }
+        .border(if (selected) 1.5.dp else 1.dp, if (selected) b.accent else b.line.copy(alpha = 0.5f), CALM_SHAPE)
+        .background(if (selected) b.accent.copy(alpha = 0.12f) else Color.Transparent, CALM_SHAPE)
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+}
+
+/** Dreifarbige Bauhaus-Linie Rot · Gelb · Blau (3 dp hoch) – Abschluss von Seitenleisten und Navigation. */
+@Composable
+fun TriLine(modifier: Modifier = Modifier) {
+    val b = LocalBauhaus.current
+    Row(modifier.height(3.dp).semantics { contentDescription = TRI_LINE }) { listOf(b.red, b.yellow, b.blue).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) } }
+}
+const val TRI_LINE = "Bauhaus-Linie"
+val FOOTER_LINE_WIDTH = 150.dp
+
 val THEME_OPTIONS = listOf(
     Triple("SYSTEM", "System", androidx.compose.material.icons.Icons.Filled.Contrast),
     Triple("LIGHT", "Hell", androidx.compose.material.icons.Icons.Filled.LightMode),
@@ -707,24 +727,31 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
     val b = LocalBauhaus.current
     val dark = b.paper.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Ruhige quadratische Bauhaus-Kacheln (4-dp-Ecken, aktiv mit feinem Akzent-Rahmen) wie im meshchōsei-Menü-Fuß
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             THEME_OPTIONS.forEach { (k, l, icon) ->
                 val sel = theme == k
-                SmallIcon(icon, tr("Design: {0}", tr(l)), MaterialTheme.colorScheme.onBackground, size = 14.dp,
-                    alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel) { onTheme(k) }
+                Tip(tr(l)) {
+                    FooterTile(tr("Design: {0}", tr(l)), sel, { onTheme(k) }) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA), modifier = Modifier.size(14.dp))
+                    }
+                }
             }
-            // Sprache: zwei kleine Flaggen rechts daneben, etwas abgesetzt
+            // Sprache: Flaggen-Kacheln rechts daneben, etwas abgesetzt
             Spacer(Modifier.width(LANG_GAP))
             Lang.values().forEach { l ->
                 val sel = l == lang
                 Tip(l.label) {
-                    Box(Modifier.semantics { contentDescription = "Sprache: ${l.label}"; selected = sel }.clickable { onLang(l) }.padding(4.dp)) {
-                        Flag(l, Modifier.size(width = 18.dp, height = 12.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
+                    FooterTile("Sprache: ${l.label}", sel, { onLang(l) }) {
+                        Flag(l, Modifier.size(width = 16.dp, height = 11.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
                     }
                 }
             }
         }
-        Spacer(Modifier.height(2.dp))
+        // Dreifarbige Bauhaus-Abschlusslinie (Rot · Gelb · Blau)
+        Spacer(Modifier.height(3.dp))
+        TriLine(Modifier.width(FOOTER_LINE_WIDTH))
+        Spacer(Modifier.height(3.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Palette.values().forEach { p ->
                 val sel = p == palette
@@ -814,8 +841,8 @@ internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
         Text("↻", modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) {
-            Text(tr("Ordner wechseln …"), fontSize = 12.sp); Spacer(Modifier.width(6.dp)); Kbd(Shortcut.OPEN_FOLDER.keys)
+        Tip(tr("Ordner wechseln …") + " (" + tr(Shortcut.OPEN_FOLDER.keys) + ")") {
+            TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
         }
         if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
         git.forEach { g ->
@@ -878,16 +905,16 @@ internal fun McpServersCard(app: Claudia) {
     deleteFor?.let { name ->
         BauhausDialog(onDismissRequest = { deleteFor = null }, shape = Square, color = b.red, title = { Text(tr("MCP-Server löschen")) },
             text = { Text(tr("MCP-Server ‚{0}‘ wirklich löschen? (Adresse und Token werden entfernt)", name)) },
-            confirmButton = { TextButton(onClick = { deleteFor = null; scope.launch { app.mcp.removeServer(name) } },
-                modifier = Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }) { Text(tr("Löschen"), fontWeight = FontWeight.Bold, color = b.red) } },
-            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(tr("Abbrechen")) } })
+            confirmButton = { CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }, strong = true) {
+                deleteFor = null; scope.launch { app.mcp.removeServer(name) } } },
+            dismissButton = { CalmButton(tr("Abbrechen")) { deleteFor = null } })
     }
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
         BauhausDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
             text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
-            confirmButton = { TextButton(onClick = { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } }, enabled = t.isNotBlank()) { Text(tr("Speichern")) } },
-            dismissButton = { TextButton(onClick = { tokenFor = null }) { Text(tr("Abbrechen")) } })
+            confirmButton = { CalmButton(tr("Speichern"), b.blue, strong = true, enabled = t.isNotBlank()) { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } } },
+            dismissButton = { CalmButton(tr("Abbrechen")) { tokenFor = null } })
     }
     editFor?.let { McpServerDialog(app, it) { editFor = null } }
 }
@@ -932,14 +959,14 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
             }
         },
         confirmButton = {
-            Row {
-                TextButton(onClick = { busy = true; scope.launch { result = app.mcp.probe(name.trim(), url.trim(), effectiveToken); busy = false } },
-                    enabled = !busy && problem == null) { Text(if (busy) tr("Teste…") else tr("Testen")) }
-                TextButton(onClick = { busy = true; scope.launch { app.mcp.addServer(name.trim(), url.trim(), effectiveToken); busy = false; onClose() } },
-                    enabled = !busy && problem == null) { Text(tr("Speichern"), fontWeight = FontWeight.Bold) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CalmButton(if (busy) tr("Teste…") else tr("Testen"), enabled = !busy && problem == null) {
+                    busy = true; scope.launch { result = app.mcp.probe(name.trim(), url.trim(), effectiveToken); busy = false } }
+                CalmButton(tr("Speichern"), b.blue, strong = true, enabled = !busy && problem == null) {
+                    busy = true; scope.launch { app.mcp.addServer(name.trim(), url.trim(), effectiveToken); busy = false; onClose() } }
             }
         },
-        dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Abbrechen")) } })
+        dismissButton = { CalmButton(tr("Abbrechen"), enabled = !busy) { onClose() } })
 }
 
 const val REMOTE_HOST = "IP / Host"
@@ -966,12 +993,12 @@ internal fun EditRemoteDialog(app: Claudia, r: RemoteInstance, onClose: () -> Un
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            CalmButton(tr("Speichern"), LocalBauhaus.current.blue, Modifier.semantics { contentDescription = REMOTE_SAVE }, strong = true) {
                 runCatching { app.editRemote(r, host, port.toIntOrNull() ?: 0) }
                     .onSuccess { onClose() }.onFailure { error = tr(it.message ?: "Fehler") }
-            }, modifier = Modifier.semantics { contentDescription = REMOTE_SAVE }) { Text(tr("Speichern"), fontWeight = FontWeight.Bold) }
+            }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(tr("Abbrechen")) } })
+        dismissButton = { CalmButton(tr("Abbrechen")) { onClose() } })
 }
 
 /**
@@ -1376,7 +1403,7 @@ internal fun InstancesCard(app: Claudia) {
 @Composable
 internal fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
         border = androidx.compose.foundation.BorderStroke(1.5.dp, (color ?: b.muted).copy(alpha = if (enabled) 1f else 0.4f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color ?: MaterialTheme.colorScheme.onSurface),
         modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) { Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
@@ -1398,10 +1425,9 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
         title = { Text(tr("Klon löschen")) },
         text = { Text(tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
         confirmButton = {
-            Button(onClick = { confirmDelete = false; app.deleteClone(e) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)),
-                modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }) { Text(tr("Löschen"), fontWeight = FontWeight.Bold) }
+            CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }, strong = true) { confirmDelete = false; app.deleteClone(e) }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { Text(tr("Abbrechen")) } })
+        dismissButton = { CalmButton(tr("Abbrechen"), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { confirmDelete = false } })
     Spacer(Modifier.height(8.dp))
     Column(Modifier.fillMaxWidth().border(1.dp, (if (p != null) b.green else b.muted).copy(alpha = 0.5f)).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CLONE_ROW + e.name }) {
@@ -1545,16 +1571,15 @@ private fun ConfirmDialog(app: Claudia) {
         // den Restplatz – lange Befehle kürzen sich dort, statt „Erlauben“ aus dem Dialog zu schieben
         confirmButton = {
             Row(Modifier.fillMaxWidth().semantics { contentDescription = CONFIRM_BUTTONS }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { app.answer(false) }, shape = Square) { Text(tr("Ablehnen")) }
-                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = Square, modifier = Modifier.weight(1f)) {
+                CalmButton(tr("Ablehnen")) { app.answer(false) }
+                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line), modifier = Modifier.weight(1f)) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(tr("Für diese Aufgabe erlauben"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 else Spacer(Modifier.weight(1f))
-                Button(onClick = { app.answer(true) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = if (req.critical) b.red else b.accent, contentColor = onColor(if (req.critical) b.red else b.accent)),
-                    modifier = Modifier.semantics { contentDescription = CONFIRM_ALLOW }) { Text(tr("Erlauben"), maxLines = 1) }
+                CalmButton(tr("Erlauben"), if (req.critical) b.red else b.blue, Modifier.semantics { contentDescription = CONFIRM_ALLOW }, strong = true) { app.answer(true) }
             }
         })
 }
@@ -1722,5 +1747,5 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { OutlinedButton(onClick = onClose, shape = Square) { Text(tr("Schließen")) } })
+        confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
 }

@@ -149,7 +149,7 @@ springen direkt in die passende Kategorie.
 der Schwester und MCP-Werkzeuge (live aus der laufenden App), Kommandozeile, Dateien & Orte und das komplette
 [`HANDBUCH.md`](HANDBUCH.md) – mit einer Suche über alles. `Esc` schließt.
 
-| Taste | Wirkung (das Kürzel steht dezent im zugehörigen Knopf) |
+| Taste | Wirkung (das Kürzel steht im Tooltip des zugehörigen Knopfs) |
 |---|---|
 | `F1` | Hilfe / Handbuch öffnen bzw. schließen |
 | `F2` | Einstellungen öffnen bzw. schließen |

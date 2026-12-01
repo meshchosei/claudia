@@ -33,7 +33,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Einheitliches Tastatur-Konzept: F1, F2, Strg+N, Strg+O, Strg+R, Esc – wirksam, im Knopf angezeigt, in Hilfe und Handbuch. */
+/** Einheitliches Tastatur-Konzept: F1, F2, Strg+N, Strg+O, Strg+R, Esc – wirksam, in Tooltips, Hilfe und Handbuch (keine Kästchen in Knöpfen). */
 class ShortcutsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -103,8 +103,9 @@ class ShortcutsTest {
         val c = claudia()
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        listOf("F1", "F2", "Strg+N", "Strg+O", "Strg+R").forEach { onNodeWithText(it, useUnmergedTree = true).assertExists() }
-        onNodeWithText("Strg+,", useUnmergedTree = true).assertDoesNotExist()
+        // keine Kürzel-Kästchen in den Knöpfen (Kürzel stehen in Tooltips, Hilfe und Handbuch)
+        listOf("F1", "F2", "Strg+N", "Strg+O", "Strg+R", "Strg+,").forEach { onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
+        onNodeWithText("? Hilfe", useUnmergedTree = true).assertExists(); onNodeWithText("↻ Modelle", useUnmergedTree = true).assertExists()
         // Hilfe-Abschnitt und Handbuch nennen alle Kürzel
         val keys = Help.SHORTCUTS.map { it.key }
         Shortcut.entries.forEach { assertTrue(it.keys, it.keys in keys) }

@@ -1,5 +1,12 @@
 package app.claudia.ui
 
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,15 +105,10 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.width(230.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical = 8.dp)) {
+            NavColumn {
                 titles.forEachIndexed { i, t ->
-                    val sel = i == tab && query.isBlank()
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(if (sel) b.blue.copy(alpha = 0.12f) else Color.Transparent)
-                        .semantics { contentDescription = HELP_NAV + t; selected = sel }.clickable { tab = i; query = "" },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(4.dp).fillMaxHeight().background(if (sel) b.blue else Color.Transparent))
-                        Text(t, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp))
-                    }
+                    val (icon, tint, sub) = helpNavItem(i, titles.size, b)
+                    NavItem(icon, tint, t, tr(sub), i == tab && query.isBlank(), HELP_NAV + t) { tab = i; query = "" }
                 }
             }
             Box(Modifier.width(2.dp).fillMaxHeight().background(b.line))
@@ -128,6 +130,19 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
                     Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bauhausScrollbarStyle())
             }
         }
+    }
+}
+
+/** Icon, Bauhaus-Farbe und Untertitel der Hilfe-Abschnitte (Reihenfolge wie [Help.sections], zuletzt das Handbuch). */
+fun helpNavItem(i: Int, count: Int, b: Bauhaus): Triple<androidx.compose.ui.graphics.vector.ImageVector, Color, String> {
+    val I = androidx.compose.material.icons.Icons.Filled
+    return if (i == count - 1) Triple(I.MenuBook, b.blue, "Komplette Anleitung") else when (i) {
+        0 -> Triple(I.Terminal, b.red, "Eigene Makros & /help")
+        1 -> Triple(I.Keyboard, b.yellow, "F1, F2, Strg+N, Esc …")
+        2 -> Triple(I.Build, b.blue, "Was die Schwester kann")
+        3 -> Triple(I.Hub, b.yellow, "Für andere Programme")
+        4 -> Triple(I.Code, b.green, "Optionen & Headless")
+        else -> Triple(I.Folder, b.red, "Einstellungen & Daten")
     }
 }
 

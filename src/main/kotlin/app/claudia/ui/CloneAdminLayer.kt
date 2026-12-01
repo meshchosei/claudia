@@ -95,11 +95,9 @@ fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifie
     pending?.let { p ->
         BauhausDialog(onDismissRequest = { pending = null }, shape = Square, color = if (p.danger) b.red else b.accent, title = { Text(p.title) }, text = { Text(p.text) },
             confirmButton = {
-                Button(onClick = { pending = null; p.run() }, shape = Square,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (p.danger) b.red else b.accent, contentColor = onColor(if (p.danger) b.red else b.accent)),
-                    modifier = Modifier.semantics { contentDescription = ADMIN_CONFIRM }) { Text(p.label, fontWeight = FontWeight.Bold) }
+                CalmButton(p.label, if (p.danger) b.red else b.blue, Modifier.semantics { contentDescription = ADMIN_CONFIRM }, strong = true) { pending = null; p.run() }
             },
-            dismissButton = { TextButton(onClick = { pending = null }, modifier = Modifier.semantics { contentDescription = ADMIN_CANCEL }) { Text(tr("Abbrechen")) } })
+            dismissButton = { CalmButton(tr("Abbrechen"), modifier = Modifier.semantics { contentDescription = ADMIN_CANCEL }) { pending = null } })
     }
 
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
@@ -529,21 +527,17 @@ fun HandoverDialog(app: Claudia, onExit: () -> Unit, onCancel: () -> Unit) {
         confirmButton = {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics { contentDescription = HANDOVER_BUTTONS },
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCancel, enabled = !busy, shape = HANDOVER_SHAPE, modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_CANCEL }) {
-                    Text(tr("Abbrechen"), maxLines = 1)
-                }
+                CalmButton(tr("Abbrechen"), modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_CANCEL }, enabled = !busy) { onCancel() }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = { app.releaseMother(); onExit() }, enabled = !busy, shape = HANDOVER_SHAPE, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.ink),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = b.ink), modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_NONE }) {
                     Text(tr("Ohne Übergabe beenden"), maxLines = 1, fontWeight = FontWeight.Bold)
                 }
-                Button(onClick = {
-                    val id = pick ?: return@Button
+                CalmButton(tr("Übertragen & beenden"), b.red, Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_TRANSFER },
+                    strong = true, enabled = !busy && pick != null) {
+                    val id = pick ?: return@CalmButton
                     busy = true
                     scope.launch { runCatching { app.transferMother(id) }.onSuccess { onExit() }.onFailure { err = "✕ " + it.message; busy = false } }
-                }, enabled = !busy && pick != null, shape = HANDOVER_SHAPE, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)),
-                    modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_TRANSFER }) {
-                    Text(tr("Übertragen & beenden"), maxLines = 1, fontWeight = FontWeight.Bold)
                 }
             }
         })

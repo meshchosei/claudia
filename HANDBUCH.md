@@ -91,8 +91,10 @@ Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? H
 
 **Karten:** Alle Karten und Abschnitte – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben denselben
 ruhigen Kartenkopf im Stil von meshchōsei: neutrale Fläche mit feinem Rahmen, links ein vertikaler 4-dp-Farbbalken in
-Bauhaus-Blau, -Gelb, -Rot oder -Grün, daneben der Titel in Textfarbe, rechts die Aktionen. Die Einstellungs-Navigation
-zeigt farbige Icons je Kategorie.
+Bauhaus-Blau, -Gelb, -Rot oder -Grün, daneben der Titel in Textfarbe, rechts die Aktionen. Die linke Navigation in Einstellungen und
+Hilfe ist zweizeilig (Icon, Titel, kurzer Untertitel; aktiver Punkt dezent hinterlegt und eingefärbt) und endet unten mit
+der dreifarbigen Bauhaus-Linie Rot · Gelb · Blau. Design- und Sprachumschalter unten rechts sind quadratische Kacheln;
+alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
@@ -128,7 +130,7 @@ Verbesserungsvorschlag lässt sich übernehmen.
 
 ## 5. Tastenkürzel
 
-Jede Hauptaktion hat ein Kürzel; es steht dezent im zugehörigen Knopf. Die Kürzel wirken im ganzen Fenster.
+Jede Hauptaktion hat ein Kürzel; es erscheint im Tooltip des zugehörigen Knopfs. Die Kürzel wirken im ganzen Fenster.
 
 | Taste | Wirkung | Knopf |
 |---|---|---|
