@@ -1166,10 +1166,10 @@ internal fun InstancesCard(app: Claudia) {
     var editRemote by remember { mutableStateOf<RemoteInstance?>(null) }
     editRemote?.let { r -> EditRemoteDialog(app, r) { editRemote = null } }
     val entries = CloneList.of(peers, remotes, secure)
-    Card("CLAUDiA-KLONE (${entries.size + 1})", b.green, key = "CLAUDiA-KLONE", trailing = {
+    Card(cloneCardTitle(entries.size), b.green, key = "CLAUDiA-KLONE", trailing = {
         Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
-        Text(tr("Diese: {0} · Port {1}", app.instances.selfId, app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        MotherLine(app, 12.sp)
         if (entries.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
             "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
         entries.forEach { e -> CloneEntryRow(app, e) { editRemote = it } }

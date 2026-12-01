@@ -270,7 +270,8 @@ object I18n {
         "Hinzufügen" to "Add",
         // Instanzen & Netz
         "CLAUDiA-KLONE" to "CLAUDIA CLONES",
-        "Diese: {0} · Port {1}" to "This one: {0} · port {1}",
+        "Mutter (diese Instanz · Port {0})" to "Mother (this instance · Port {0})",
+        "{0} eingetragen, nicht verbunden" to "{0} registered, not connected",
         "Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello." to
             "No clone yet. Another CLAUDiA clone automatically takes the next free port ({0}) and appears here via claudia_hello.",
         "Port {0} · {1}" to "port {0} · {1}",

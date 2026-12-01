@@ -164,7 +164,7 @@ class LayoutAccentTest {
         listOf("ARBEITSORDNER & GIT", "MCP-SERVER", "CLAUDiA-KLONE", "EXTERNE HINWEISE").forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
         onNodeWithText("Bitte Tests ergänzen.").assertExists()
         onNodeWithText("Eingehend").assertExists()                                    // Status-Punkt des eingehenden Servers
-        onNodeWithText("Diese: ${c.instances.selfId} · Port ${c.server.actualPort}").assertExists()
+        onNodeWithText("Mutter (diese Instanz · Port ${c.server.actualPort})").assertExists()
         // keine Mini-Formulare mehr im Cockpit
         listOf("+ MCP-Server (URL & Token)", "Remote-Klon (IP : Port) hinzufügen", "ANBIETER", "JSON-Konfiguration kopieren").forEach { onNodeWithText(it, substring = true).assertDoesNotExist() }
         listOf(FREELLMAPI_SWITCH, AUTO_ALLOW_SWITCH, HEALTH_CHECK_NOW).forEach { onNodeWithContentDescription(it).assertDoesNotExist() }

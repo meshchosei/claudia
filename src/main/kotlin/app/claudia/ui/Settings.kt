@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
 import app.claudia.core.SetupBackup
 import app.claudia.peer.CloneBuild
+import app.claudia.peer.CloneList
 import app.claudia.peer.SecureClone
 import app.claudia.Claudia.SettingsPage
 import app.claudia.i18n.I18n
@@ -101,14 +102,29 @@ fun McpStatusCard(app: Claudia) {
     }
 }
 
-/** Klone im LAN: Anzahl & Status; Verwalten im Overlay. */
+/** Kartentitel: Anzahl ausschließlich anderer Instanzen (LAN-Schwestern, Remote-Klone, gebaute Klone) – nie die Mutter selbst. */
+fun cloneCardTitle(count: Int): String = "CLAUDiA-KLONE ($count)"
+
+/** Die eigene Instanz: jede CLAUDiA-Oberfläche, an der der Mensch arbeitet, ist die administrierende Mutter. */
+@Composable
+internal fun MotherLine(app: Claudia, size: androidx.compose.ui.unit.TextUnit) {
+    Text(tr("Mutter (diese Instanz · Port {0})", app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = size, fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { contentDescription = MOTHER_LINE })
+}
+const val MOTHER_LINE = "Mutter-Instanz"
+
+/** Klone: Anzahl & Status; Verwalten im Overlay. */
 @Composable
 fun ClonesStatusCard(app: Claudia) {
     val b = LocalBauhaus.current
     val peers by app.peers.peers.collectAsState()
     val found by app.lan.found.collectAsState()
-    Card("CLAUDiA-KLONE (${peers.size + 1})", b.green, key = "CLAUDiA-KLONE", initiallyOpen = true) {
-        Text(tr("Diese: {0} · Port {1}", app.instances.selfId, app.server.actualPort), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+    val remotes by app.remotes.list.collectAsState()
+    val secure by app.secureClones.list.collectAsState()
+    // gezählt werden nur andere Instanzen – nie die Mutter selbst
+    val clones = CloneList.of(peers, remotes, secure)
+    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true) {
+        MotherLine(app, 11.sp)
         if (peers.isEmpty()) Text(tr("Noch kein Klon verbunden."), fontSize = 11.sp, color = b.muted)
         peers.forEach { p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,6 +134,8 @@ fun ClonesStatusCard(app: Claudia) {
             Text("${p.kindLabel()} · " + tr("verbunden") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp, color = b.muted, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
         }
+        val offline = clones.count { !it.connected }
+        if (offline > 0) Text(tr("{0} eingetragen, nicht verbunden", offline), fontSize = 11.sp, color = b.muted)
         val unpaired = found.count { f -> peers.none { it.id == f.id } }
         if (unpaired > 0) Text(tr("{0} im LAN gefunden, nicht gekoppelt", unpaired), fontSize = 11.sp, color = b.yellow)
         EditLink(tr("Klone verwalten …")) { app.openSettings(SettingsPage.CLONES) }
