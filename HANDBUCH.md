@@ -93,7 +93,7 @@ farbige Bauhaus-Titelleiste mit kontraststarkem Titel und rechtsbündigen Aktion
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
 
-**Eingabe:** `Strg+Enter` sendet. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
+**Eingabe:** `Strg+Enter` sendet, `Esc` bricht eine laufende Antwort ab. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
 Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an:
 
 - Text, Code, Logs (bis 5 MB, ab 100 000 Zeichen gekürzt) gehen als markierte Blöcke mit.
@@ -105,7 +105,7 @@ Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & 
 Hinweise (`post_claudia_review`), CLAUDiA-Klone mit Mutter-Anzeige; unten Design (System/Hell/Dunkel), Paletten
 (Bauhaus, Tactical, Nordic, Stealth) und Sprache (DE/EN).
 
-**Einstellungen** (Zahnrad oder `Strg+,`) – großes Overlay mit vier Kategorien:
+**Einstellungen** (Zahnrad oder `F2`) – großes Overlay mit vier Kategorien:
 
 1. **Modelle & Katalog** – Hinweise der Modellsuche, Erreichbarkeits-Check, FreeLLMAPI-Gateway, Anbieter (Keys, an/aus,
    aufklappbare Modell-Listen mit Aktiv/Ausgeschlossen), eigener Endpunkt, Katalog-Quellen, CLI-Backends.
@@ -123,13 +123,18 @@ Verbesserungsvorschlag lässt sich übernehmen.
 
 ## 5. Tastenkürzel
 
-| Taste | Wirkung |
-|---|---|
-| `Strg+Enter` | Nachricht senden |
-| `Strg+,` | Einstellungen öffnen |
-| `F1` | Hilfe öffnen (auch „?“ oben rechts) |
-| `Esc` | Einstellungen, Hilfe, Admin-Overlay bzw. Editor schließen |
-| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
+Jede Hauptaktion hat ein Kürzel; es steht dezent im zugehörigen Knopf. Die Kürzel wirken im ganzen Fenster.
+
+| Taste | Wirkung | Knopf |
+|---|---|---|
+| `F1` | Hilfe / Handbuch öffnen bzw. schließen | „? Hilfe“ oben rechts |
+| `F2` | Einstellungen öffnen bzw. schließen | „Einstellungen“ im Cockpit |
+| `Strg+N` | Neuer Chat (Gespräch leeren, alte Sitzung ins Archiv) | Papierkorb in der GESPRÄCH-Leiste |
+| `Strg+O` | Arbeitsordner wechseln | „Ordner wechseln …“ in ARBEITSORDNER & GIT |
+| `Strg+R` | Modelle neu laden | „↻ Modelle“ oben rechts |
+| `Esc` | oberstes Overlay schließen (Editor → Admin → Hilfe → Einstellungen); ist keins offen: laufende Generierung abbrechen | – |
+| `Strg+Enter` | Nachricht senden | „Senden“ |
+| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle | – |
 | `Strg+S` | Editor: speichern |
 | `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
 
@@ -175,10 +180,10 @@ Aufruf: `/deb /mnt/bunker/`.
 
 ## 7. Eingebaute Hilfe
 
-**„?“** oben rechts oder **F1** öffnet die Hilfe über dem Gespräch (`Esc` oder „Fertig“ schließt). Abschnitte:
+**„? Hilfe“** oben rechts oder **F1** öffnet die Hilfe über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
 
 - **Eigene /befehle** – live aus den Befehlsordnern (Projekt-Befehle markiert).
-- **Tastenkürzel**.
+- **Tastenkürzel** – alle Kürzel mit Wirkung.
 - **Werkzeuge der Schwester** – alle Werkzeuge mit Kurzbeschreibung, direkt aus der laufenden App.
 - **MCP-Werkzeuge dieser Instanz (eingehend)** – was andere Programme über MCP aufrufen können.
 - **Kommandozeile** – alle Optionen wie bei `claudia --help`.

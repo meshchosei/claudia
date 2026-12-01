@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.claudia.ui.Signet
-import app.claudia.ui.settingsShortcut
+import app.claudia.ui.handleShortcut
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -51,9 +51,11 @@ fun main(args: Array<String>) {
     application {
         // Schließen der Mutter mit laufenden Schwestern → erst fragen (Übergabe oder ohne Mutter beenden)
         var askHandover by remember { mutableStateOf(false) }
+        // Ordnerwahl für Strg+O auf Fensterebene (wird gesetzt, sobald das Fenster steht)
+        var folderPicker by remember { mutableStateOf<(() -> java.io.File?)?>(null) }
         val quit = { app.shutdown(); exitApplication() }
         Window(onCloseRequest = { if (app.isMother && app.handoverCandidates().isNotEmpty()) askHandover = true else quit() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
-            onPreviewKeyEvent = { settingsShortcut(app, it) },
+            onPreviewKeyEvent = { handleShortcut(app, it, folderPicker) },
             state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))) {
             window.minimumSize = Dimension(1000, 640)
             var theme by remember { mutableStateOf(app.config.theme) }
@@ -64,10 +66,13 @@ fun main(args: Array<String>) {
                 if (showDisclaimer) StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; showDisclaimer = false },
                     onQuit = { app.shutdown(); exitApplication() })
                 if (askHandover) HandoverDialog(app, onExit = quit, onCancel = { askHandover = false })
-                ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = {
+                val pickFolder: () -> java.io.File? = {
                     val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
                     if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
-                }, palette = palette, onPalette = { palette = it; app.config.palette = it.name })
+                }
+                folderPicker = pickFolder
+                ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = pickFolder,
+                    palette = palette, onPalette = { palette = it; app.config.palette = it.name })
             }
         }
     }

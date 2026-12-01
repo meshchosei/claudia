@@ -149,7 +149,7 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundatio
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
                palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> settingsShortcut(app, e) }) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> handleShortcut(app, e, pickFolder) }) {
         TopBar(app)
         // Feine 2-dp-Bauhaus-Akzentlinie unter der ruhigen Kopfleiste
         Box(Modifier.fillMaxWidth().height(TOP_BAR_LINE).background(b.accent).semantics { contentDescription = TOP_BAR_ACCENT })
@@ -242,9 +242,9 @@ private fun TopBar(app: Claudia) {
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
         // Rechts: unaufdringliche, neutrale Kontur-Knöpfe (Neues Gespräch: Papierkorb in der GESPRÄCH-Titelleiste)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            QuietButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), REFRESH_MODELS, enabled = !discovering) { scope.launch { app.discoverModels() } }
-            // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (auch F1)
-            QuietButton(tr("? Hilfe"), HELP_BUTTON) { app.openHelp() }
+            QuietButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), REFRESH_MODELS, Shortcut.RELOAD_MODELS.keys, enabled = !discovering) { scope.launch { app.discoverModels() } }
+            // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
+            QuietButton(tr("? Hilfe"), HELP_BUTTON, Shortcut.HELP.keys) { app.openHelp() }
         }
     }
 }
@@ -275,11 +275,14 @@ val MODEL_MENU_MAX_WIDTH = 760.dp
 
 /** Ruhiger Kontur-Knopf der Kopfleiste: neutraler Rahmen, Schrift in Textfarbe – kein Farbfeld. */
 @Composable
-private fun QuietButton(text: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun QuietButton(text: String, desc: String, keys: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-        modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) { Text(text, fontSize = 13.sp, maxLines = 1) }
+        modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) {
+        Text(text, fontSize = 13.sp, maxLines = 1)
+        keys?.let { Spacer(Modifier.width(8.dp)); Kbd(it, MaterialTheme.colorScheme.onSurface) }
+    }
 }
 
 /** [color] so weit abdunkeln (höchstens 40 %), dass weiße Schrift darauf trägt – für große Overlay- und Kopfleisten. */
@@ -400,7 +403,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
                 tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
-            SmallIcon(Icons.Filled.DeleteSweep, tr(CLEAR_CHAT), fg, enabled = !busy) { app.newChat() }
+            SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { app.newChat() }
+            Kbd(Shortcut.NEW_CHAT.keys, fg, Modifier.padding(start = 2.dp, end = 4.dp))
         }
         UpdateHint(app)
         if (!started) {
@@ -800,7 +804,9 @@ internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
         Text("↻", color = onColor(b.blue), modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
+        TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) {
+            Text(tr("Ordner wechseln …"), fontSize = 12.sp); Spacer(Modifier.width(6.dp)); Kbd(Shortcut.OPEN_FOLDER.keys)
+        }
         if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
         git.forEach { g ->
             Spacer(Modifier.height(6.dp))

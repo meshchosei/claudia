@@ -129,7 +129,7 @@ Karten – Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe
 Die schmale rechte Spalte ist ein ruhiges **Live-Cockpit** mit kompakten Status-Karten: Arbeitsordner & Git-Branch (mit
 „Ordner wechseln“), MCP-Server (eingehend + externe, mit Status-Punkten), externe Hinweise (nur wenn vorhanden) und
 CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 2026 AHGH`. Oben der Knopf **Einstellungen**
-(Zahnrad, auch `Strg+,`) öffnet ein großes, zweispaltiges Overlay über dem Gespräch – links die Kategorien, rechts der Inhalt:
+(Zahnrad, auch `F2`) öffnet ein großes, zweispaltiges Overlay über dem Gespräch – links die Kategorien, rechts der Inhalt:
 1. **Modelle & Katalog** – Anbieter-Keys, FreeLLMAPI (Schalter, URL, Token), Erreichbarkeits-Check (★), Katalog-Quellen und
    CLI-Backends im großen Editor, eigener Endpunkt.
 2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
@@ -146,12 +146,15 @@ springen direkt in die passende Kategorie.
 der Schwester und MCP-Werkzeuge (live aus der laufenden App), Kommandozeile, Dateien & Orte und das komplette
 [`HANDBUCH.md`](HANDBUCH.md) – mit einer Suche über alles. `Esc` schließt.
 
-| Taste | Wirkung |
+| Taste | Wirkung (das Kürzel steht dezent im zugehörigen Knopf) |
 |---|---|
+| `F1` | Hilfe / Handbuch öffnen bzw. schließen |
+| `F2` | Einstellungen öffnen bzw. schließen |
+| `Strg+N` | Neuer Chat |
+| `Strg+O` | Arbeitsordner wechseln |
+| `Strg+R` | Modelle neu laden |
+| `Esc` | oberstes Overlay schließen – sonst laufende Generierung abbrechen |
 | `Strg+Enter` | senden |
-| `Strg+,` | Einstellungen |
-| `F1` | Hilfe |
-| `Esc` | Einstellungen, Hilfe, Admin-Overlay bzw. Editor schließen |
 | `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
 
 **Eigene /slash-Befehle (Makros):** Textdateien `<name>.md` oder `<name>.txt` in `~/.config/claudia/commands/` (global) bzw.

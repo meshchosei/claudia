@@ -12,11 +12,7 @@ object Help {
     data class Section(val title: String, val entries: List<Entry> = emptyList(), val block: String? = null)
 
     /** Tastenkürzel der Oberfläche. */
-    val SHORTCUTS = listOf(
-        Entry("Strg+Enter", "Nachricht senden"),
-        Entry("Strg+,", "Einstellungen öffnen"),
-        Entry("F1", "Hilfe öffnen (auch „?“ oben rechts)"),
-        Entry("Esc", "Einstellungen, Hilfe, Admin-Overlay bzw. Editor schließen"),
+    val SHORTCUTS = app.claudia.ui.Shortcut.entries.map { Entry(it.keys, it.action) } + listOf(
         Entry("/", "am Anfang der Eingabe: eigener Befehl, z. B. /review – /help listet alle"),
         Entry("Strg+S", "Editor: speichern"),
         Entry("Strg+Z / Strg+Y", "Editor: rückgängig / wiederholen (auch Strg+Umschalt+Z)"),

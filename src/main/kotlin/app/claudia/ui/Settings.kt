@@ -53,27 +53,23 @@ const val SETTINGS_LAYER = "Einstellungen"
 const val SETTINGS_DONE = "Fertig"
 const val SETTINGS_NAV_PREFIX = "Einstellungen: "
 
-/** Strg+, öffnet die Einstellungen (auch im Fenster registriert, siehe Main.kt). */
-fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean {
-    if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed) && e.key == Key.Comma) { app.closeHelp(); app.openSettings(); return true }
-    if (e.type == KeyEventType.KeyDown && e.key == Key.F1) { app.openHelp(); return true }
-    return false
-}
+/** Früherer Name – alle Kürzel laufen jetzt über [handleShortcut]. */
+fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean = handleShortcut(app, e)
 
 // ------------------------------------------------------------------ Cockpit (rechte Seitenleiste)
 
-/** Deutlicher Knopf oben rechts: Zahnrad + „Einstellungen“ (Strg+,). */
+/** Deutlicher Knopf oben rechts: Zahnrad + „Einstellungen“ (F2). */
 @Composable
 fun SettingsButton(app: Claudia) {
     val b = LocalBauhaus.current
-    Tip(tr("Einstellungen (Strg+,)")) {
-        Button(onClick = { app.openSettings() }, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    Tip(tr("Einstellungen ({0})", Shortcut.SETTINGS.keys)) {
+        Button(onClick = { if (app.settings.value != null) app.closeSettings() else app.openSettings() }, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             colors = ButtonDefaults.buttonColors(containerColor = b.ink, contentColor = b.paper),
             modifier = Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).semantics { contentDescription = SETTINGS_BUTTON }) {
             Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(tr("Einstellungen"), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-            Text(tr("Strg+,"), fontSize = 10.sp, color = b.paper.copy(alpha = 0.7f))
+            Kbd(Shortcut.SETTINGS.keys, b.paper)
         }
     }
 }
