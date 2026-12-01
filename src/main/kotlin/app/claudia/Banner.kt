@@ -31,7 +31,8 @@ object Banner {
         |  --version    Banner und Version
         |  --selftest   gebündelte Java-Module prüfen (Exit-Code 0 = alles da)
         |  --headless   ohne Fenster als Hintergrund-Klon (MCP-Server, LAN-Discovery, LLM-Pool, delegate_task)
-        |    --port <n>   fester MCP-Port (belegt → Exit-Code 1); ohne: 47920, belegt → nächster freier
+        |    --port <n>   MCP-Port, belegt → nächster freier (bis +19); ohne: 47920..47929
+        |    --strict-port  genau den --port nutzen, belegt → Exit-Code 1
         |    --name <n>   Klon-Name/ID (z. B. mini-server)
         |    --local      nur 127.0.0.1 statt LAN
         |    --bind-all   abgesicherter Klon: auf allen Schnittstellen statt nur 127.0.0.1

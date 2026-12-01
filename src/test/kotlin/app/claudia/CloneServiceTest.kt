@@ -13,6 +13,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.Claudia.SettingsPage
 import app.claudia.core.Config
 import app.claudia.core.SecureLock
+import app.claudia.mcp.McpServer
 import app.claudia.llm.LlmDiscovery
 import app.claudia.peer.CloneBuild
 import app.claudia.peer.RemoteInstance
@@ -167,11 +168,15 @@ class CloneServiceTest {
         assertTrue(log.readText().contains("gestartet"))
     }
 
-    @Test fun fixedPortDoesNotFallBack() {
+    @Test fun explicitPortFallsBackOnlyStrictPortFails() {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { busy ->
             val fixed = claudia(port = busy.localPort, fixedPort = true)
-            assertEquals(listOf(busy.localPort), fixed.server.candidates)
-            assertFalse(fixed.startServer()); assertFalse(fixed.server.running)
+            assertEquals(McpServer.FALLBACK_SPAN, fixed.server.candidates.size)
+            assertTrue(fixed.startServer()); assertTrue(fixed.server.actualPort > busy.localPort)
+            val strict = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = busy.localPort, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+                discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }, lock = SecureLock.NONE, fixedPort = true, strictPort = true).also { apps += it }
+            assertEquals(listOf(busy.localPort), strict.server.candidates)
+            assertFalse(strict.startServer()); assertFalse(strict.server.running)
             val range = claudia(port = busy.localPort)
             assertTrue(range.server.candidates.size > 1)
             assertTrue(range.startServer()); assertTrue(range.server.actualPort != busy.localPort)

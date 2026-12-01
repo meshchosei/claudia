@@ -1,0 +1,18 @@
+#!/bin/sh
+# Beendet den aus diesem Ordner gestarteten abgesicherten CLAUDiA-Klon @PKG@ (SIGTERM, nach 10 s SIGKILL).
+# Läuft er als systemd-Dienst: sudo systemctl stop @PKG@
+D="$(cd "$(dirname "$0")" && pwd -P)"
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet @PKG@ 2>/dev/null; then
+  echo "@PKG@ läuft als systemd-Dienst – beenden mit: sudo systemctl stop @PKG@"
+fi
+PIDS="$(pgrep -f -- "$D/lib/" 2>/dev/null || true)"
+if [ -z "$PIDS" ]; then echo "@PKG@ läuft nicht (aus $D)"; exit 0; fi
+kill $PIDS 2>/dev/null || true
+i=0
+while [ $i -lt 20 ]; do
+  ALIVE=""; for p in $PIDS; do kill -0 "$p" 2>/dev/null && ALIVE="$ALIVE $p"; done
+  [ -z "$ALIVE" ] && { echo "@PKG@ beendet (PID $(echo $PIDS))"; exit 0; }
+  sleep 0.5; i=$((i + 1))
+done
+kill -9 $ALIVE 2>/dev/null || true
+echo "@PKG@ hart beendet (PID$ALIVE)"

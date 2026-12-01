@@ -267,7 +267,7 @@ val cloneArch: String = ((findProperty("cloneArch") as String?)?.trim()?.ifEmpty
 /** MCP-Port des Klons auf dem Server (systemd-Unit, Startvorschlag); `-PclonePort`. */
 val clonePort: Int = ((findProperty("clonePort") as String?)?.trim()?.ifEmpty { null } ?: "47920").toIntOrNull()?.takeIf { it in 1..65535 }
     ?: throw GradleException("clonePort: 1–65535")
-/** systemd-Unit `<pkg>.service` und `install-service.sh` aus den Vorlagen packaging/clone/<datei>.in (@PKG@, @NAME@, @PORT@). */
+/** systemd-Unit `<pkg>.service`, `install-service.sh`, `start.sh` und `stop.sh` aus den Vorlagen packaging/clone/<datei>.in (@PKG@, @NAME@, @PORT@). */
 val cloneService by tasks.registering {
     val out = layout.buildDirectory.dir("clone-extra")
     val templates = project.file("packaging/clone")
@@ -278,6 +278,8 @@ val cloneService by tasks.registering {
         fun render(t: String) = File(templates, t).readText().replace("@PKG@", pkgName).replace("@NAME@", cloneName ?: "claudia").replace("@PORT@", clonePort.toString())
         File(dir, "$pkgName.service").writeText(render("clone.service.in"))
         File(dir, "install-service.sh").apply { writeText(render("install-service.sh.in")); setExecutable(true, false) }
+        // start.sh (Hintergrund mit --daemon) und stop.sh für den Start ohne systemd
+        listOf("start.sh", "stop.sh").forEach { n -> File(dir, n).apply { writeText(render("$n.in")); setExecutable(true, false) } }
     }
 }
 val cloneLauncher by tasks.registering {
@@ -336,7 +338,7 @@ val cloneDist by tasks.registering(Tar::class) {
         }
         into("bin") { from(cloneLauncher); fileMode = "755".toInt(8) }
         from(cloneService) { include("*.service") }
-        from(cloneService) { include("install-service.sh"); fileMode = "755".toInt(8) }
+        from(cloneService) { include("install-service.sh", "start.sh", "stop.sh"); fileMode = "755".toInt(8) }
         if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }
 }

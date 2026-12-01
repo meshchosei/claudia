@@ -17,7 +17,7 @@ Aufruf: ./build-secure-clone.sh --name <name> [--expires never|1h|24h|7d|30d|<n>
   --arch      amd64 (mit gebündelter Java-Laufzeit, Rückfall System-Java) oder arm64 (System-Java ≥ 17)
   --deb       zusätzlich claudia-clone-<name>.deb (nur amd64)
   --out       Zielordner (Standard: ~/claudia-clones)
-  --port      MCP-Port des Klons auf dem Server (Standard 47920; systemd-Unit und Tunnel-Vorschlag)
+  --port      MCP-Port des Klons (Standard 47920 Server, lokal 47930+; start.sh, systemd-Unit, Tunnel-Vorschlag)
   --online    Gradle darf Abhängigkeiten laden (Standard: --offline)
   --dry-run   nur prüfen und den Plan zeigen, nichts bauen
 
@@ -102,6 +102,7 @@ if [ "$DEB" = 1 ]; then
   echo "PAKET: $OUT/${PKG}.deb"
 fi
 [ "$GENERATED" = 1 ] && echo "SCHLÜSSEL: ${SECRET}   (einmalig angezeigt – in CLAUDiA als Remote-Klon mit diesem Token eintragen)"
-echo "SERVER: tar xzf ${PKG}.tar.gz && ./${PKG}/bin/${PKG} --port ${PORT} --daemon"
+echo "SERVER: tar xzf ${PKG}.tar.gz && ./${PKG}/start.sh   (Port ${PORT}, belegt → nächster freier)"
+echo "STOPP: ./${PKG}/stop.sh"
 echo "DIENST: sudo ./${PKG}/install-service.sh --port ${PORT} && sudo systemctl enable --now ${PKG}"
 echo "TUNNEL: ssh -N -L 47950:127.0.0.1:${PORT} <nutzer>@<server>   → http://127.0.0.1:47950/mcp"

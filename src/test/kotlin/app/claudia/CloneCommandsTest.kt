@@ -51,12 +51,18 @@ class CloneCommandsTest {
     @Test fun commandTexts() {
         val srv = SecureClone("hetzner-1", secret, 0, "amd64", 47950, packages = listOf("$home/claudia-clones/claudia-clone-hetzner-1.tar.gz", "$home/claudia-clones/claudia-clone-hetzner-1.deb"))
         assertEquals(listOf("~/claudia-clones/claudia-clone-hetzner-1.tar.gz", "~/claudia-clones/claudia-clone-hetzner-1.deb"), srv.packagePaths())
-        assertEquals("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/bin/claudia-clone-hetzner-1 --port 47920 --daemon", srv.startCommand)
+        assertEquals("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh", srv.startCommand)
+        assertEquals("./claudia-clone-hetzner-1/stop.sh", srv.stopCommand)
         assertEquals("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", srv.sshCommand)
         assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1", srv.serviceCommand)
         val loc = SecureClone("testbox", secret, 0, "amd64", 47923, remotePort = 47923, local = true)
         assertEquals(listOf("~/claudia-clones/claudia-clone-testbox.tar.gz"), loc.packagePaths())               // ältere Einträge ohne Liste
-        assertEquals("./claudia-clone-testbox/bin/claudia-clone-testbox --port 47923 --daemon", loc.startCommand)
+        assertEquals("~/claudia-clones/claudia-clone-testbox/start.sh", loc.startCommand)
+        assertEquals("~/claudia-clones/claudia-clone-testbox/stop.sh", loc.stopCommand)
+        assertEquals("cd ~/claudia-clones && tar xzf claudia-clone-testbox.tar.gz", loc.unpackCommand)
+        // anderer Ausgabeordner → Befehle dort
+        val other = loc.copy(packages = listOf("/srv/out/claudia-clone-testbox.tar.gz"))
+        assertEquals("/srv/out/claudia-clone-testbox/start.sh", other.startCommand); assertEquals("cd /srv/out && tar xzf claudia-clone-testbox.tar.gz", other.unpackCommand)
         assertEquals("sudo ./claudia-clone-testbox/install-service.sh --port 47923 && sudo systemctl enable --now claudia-clone-testbox", loc.serviceCommand)
     }
 
@@ -71,24 +77,28 @@ class CloneCommandsTest {
         // Server-Klon: Paket (.tar.gz + .deb), Start, SSH-Tunnel, Dienst, Token
         onNodeWithText("~/claudia-clones/claudia-clone-hetzner-1.tar.gz").assertExists()
         onNodeWithText("~/claudia-clones/claudia-clone-hetzner-1.deb").assertExists()
-        onNodeWithText("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/bin/claudia-clone-hetzner-1 --port 47920 --daemon").assertExists()
+        onNodeWithText("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh").assertExists()
+        onNodeWithText("./claudia-clone-hetzner-1/stop.sh").assertExists()
         onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
         onNodeWithText("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1").assertExists()
         onNodeWithContentDescription(CLONE_COPY + "SSH-Tunnel: hetzner-1").performScrollTo().performClick(); waitForIdle()
         assertEquals("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", clip)
         onNodeWithContentDescription(CLONE_COPY + "Start: hetzner-1").performScrollTo().performClick(); waitForIdle()
-        assertTrue(clip!!.endsWith("--port 47920 --daemon"))
+        assertTrue(clip!!.endsWith("/start.sh"))
+        onNodeWithContentDescription(CLONE_COPY + "Stopp: hetzner-1").performScrollTo().performClick(); waitForIdle()
+        assertEquals("./claudia-clone-hetzner-1/stop.sh", clip)
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "hetzner-1").performScrollTo().performClick(); waitForIdle()
         assertEquals(secret, clip)
         // Lokal: direkter Start, Entpacken, kein SSH-Tunnel
-        onNodeWithText("./claudia-clone-testbox/bin/claudia-clone-testbox --port 47923 --daemon").assertExists()
+        onNodeWithText("~/claudia-clones/claudia-clone-testbox/start.sh").assertExists()
+        onNodeWithText("~/claudia-clones/claudia-clone-testbox/stop.sh").assertExists()
         onNodeWithText("cd ~/claudia-clones && tar xzf claudia-clone-testbox.tar.gz").assertExists()
         onNodeWithContentDescription(CLONE_CMD + "SSH-Tunnel: testbox").assertDoesNotExist()
         onNodeWithContentDescription(CLONE_COPY + "Paket: testbox").performScrollTo().performClick(); waitForIdle()
         assertEquals("~/claudia-clones/claudia-clone-testbox.tar.gz", clip)
         // zuklappbar
         onNodeWithContentDescription(CLONE_COMMANDS_TOGGLE + "claudia-clone-testbox").performScrollTo().performClick(); waitForIdle()
-        onNodeWithText("./claudia-clone-testbox/bin/claudia-clone-testbox --port 47923 --daemon").assertDoesNotExist()
+        onNodeWithText("~/claudia-clones/claudia-clone-testbox/start.sh").assertDoesNotExist()
     }
 
     @OptIn(ExperimentalTestApi::class)

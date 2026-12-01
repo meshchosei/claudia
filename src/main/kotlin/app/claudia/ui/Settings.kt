@@ -395,7 +395,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
             CloneBuild.Target.entries.forEach { t -> PickChip(tr(t.label), target == t, CLONE_TARGET + t.label) { target = t } }
         }
-        if (target == CloneBuild.Target.LOCAL) Text(tr("Test-Klon auf diesem Rechner: wird direkt mit 127.0.0.1:47921 … eingetragen und ist nach dem Start sofort verbunden."), fontSize = 11.sp, color = b.muted)
+        if (target == CloneBuild.Target.LOCAL) Text(tr("Test-Klon auf diesem Rechner: wird direkt mit 127.0.0.1:47930 … eingetragen und ist nach dem Start sofort verbunden."), fontSize = 11.sp, color = b.muted)
         Text(tr("Ziel-Architektur"), fontSize = 11.sp, color = b.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
             CloneBuild.ARCHS.forEach { a -> PickChip(a, arch == a, CLONE_ARCH + a) { arch = a; if (a != "amd64") deb = false } }
@@ -427,6 +427,7 @@ internal fun SecureCloneDetails(c: SecureClone, tokenAllowed: Boolean = true) {
         c.packagePaths().forEach { add(tr("Paket") to it) }
         if (c.local) add(tr("Entpacken") to c.unpackCommand)
         add(tr("Start") to c.startCommand)
+        add(tr("Stopp") to c.stopCommand)
         if (!c.local) add(tr("SSH-Tunnel") to c.sshCommand)
         add(tr("Dienst") to c.serviceCommand)
     }

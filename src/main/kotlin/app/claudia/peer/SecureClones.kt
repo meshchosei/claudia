@@ -24,15 +24,18 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
     /** Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). */
     val sshCommand: String get() = "ssh -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
-    /** Startbefehl auf dem Server. */
-    val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort --daemon"
-    /** Dauerhaft als systemd-Dienst (Unit und install-service.sh liegen im Paket). */
-    /** Lokaler Test-Klon: in ~/claudia-clones entpacken (einmal). */
-    val unpackCommand: String get() = "cd ~/claudia-clones && tar xzf $pkg.tar.gz"
-    /** Lokaler Test-Klon: direkt im Hintergrund starten – danach sofort verbunden. */
-    val localCommand: String get() = "./$pkg/bin/$pkg --port $localPort --daemon"
+    /** Ordner mit dem Paket (Anzeige mit ~), Standard ~/claudia-clones. */
+    val packageDir: String get() = packagePaths().first().substringBeforeLast('/', "~/claudia-clones")
+    /** Startbefehl auf dem Server: entpacken, `start.sh` (Hintergrund, `--daemon`; belegter Port → nächster freier). */
+    val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/start.sh"
+    /** Lokaler Test-Klon: neben dem Paket entpacken (einmal). */
+    val unpackCommand: String get() = "cd $packageDir && tar xzf $pkg.tar.gz"
+    /** Lokaler Test-Klon: im Hintergrund starten – Mutter findet ihn auch auf einem Ausweich-Port und verbindet sofort. */
+    val localCommand: String get() = "$packageDir/$pkg/start.sh"
     /** Startbefehl je Ziel: lokal direkt, Server mit Entpacken. */
     val startCommand: String get() = if (local) localCommand else serverCommand
+    /** Klon beenden (`stop.sh` im Paket; als systemd-Dienst: `systemctl stop`). */
+    val stopCommand: String get() = if (local) "$packageDir/$pkg/stop.sh" else "./$pkg/stop.sh"
     /** systemd-Dienst (Port nur, wenn er vom Standard 47920 abweicht). */
     val serviceCommand: String get() = "sudo ./$pkg/install-service.sh" + (if (remotePort != 47920) " --port $remotePort" else "") + " && sudo systemctl enable --now $pkg"
 
@@ -76,7 +79,7 @@ class SecureCloneStore(val file: File) {
     fun nextLocalPort(): Int = generateSequence(FIRST_LOCAL_PORT) { it + 1 }.first { p -> _list.value.none { it.localPort == p } }
 
     /**
-     * Port für einen lokalen Test-Klon ab [FIRST_DIRECT_PORT] (47921 …): nicht von anderen Klonen, nicht von [taken]
+     * Port für einen lokalen Test-Klon ab [FIRST_DIRECT_PORT] (47930 …): nicht von anderen Klonen, nicht von [taken]
      * (eigener Server, laufende Instanzen, Remote-Einträge) und gerade frei auf 127.0.0.1.
      */
     fun nextDirectPort(taken: Set<Int>, free: (Int) -> Boolean = ::portFree): Int =
@@ -92,7 +95,8 @@ class SecureCloneStore(val file: File) {
 
     companion object {
         const val FIRST_LOCAL_PORT = 47950
-        const val FIRST_DIRECT_PORT = 47921
+        /** Lokale abgesicherte Klone: 47930 … (getrennt von Mutter/Schwestern 47920..47929). */
+        const val FIRST_DIRECT_PORT = 47930
         fun portFree(p: Int): Boolean = runCatching { java.net.ServerSocket(p, 1, java.net.InetAddress.getLoopbackAddress()).close(); true }.getOrDefault(false)
     }
 }
@@ -105,8 +109,8 @@ object CloneBuild {
     const val SCRIPT = "build-secure-clone.sh"
     val ARCHS = listOf("amd64", "arm64")
 
-    /** Ziel: Server (SSH-Tunnel, lokaler Port 47950 …) oder lokal (Test-Klon direkt auf 127.0.0.1:47921 …). */
-    enum class Target(val label: String) { SERVER("Server (SSH-Tunnel 47950+)"), LOCAL("Lokal (direkt 47921+)") }
+    /** Ziel: Server (SSH-Tunnel, lokaler Port 47950 …) oder lokal (Test-Klon direkt auf 127.0.0.1:47930 …). */
+    enum class Target(val label: String) { SERVER("Server (SSH-Tunnel 47950+)"), LOCAL("Lokal (direkt 47930+)") }
 
     enum class Expiry(val label: String, val ms: Long) {
         NEVER("Unbegrenzt", 0), HOUR("1 Stunde", 3_600_000), DAY("24 Stunden", 86_400_000),

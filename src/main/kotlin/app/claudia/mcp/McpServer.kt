@@ -84,7 +84,9 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         val ok = if (lock.active) lock.check(header, now()) == SecureLock.Verdict.OK
             else authorized(header, token()) || extraTokens().any { authorized(header, it) }
         if (!ok) {
-            fail(from)
+            // Port-Suche der Mutter (lokal, markiert) zählt nicht als Token-Raten – sonst sperrte sie fremde Instanzen aus
+            val probe = ex.remoteAddress?.address?.isLoopbackAddress == true && ex.requestHeaders.getFirst(PROBE_HEADER) == "1"
+            if (!probe) fail(from)
             ex.responseHeaders.add("WWW-Authenticate", if (lock.quiet) "Bearer" else "Bearer realm=\"claudia\"")
             return send(ex, 401, """{"error":"unauthorized"}""")
         }
@@ -136,6 +138,19 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         const val DEFAULT_PORT = 47920
         /** Ports 47920..47929: bis zu zehn gleichzeitige CLAUDiA-Instanzen. */
         const val RANGE_SIZE = 10
+        /** `--port <n>` belegt → bis zu so viele Folgeports probieren (lokale Klone 47930 … 47949). */
+        const val FALLBACK_SPAN = 20
+        /** Kennzeichen der Klon-Port-Suche (nur von 127.0.0.1 wirksam). */
+        const val PROBE_HEADER = "X-Claudia-Probe"
+
+        /**
+         * Ausweich-Ports: [strict] (`--strict-port`) bzw. Port 0 → nur genau dieser; ausdrücklicher `--port` ([explicit]) →
+         * [FALLBACK_SPAN] Folgeports; sonst 47920..47929 für Mutter und Schwestern.
+         */
+        fun candidates(port: Int, explicit: Boolean = false, strict: Boolean = false): List<Int> = when {
+            strict || port == 0 -> listOf(port)
+            else -> (port until minOf(port + (if (explicit) FALLBACK_SPAN else RANGE_SIZE), 65536)).toList()
+        }
         /** Nach so vielen falschen Tokens in [FAIL_WINDOW_MS] wird ein Absender vorübergehend abgewiesen. */
         const val MAX_FAILURES = 20
         const val FAIL_WINDOW_MS = 10 * 60_000L

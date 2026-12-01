@@ -4,7 +4,7 @@
 Description=CLAUDiA abgesicherter Headless-Klon (@NAME@)
 After=network-online.target
 Wants=network-online.target
-# Dauerhaft kaputt (z. B. Port belegt): nach 5 Fehlstarts in 5 Minuten aufgeben statt endlos neu starten
+# Dauerhaft kaputt (z. B. alle Ausweich-Ports belegt): nach 5 Fehlstarts in 5 Minuten aufgeben statt endlos neu starten
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
@@ -17,7 +17,8 @@ Environment=HOME=/var/lib/@PKG@
 StateDirectory=@PKG@
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/@PKG@
-# Zeitlimit abgelaufen → Exit-Code 0 → kein Neustart; Absturz oder Port belegt → Neustart nach 10 s
+# Zeitlimit abgelaufen → Exit-Code 0 → kein Neustart; Absturz → Neustart nach 10 s. Port belegt → nächster freier
+# (bis +19); nur mit --strict-port Exit-Code 1.
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes

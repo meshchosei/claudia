@@ -100,8 +100,12 @@ class Claudia(
     val lock: SecureLock = EmbeddedSecurity.lock,
     /** Abgesicherter Klon: `--bind-all` = auf allen Schnittstellen statt nur 127.0.0.1. */
     private val bindAll: Boolean = false,
-    /** `--port` ausdrücklich angegeben: genau dieser Port, kein Ausweichen auf 47921 … */
+    /** `--port` ausdrücklich angegeben: belegt → nächster freie der folgenden [McpServer.FALLBACK_SPAN] Ports. */
     fixedPort: Boolean = false,
+    /** `--strict-port`: genau dieser Port, kein Ausweichen (belegt → Server startet nicht, Headless Exit-Code 1). */
+    strictPort: Boolean = false,
+    /** Ports, die Mutter nach verschobenen lokalen Klonen absucht (Standard 47920..47949). */
+    private val cloneScanPorts: IntRange = CLONE_SCAN_PORTS,
     /** Oberfläche (true) oder Headless-Klon (false). Nur eine Oberfläche kann Mutter sein. */
     val gui: Boolean = true,
     /** Mutter-Sperre; Standard `~/.local/state/claudia/mother.lock` (Test-Konfigurationen: daneben). Null = nie Mutter. */
@@ -298,7 +302,7 @@ class Claudia(
 
     /**
      * IP/Host und Port eines eingetragenen Remote-/Tunnel-Klons ändern (Token und Name bleiben), z. B. für lokale Tests
-     * direkt auf 127.0.0.1:47921 statt über den SSH-Tunnel. Ungültige Eingaben → [IllegalArgumentException] mit Klartext.
+     * direkt auf 127.0.0.1:47930 statt über den SSH-Tunnel. Ungültige Eingaben → [IllegalArgumentException] mit Klartext.
      */
     fun editRemote(old: app.claudia.peer.RemoteInstance, host: String, port: Int): app.claudia.peer.RemoteInstance {
         requireMother()
@@ -350,7 +354,7 @@ class Claudia(
      * nur 127.0.0.1 (für `ssh -L`), außer mit `--bind-all`.
      */
     val server = McpServer({ lock.secret ?: config.mcpToken }, ::servedTools, mcpPort,
-        candidates = if (fixedPort || mcpPort == 0) listOf(mcpPort) else (mcpPort until mcpPort + McpServer.RANGE_SIZE).toList(),
+        candidates = McpServer.candidates(mcpPort, explicit = fixedPort, strict = strictPort),
         lan = { if (lock.active) bindAll else forceLan || config.lanMode },
         extraTokens = { if (lock.active) emptyList() else listOfNotNull(team()?.token) },
         lock = lock, onExpired = { onExpired() })
@@ -384,6 +388,8 @@ class Claudia(
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
         startHealthSchedule()
+        // Mutter: eingetragene Klone sofort anpingen; lokale Klone auf neuem Port automatisch wiederfinden
+        if (isMother) scope.launch { runCatching { reconnectClones() } }
         // abgesicherter Klon (Tarnkappe): grüßt niemanden – er wird nur von seiner CLAUDiA direkt angesprochen
         if (!lock.active) peerJob = scope.launch { while (isActive) { runCatching { peers.refresh() }; delay(peerIntervalMs) } }
         if (!lock.active) lan.start()                          // abgesicherter Klon: keine UDP-Broadcasts (Rechenzentrum)
@@ -767,7 +773,7 @@ class Claudia(
         val expiresAt = expiry.at(now)
         val local = target == app.claudia.peer.CloneBuild.Target.LOCAL
         val previous = secureClones.list.value.firstOrNull { it.name == id }?.takeIf { it.local == local }
-        // lokal: Klon läuft hier direkt auf 47921 … (fester Port) und wird ohne Tunnel unter 127.0.0.1:<port> eingetragen
+        // lokal: Klon läuft hier direkt auf 47930 … (eigener Bereich, getrennt von Mutter/Schwestern 47920..47929) und wird ohne Tunnel unter 127.0.0.1:<port> eingetragen
         val localPort = previous?.localPort ?: if (local) secureClones.nextDirectPort(
             (listOf(server.actualPort) + instances.all().map { it.port } + remotes.list.value.filter { it.host == "127.0.0.1" }.map { it.port }).toSet(), portFree)
             else secureClones.nextLocalPort()
@@ -795,11 +801,55 @@ class Claudia(
         }
     }
 
-    /** „Prüfen“: Verbindung/Status genau dieses Klons sofort testen; LAN/lokale Schwestern über einen kompletten Durchlauf. */
+    /**
+     * „Prüfen“: Verbindung/Status genau dieses Klons sofort testen; LAN/lokale Schwestern über einen kompletten Durchlauf.
+     * Ein lokaler Klon (127.0.0.1), der auf seinem Port nicht antwortet, wird vorher im Klon-Portbereich gesucht.
+     */
     suspend fun checkClone(e: app.claudia.peer.CloneEntry): Result<Peer> {
-        val t = (extraTargets() + peers.targets()).firstOrNull { it.url == e.url }
+        val url = e.remote?.let { r -> if (isMother) relocateClone(r)?.url ?: r.url else r.url } ?: e.url
+        val t = (extraTargets() + peers.targets()).firstOrNull { it.url == url }
         if (t != null) return peers.check(t)
-        return runCatching { peers.refresh().firstOrNull { it.url == e.url } ?: error(tr("nicht erreichbar")) }
+        return runCatching { peers.refresh().firstOrNull { it.url == url } ?: error(tr("nicht erreichbar")) }
+    }
+
+    /**
+     * Bearer-Probe: antwortet auf 127.0.0.1:[port] ein MCP-Server, der genau [token] annimmt? (`initialize`, kurzer Timeout).
+     * Der eigene Port zählt nie – dort antwortet Mutter selbst.
+     */
+    fun probeClone(port: Int, token: String, host: String = "127.0.0.1"): Boolean {
+        if (port !in 1..65535 || (isLoopback(host) && server.running && port == server.actualPort)) return false
+        val body = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", JSONObject()
+            .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "claudia-probe").put("version", AppVersion.NAME)))
+        val r = runCatching { http.post(app.claudia.peer.RemoteInstance(host, port, token).url, body.toString(), mapOf("Authorization" to "Bearer $token",
+            "Accept" to "application/json, text/event-stream", "Content-Type" to "application/json", McpServer.PROBE_HEADER to "1"), timeoutMs = PROBE_TIMEOUT_MS) }.getOrNull()
+        return r != null && r.status in 200..299
+    }
+
+    /**
+     * Lokalen Klon wiederfinden: antwortet er auf seinem eingetragenen Port nicht (oder liegt dort Mutter selbst), werden
+     * [cloneScanPorts] mit seinem Bearer-Token abgesucht. Gefunden auf anderem Port → Remote-Eintrag und `secure_clones.json`
+     * werden umgeschrieben. Liefert den (ggf. neuen) Eintrag; null = nicht lokal, unverändert erreichbar oder nicht gefunden.
+     */
+    suspend fun relocateClone(r: app.claudia.peer.RemoteInstance): app.claudia.peer.RemoteInstance? = withContext(Dispatchers.IO) {
+        if (!isLoopback(r.host) || r.token == config.mcpToken) return@withContext null      // Schwestern mit gemeinsamem Token: über das Instanz-Verzeichnis
+        if (probeClone(r.port, r.token, r.host)) return@withContext null
+        // nicht absuchen: andere eingetragene lokale Klone und registrierte Schwester-Instanzen (gemeinsames Token, nie dieser Klon)
+        val taken = (remotes.list.value.filter { it.url != r.url && isLoopback(it.host) }.map { it.port } + instances.all().map { it.port }).toSet()
+        val found = cloneScanPorts.firstOrNull { p -> p != r.port && p !in taken && probeClone(p, r.token, r.host) } ?: return@withContext null
+        val moved = r.copy(port = found)
+        if (remotes.list.value.any { it.url == moved.url }) return@withContext null
+        remotes.replace(r.url, moved)
+        secureClones.moved(r.url, r.host, found)
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} läuft jetzt auf Port {1} (vorher {2}) – Eintrag automatisch aktualisiert", r.name, found, r.port))
+        moved
+    }
+
+    /** Beim Start der Mutter: alle eingetragenen Klone im Hintergrund anpingen, verschobene lokale Klone wiederfinden, verbinden. */
+    suspend fun reconnectClones(): List<app.claudia.peer.RemoteInstance> {
+        if (!isMother) return emptyList()
+        val moved = remotes.list.value.mapNotNull { r -> runCatching { relocateClone(r) }.getOrNull() }
+        withContext(Dispatchers.IO) { runCatching { peers.refresh() } }
+        return moved
     }
 
     /** Einheitliche Klon-Liste: ein Löschen entfernt den Klon überall (Remote-Eintrag, secure_clones.json, Liste). */
@@ -1297,6 +1347,12 @@ class Claudia(
 }
 
 /** Hinweis auf Schwester-Instanzen. */
+/** Lokale Ports, die Mutter nach verschobenen Klonen absucht: 47920..47929 Mutter/Schwestern, 47930..47949 lokale Klone. */
+val CLONE_SCAN_PORTS = 47920..47949
+const val PROBE_TIMEOUT_MS = 1500L
+
+internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost" || host == "::1"
+
 const val MOTHER_ONLY = "Nur die aktive Mutter-Instanz hat Admin-Rechte"
 /** Hinweis, wenn ein Klon ein neueres Admin-Werkzeug noch nicht kennt. */
 const val OUTDATED_CLONE = "Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren"

@@ -133,21 +133,21 @@ class CloneRowTest {
         File(this, "build.gradle.kts").writeText(""); File(this, CloneBuild.SCRIPT).writeText("")
     }
 
-    @Test fun localTargetUsesDirectPortsFrom47921AndConnectsRightAway() {
+    @Test fun localTargetUsesDirectPortsFrom47930AndConnectsRightAway() {
         val cfg = Config(tmp.newFolder("cfg")); cfg["clone_source_dir"] = sources().path
         val c = claudia(cfg = cfg)
         var cmd = emptyList<String>()
         c.cloneRunner = CloneBuild.Runner { cm, _, _, onLine -> cmd = cm; onLine("PAKET: /x/claudia-clone-${cm[cm.indexOf("--name") + 1]}.tar.gz"); 0 }
-        // 47921 belegt → 47922
+        // 47930 belegt → 47931
         runBlocking { c.buildSecureClone("lokal-test", CloneBuild.Expiry.HOUR, "amd64", false, tmp.newFolder("o"), target = CloneBuild.Target.LOCAL,
-            portFree = { it != 47921 })!!.join() }
+            portFree = { it != 47930 })!!.join() }
         val sc = c.secureClones.list.value.single()
-        assertTrue(sc.local); assertEquals(47922, sc.localPort); assertEquals(47922, sc.remotePort)
-        assertEquals("47922", cmd[cmd.indexOf("--port") + 1])
-        assertEquals("http://127.0.0.1:47922/mcp", c.remotes.list.value.single().url)
+        assertTrue(sc.local); assertEquals(47931, sc.localPort); assertEquals(47931, sc.remotePort)
+        assertEquals("47931", cmd[cmd.indexOf("--port") + 1])
+        assertEquals("http://127.0.0.1:47931/mcp", c.remotes.list.value.single().url)
         assertEquals("claudia-clone-lokal-test (lokal)", c.remotes.list.value.single().name)
-        assertEquals("./claudia-clone-lokal-test/bin/claudia-clone-lokal-test --port 47922 --daemon", sc.startCommand)
-        assertEquals("sudo ./claudia-clone-lokal-test/install-service.sh --port 47922 && sudo systemctl enable --now claudia-clone-lokal-test", sc.serviceCommand)
+        assertEquals("/x/claudia-clone-lokal-test/start.sh", sc.startCommand)
+        assertEquals("sudo ./claudia-clone-lokal-test/install-service.sh --port 47931 && sudo systemctl enable --now claudia-clone-lokal-test", sc.serviceCommand)
         // Server-Ziel bleibt beim Tunnel-Port 47950 und Server-Port 47920 (kein --port)
         runBlocking { c.buildSecureClone("server-test", CloneBuild.Expiry.HOUR, "amd64", false, tmp.newFolder("o2"))!!.join() }
         val srv = c.secureClones.list.value.first { it.name == "server-test" }
@@ -157,7 +157,7 @@ class CloneRowTest {
         real.cloneRunner = c.cloneRunner
         runBlocking { real.buildSecureClone("echt", CloneBuild.Expiry.NEVER, "amd64", false, tmp.newFolder("o3"), target = CloneBuild.Target.LOCAL)!!.join() }
         val e = real.secureClones.list.value.single()
-        assertTrue(e.localPort >= 47921)
+        assertTrue(e.localPort >= 47930)
         val clone = claudia(SecureLock(e.secret), port = e.localPort, fixed = true); assertTrue(clone.startServer())
         val p = runBlocking { real.peers.refresh() }.single()
         assertEquals(clone.instances.selfId, p.id); assertEquals("http://127.0.0.1:${e.localPort}/mcp", p.url)
@@ -173,12 +173,12 @@ class CloneRowTest {
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_TARGET + "Server (SSH-Tunnel 47950+)").assertExists()
         onNodeWithContentDescription(CLONE_NAME).performScrollTo().performTextInput("testbox")
-        onNodeWithContentDescription(CLONE_TARGET + "Lokal (direkt 47921+)").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(CLONE_TARGET + "Lokal (direkt 47930+)").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithText("Test-Klon auf diesem Rechner", substring = true).assertExists()
         onNodeWithContentDescription(CLONE_BUILD).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         runBlocking { repeat(100) { if (c.secureClones.list.value.isEmpty()) delay(20) } }
         val sc = c.secureClones.list.value.single()
-        assertTrue(sc.local); assertTrue(sc.localPort in 47921..47949)
+        assertTrue(sc.local); assertTrue(sc.localPort in 47930..47949)
         waitForIdle()
         onNodeWithText("claudia-clone-testbox").assertExists()
     }

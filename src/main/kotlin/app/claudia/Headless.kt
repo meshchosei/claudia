@@ -16,11 +16,12 @@ import java.util.concurrent.CountDownLatch
 object Headless {
     /** [bindAll]: abgesicherter Klon auf allen Schnittstellen statt nur 127.0.0.1 (`--bind-all`). */
     /**
-     * [fixedPort]: `--port` angegeben → genau dieser Port, kein Ausweichen (belegt → Exit-Code 1, systemd startet neu).
+     * [fixedPort]: `--port` angegeben → dieser Port, belegt → automatisch der nächste freie (bis zu 20 weiter).
+     * [strictPort]: `--strict-port` → genau dieser Port, belegt → Exit-Code 1.
      * [daemon]: `--daemon` → in den Hintergrund (setsid/nohup) und sofort zurück zum Shell-Prompt.
      */
     data class Options(val port: Int = McpServer.DEFAULT_PORT, val name: String? = null, val lan: Boolean = true, val bindAll: Boolean = false,
-                       val fixedPort: Boolean = false, val daemon: Boolean = false)
+                       val fixedPort: Boolean = false, val daemon: Boolean = false, val strictPort: Boolean = false)
 
     /** Optionen aus der Kommandozeile; null = kein `--headless`. Ungültige Werte → [IllegalArgumentException]. */
     fun parse(args: Array<String>, implicit: Boolean = false): Options? {
@@ -33,6 +34,7 @@ object Headless {
                 "--local" -> o = o.copy(lan = false)
                 "--bind-all" -> o = o.copy(bindAll = true, lan = true)
                 "--daemon" -> o = o.copy(daemon = true)
+                "--strict-port" -> o = o.copy(strictPort = true)
                 "--port" -> o = o.copy(fixedPort = true, port = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
                 "--name" -> o = o.copy(name = instanceId(args.getOrNull(++i) ?: throw IllegalArgumentException("--name braucht einen Namen")))
                 else -> when {
@@ -61,7 +63,7 @@ object Headless {
 
     /** Klon erzeugen und starten (ohne Fenster). [factory] ist für Tests austauschbar. */
     fun start(o: Options, lock: SecureLock = EmbeddedSecurity.lock,
-              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort, gui = false) }): Claudia {
+              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort, strictPort = it.strictPort, gui = false) }): Claudia {
         val app = factory(o)
         app.gate = denyGate(app)
         app.start()
@@ -96,12 +98,14 @@ object Headless {
             code
         }
         val app = start(o, lock)
-        if (o.fixedPort && !app.server.running) {             // fester Port belegt → nicht still weiterlaufen
-            // still im Terminal; unter systemd (Journal) aber mit Grund, sonst ist die Neustart-Schleife nicht zu erklären
-            if (!lock.quiet || System.getenv("INVOCATION_ID") != null)
-                System.err.println("MCP-Port ${o.port} belegt – anderen Port wählen (z. B. sudo ./install-service.sh --port <n>)")
+        val explain = !lock.quiet || System.getenv("INVOCATION_ID") != null    // still im Terminal; im Journal (systemd) mit Grund
+        if ((o.fixedPort || o.strictPort) && !app.server.running) {   // Port (bzw. alle Ausweich-Ports) belegt → nicht still weiterlaufen
+            if (explain) System.err.println(if (o.strictPort) "MCP-Port ${o.port} belegt (--strict-port) – anderen Port wählen"
+                else "MCP-Ports ${app.server.candidates.first()}..${app.server.candidates.last()} alle belegt")
             runCatching { app.shutdown() }; return 1
         }
+        if (o.fixedPort && app.server.running && app.server.actualPort != o.port && explain)
+            System.err.println("MCP-Port ${o.port} belegt – weiche auf Port ${app.server.actualPort} aus")
         val done = CountDownLatch(1)
         app.onExpired = { done.countDown() }
         app.onRemoteShutdown = { done.countDown() }            // clone_shutdown: sauber beenden (Exit 0 → systemd startet nicht neu)

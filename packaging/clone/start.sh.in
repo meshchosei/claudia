@@ -1,0 +1,6 @@
+#!/bin/sh
+# Startet den abgesicherten CLAUDiA-Klon @PKG@ im Hintergrund (--daemon) auf Port @PORT@.
+# Ist der Port belegt, nimmt der Klon automatisch den nächsten freien (CLAUDiA-Mutter findet ihn dort selbst).
+# Weitere Optionen werden durchgereicht, z. B. ./start.sh --port 47931 oder ./start.sh --strict-port
+D="$(cd "$(dirname "$0")" && pwd)"
+exec "$D/bin/@PKG@" --port @PORT@ --daemon "$@"
