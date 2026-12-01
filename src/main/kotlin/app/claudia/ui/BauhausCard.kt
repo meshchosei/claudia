@@ -5,6 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,24 +47,32 @@ const val CARD_BAR = "Titelleiste: "
 /** Schrift aller Bauhaus-Titelleisten: fett, gesperrt, 12 sp. */
 val BarTitleStyle = TextStyle(fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp)
 
+/** Breite des vertikalen Bauhaus-Farbbalkens links im Kartenkopf (meshchōsei-Stil). */
+val CARD_STRIPE = 4.dp
+
 /**
- * Volle farbige Bauhaus-Titelleiste – genau wie im Cockpit: Hintergrund [color], kontraststarker Titel ([onColor]),
- * rechts optionale Aktionen ([trailing], in Kontrastfarbe). Gemeinsam für Karten, Einstellungs-Abschnitte, Admin-Blöcke
- * und Dialoge.
+ * Ruhiger Kartenkopf im meshchōsei-Stil: neutrale Kartenfläche, links ein vertikaler 4-dp-Farbbalken in [color]
+ * (Bauhaus-Blau, -Gelb, -Rot …), daneben der Titel fett in Textfarbe, rechts optionale Aktionen ([trailing]).
+ * Gemeinsam für Karten (Cockpit, Gespräch), Einstellungs-Abschnitte, Admin-Blöcke und Dialoge.
  */
 @Composable
 fun BauhausBar(color: Color, modifier: Modifier = Modifier, barKey: String? = null, onClick: (() -> Unit)? = null,
                trailing: (@Composable RowScope.() -> Unit)? = null, title: @Composable RowScope.() -> Unit) {
-    val fg = onColor(color)
-    Row(modifier.fillMaxWidth().background(color).let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
-        .let { m -> if (barKey != null) m.semantics { contentDescription = CARD_BAR + barKey } else m }
-        .heightIn(min = 28.dp).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        CompositionLocalProvider(LocalContentColor provides fg, LocalTextStyle provides LocalTextStyle.current.merge(BarTitleStyle).copy(color = fg)) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { title() }
-            trailing?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { it() } }
+    val fg = MaterialTheme.colorScheme.onSurface
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
+        .let { m -> if (barKey != null) m.semantics { contentDescription = CARD_BAR + barKey } else m }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(color).semantics { contentDescription = CARD_STRIPE_ID })
+        Row(Modifier.weight(1f).heightIn(min = 30.dp).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            CompositionLocalProvider(LocalContentColor provides fg, LocalTextStyle provides LocalTextStyle.current.merge(BarTitleStyle).copy(color = fg)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { title() }
+                trailing?.let { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { it() } }
+            }
         }
     }
 }
+
+/** Kennung des Farbbalkens (Tests). */
+const val CARD_STRIPE_ID = "Kartenbalken"
 
 /**
  * Die eine Bauhaus-Karte: 2-dp-Rahmen, volle farbige [BauhausBar] oben, Inhalt darunter auf der Kartenfläche.
@@ -70,13 +83,17 @@ fun BauhausCard(title: String, color: Color, modifier: Modifier = Modifier, barK
                 trailing: (@Composable RowScope.() -> Unit)? = null, contentPadding: Dp = 12.dp,
                 content: (@Composable ColumnScope.() -> Unit)?) {
     val b = LocalBauhaus.current
-    Column(modifier.fillMaxWidth().border(2.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
+    // Feiner Rahmen, ruhige Fläche; Kopf und Inhalt durch eine dünne Linie getrennt
+    Column(modifier.fillMaxWidth().border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface)) {
         BauhausBar(color, barKey = barKey, onClick = onTitleClick, trailing = trailing) { Text(title, style = LocalTextStyle.current) }
-        content?.let { Column(Modifier.fillMaxWidth().padding(contentPadding), content = it) }
+        content?.let {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
+            Column(Modifier.fillMaxWidth().padding(contentPadding), content = it)
+        }
     }
 }
 
-/** Knopf auf einer farbigen Leiste: Rahmen und Schrift in der Kontrastfarbe von [bar]. */
+/** Ruhiger Kontur-Knopf in Kopfzeilen: Rahmen und Schrift in der Kontrastfarbe von [bar] (neutrale Fläche → Textfarbe). */
 @Composable
 fun BarButton(text: String, bar: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val fg = onColor(bar)
@@ -99,8 +116,9 @@ fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () ->
     val b = LocalBauhaus.current
     val bar = color ?: b.accent
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(modifier.widthIn(min = 320.dp, max = maxWidth).clip(shape).border(2.dp, b.line, shape).background(MaterialTheme.colorScheme.surface)) {
+        Column(modifier.widthIn(min = 320.dp, max = maxWidth).clip(shape).border(1.dp, b.line, shape).background(MaterialTheme.colorScheme.surface)) {
             BauhausBar(bar) { title?.invoke() ?: Text("") }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
                 text?.let { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalContentColor provides MaterialTheme.colorScheme.onSurface) { it() } }
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {

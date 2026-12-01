@@ -124,7 +124,8 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
 Die **Kopfleiste** ist ruhig und neutral (Theme-Fläche) mit feiner 2-dp-Akzentlinie darunter; darin Signet, die
 kompakte Modell-Auswahl (340–500 dp; das ausgeklappte Menü ist 520–760 dp breit und zeigt jeden Eintrag zweizeilig: vollständiger
 Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), und rechts die neutralen Kontur-Knöpfe **↻ Modelle** und **? Hilfe** (neues Gespräch: Papierkorb in der GESPRÄCH-Leiste). Alle
-Karten – Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` mit voller farbiger Titelleiste.
+Karten – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` im ruhigen
+meshchōsei-Stil: neutrale Fläche, feiner Rahmen, links ein vertikaler 4-dp-Bauhaus-Farbbalken, Titel in Textfarbe.
 
 Die schmale rechte Spalte ist ein ruhiges **Live-Cockpit** mit kompakten Status-Karten: Arbeitsordner & Git-Branch (mit
 „Ordner wechseln“), MCP-Server (eingehend + externe, mit Status-Punkten), externe Hinweise (nur wenn vorhanden) und

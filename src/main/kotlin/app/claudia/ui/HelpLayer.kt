@@ -83,11 +83,12 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeHelp(); true } else false }
         .focusRequester(focus).focusable()
         .semantics { contentDescription = HELP_LAYER }) {
-        val bar = deepBar(b.blue)
-        Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = CARD_BAR + "HILFE" }, verticalAlignment = Alignment.CenterVertically) {
+        val bar = MaterialTheme.colorScheme.surface
+        Row(Modifier.fillMaxWidth().background(bar).height(IntrinsicSize.Min).semantics { contentDescription = CARD_BAR + "HILFE" }, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.blue))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(tr("HILFE"), style = BarTitleStyle.copy(fontSize = 13.sp), color = onColor(bar))
-                Text(tr("Alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch"), fontSize = 11.sp, color = onColor(bar).copy(alpha = 0.8f))
+                Text(tr("HILFE"), style = BarTitleStyle.copy(fontSize = 13.sp), color = b.ink)
+                Text(tr("Alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch"), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Suchfeld auf eigener heller/dunkler Fläche – auf der Farbleiste gut lesbar
             OutlinedTextField(query, { query = it }, singleLine = true, shape = Square, colors = fieldColors(),

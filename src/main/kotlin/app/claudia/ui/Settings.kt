@@ -9,6 +9,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -53,6 +57,15 @@ const val SETTINGS_LAYER = "Einstellungen"
 const val SETTINGS_DONE = "Fertig"
 const val SETTINGS_NAV_PREFIX = "Einstellungen: "
 
+/** Icon und Bauhaus-Farbe je Einstellungs-Kategorie. */
+fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when (p) {
+    SettingsPage.MODELS -> Icons.Filled.Psychology to b.blue
+    SettingsPage.MCP -> Icons.Filled.Hub to b.yellow
+    SettingsPage.CLONES -> Icons.Filled.Dns to b.red
+    SettingsPage.SECURITY -> Icons.Filled.Security to b.green
+}
+const val SETTINGS_NAV_ICON = "Kategorie-Icon: "
+
 /** Früherer Name – alle Kürzel laufen jetzt über [handleShortcut]. */
 fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean = handleShortcut(app, e)
 
@@ -63,13 +76,17 @@ fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean = handleShortcut(app, e
 fun SettingsButton(app: Claudia) {
     val b = LocalBauhaus.current
     Tip(tr("Einstellungen ({0})", Shortcut.SETTINGS.keys)) {
-        Button(onClick = { if (app.settings.value != null) app.closeSettings() else app.openSettings() }, shape = Square, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = b.ink, contentColor = b.paper),
-            modifier = Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).semantics { contentDescription = SETTINGS_BUTTON }) {
-            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Einstellungen"), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-            Kbd(Shortcut.SETTINGS.keys, b.paper)
+        // Ruhig wie eine Karte (meshchōsei): Kartenfläche, feiner Rahmen, 4-dp-Akzentbalken links – kein heller Block
+        Row(Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).height(IntrinsicSize.Min).border(1.dp, b.line, Square)
+            .background(MaterialTheme.colorScheme.surface).clickable { if (app.settings.value != null) app.closeSettings() else app.openSettings() }
+            .semantics { contentDescription = SETTINGS_BUTTON; role = androidx.compose.ui.semantics.Role.Button }, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
+            Row(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Settings, contentDescription = null, tint = b.accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Einstellungen"), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = b.ink, modifier = Modifier.weight(1f))
+                Kbd(Shortcut.SETTINGS.keys, b.ink)
+            }
         }
     }
 }
@@ -83,7 +100,7 @@ fun McpStatusCard(app: Claudia) {
     val b = LocalBauhaus.current
     val servers by app.mcp.servers.collectAsState()
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
-    Card("MCP-SERVER", Color(0xFF141414), initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken) {
+    Card("MCP-SERVER", b.red, initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(if (app.server.running) b.green else b.red); Spacer(Modifier.width(6.dp))
             Text(tr("Eingehend"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -191,13 +208,14 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
         .focusRequester(focus).focusable()
         .semantics { contentDescription = SETTINGS_LAYER }) {
         // Kopfzeile
-        // Volle farbige Bauhaus-Titelleiste wie bei allen Karten
-        val bar = deepBar(b.accent)
-        Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = CARD_BAR + "EINSTELLUNGEN" }, verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Settings, contentDescription = null, tint = onColor(bar), modifier = Modifier.padding(start = 12.dp).size(18.dp))
+        // Ruhiger Kopf wie alle Karten: 4-dp-Farbbalken links, Titel in Textfarbe; „Fertig“ fest rechts (Titel kürzt sich, nie der Knopf)
+        val bar = MaterialTheme.colorScheme.surface
+        Row(Modifier.fillMaxWidth().background(bar).height(IntrinsicSize.Min).semantics { contentDescription = CARD_BAR + "EINSTELLUNGEN" }, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
+            Icon(Icons.Filled.Settings, contentDescription = null, tint = b.accent, modifier = Modifier.padding(start = 12.dp).size(18.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(tr("EINSTELLUNGEN"), style = BarTitleStyle.copy(fontSize = 13.sp), color = onColor(bar))
-                Text(tr(page.title), fontSize = 11.sp, color = onColor(bar).copy(alpha = 0.8f))
+                Text(tr("EINSTELLUNGEN"), style = BarTitleStyle.copy(fontSize = 13.sp), color = b.ink, maxLines = 1)
+                Text(tr(page.title), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BarButton(tr("Fertig"), bar, Modifier.padding(end = 10.dp).semantics { contentDescription = SETTINGS_DONE }) { app.closeSettings() }
         }
@@ -211,7 +229,11 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                         .semantics { contentDescription = SETTINGS_NAV_PREFIX + tr(p.title); selected = sel }.clickable { app.openSettings(p) },
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(4.dp).fillMaxHeight().background(if (sel) b.accent else Color.Transparent))
-                        Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (sel) b.accent else b.muted, modifier = Modifier.padding(start = 14.dp).width(20.dp))
+                        // Farbiges Bauhaus-Icon je Kategorie (Blau, Gelb, Rot, Grün) – wie die meshchōsei-Seitenleiste
+                        val (icon, tint) = settingsNavIcon(p, b)
+                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(start = 12.dp).size(18.dp)
+                            .semantics { contentDescription = SETTINGS_NAV_ICON + p.name })
+                        Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (sel) b.accent else b.muted, modifier = Modifier.padding(start = 10.dp).width(18.dp))
                         Text(tr(p.title), fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(vertical = 11.dp, horizontal = 4.dp))
                     }
                 }

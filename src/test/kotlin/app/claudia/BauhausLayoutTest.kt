@@ -103,4 +103,37 @@ class BauhausLayoutTest {
         // Cockpit nutzt dieselbe Leiste
         listOf("ARBEITSORDNER & GIT", "MCP-SERVER", "CLAUDiA-KLONE").forEach { onNodeWithContentDescription(CARD_BAR + it).assertExists() }
     }
+    /** meshchōsei-Kartenkopf: neutrale Fläche, links 4-dp-Farbbalken; „Fertig“ bei kleinstem Fenster nie abgeschnitten; Icons; ruhiger Einstellungen-Knopf. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun stripeHeadersFittingOverlayIconsAndCalmSettingsButton() = runDesktopComposeUiTest(width = 1000, height = 640) {
+        val c = claudia()
+        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        waitForIdle()
+        // Kartenkopf: Balken 4 dp breit in Bauhaus-Farbe, Kopf daneben neutral (keine Vollfläche)
+        val bar = onNodeWithContentDescription(CARD_BAR + "ARBEITSORDNER & GIT").captureToImage().toPixelMap()
+        val stripe = bar[1, bar.height / 2]
+        val head = bar[bar.width / 2, 2]
+        assertTrue("Balken farbig: $stripe", stripe.luminance() > 0.15f && kotlin.math.abs(stripe.red - stripe.blue) > 0.15f)
+        assertTrue("Kopf neutral dunkel: $head", head.luminance() < 0.1f)
+        val widths = onAllNodes(androidx.compose.ui.test.hasContentDescription(app.claudia.ui.CARD_STRIPE_ID), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInRoot.width / density.density }
+        assertTrue("Balken 4 dp: $widths", widths.isNotEmpty() && widths.all { kotlin.math.abs(it - 4f) < 0.6f })
+        val chatPx = onNodeWithContentDescription(CARD_BAR + "GESPRÄCH").captureToImage().toPixelMap()
+        assertTrue("GESPRÄCH ohne Vollfläche", chatPx[chatPx.width / 2, 2].luminance() < 0.1f)
+        // Einstellungen-Knopf: kein heller Block im Dunkelmodus
+        val btn = onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).captureToImage().toPixelMap()
+        assertTrue("ruhig dunkel", btn[btn.width / 2, 3].luminance() < 0.1f)
+        onNodeWithText("Strg+,", useUnmergedTree = true).assertDoesNotExist()
+        // Einstellungen bei 1000 × 640: Overlay links der Cockpit-Spalte, „Fertig“ vollständig sichtbar
+        c.openSettings(); waitForIdle()
+        val layer = onNodeWithContentDescription(app.claudia.ui.SETTINGS_LAYER).getBoundsInRoot()
+        val done = onNodeWithContentDescription(app.claudia.ui.SETTINGS_DONE).assertIsDisplayed().getBoundsInRoot()
+        val side = onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).getBoundsInRoot()
+        assertTrue("Fertig im Overlay: $done / $layer", done.left >= layer.left && done.right <= layer.right && done.right - done.left > 40.dp)
+        assertTrue("keine Überlappung mit dem Cockpit: $layer / $side", layer.right <= side.left)
+        // farbige Icons vor den vier Kategorien
+        Claudia.SettingsPage.entries.forEach { onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_ICON + it.name).assertExists() }
+        assertEquals(listOf(BauhausDark.blue, BauhausDark.yellow, BauhausDark.red, BauhausDark.green),
+            Claudia.SettingsPage.entries.map { app.claudia.ui.settingsNavIcon(it, BauhausDark).second })
+    }
 }

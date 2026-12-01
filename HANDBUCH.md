@@ -86,8 +86,10 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.2
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
 Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? Hilfe** (auch F1).
 
-**Karten:** Alle Karten und Abschnitte – Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben dieselbe volle
-farbige Bauhaus-Titelleiste mit kontraststarkem Titel und rechtsbündigen Aktionen.
+**Karten:** Alle Karten und Abschnitte – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben denselben
+ruhigen Kartenkopf im Stil von meshchōsei: neutrale Fläche mit feinem Rahmen, links ein vertikaler 4-dp-Farbbalken in
+Bauhaus-Blau, -Gelb, -Rot oder -Grün, daneben der Titel in Textfarbe, rechts die Aktionen. Die Einstellungs-Navigation
+zeigt farbige Icons je Kategorie.
 
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,

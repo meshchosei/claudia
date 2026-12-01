@@ -395,17 +395,22 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         dragOver = false
         (v.dragData as? androidx.compose.ui.DragData.FilesList)?.let { addFiles(Attachments.filesFromDrop(it.readFiles())) }
     }
-    Column(modifier.then(drop).border(2.dp, if (dragOver) b.yellow else b.line, Square).background(MaterialTheme.colorScheme.surface)
+    Column(modifier.then(drop).border(if (dragOver) 2.dp else 1.dp, if (dragOver) b.yellow else b.line, Square).background(MaterialTheme.colorScheme.surface)
         .semantics { contentDescription = CHAT_PANE }) {
-        val fg = onColor(b.accent)
-        Row(Modifier.fillMaxWidth().background(b.accent).padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Kartenkopf wie alle Karten: 4-dp-Farbbalken links, Titel in Textfarbe, Aktionen rechts
+        val fg = MaterialTheme.colorScheme.onSurface
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics { contentDescription = CARD_BAR + "GESPRÄCH" }, verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
+          Row(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
                 tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
             SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { app.newChat() }
             Kbd(Shortcut.NEW_CHAT.keys, fg, Modifier.padding(start = 2.dp, end = 4.dp))
+          }
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
         UpdateHint(app)
         if (!started) {
             // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
@@ -749,7 +754,7 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
     LaunchedEffect(alert, alertKey) { if (alert) open = true }
     BauhausCard(tr(key) + title.removePrefix(key), color, barKey = key, onTitleClick = { open = !open }, trailing = {
         trailing?.invoke()
-        Text(if (open) "▲" else "▼", fontSize = 11.sp, color = onColor(color),
+        Text(if (open) "▲" else "▼", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             modifier = Modifier.semantics { contentDescription = (if (open) tr("Einklappen: ") else tr("Ausklappen: ")) + tr(key) }
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
                 .padding(start = 6.dp))
@@ -801,7 +806,7 @@ internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     val git by app.git.collectAsState()
     val scope = rememberCoroutineScope()
     Card("ARBEITSORDNER & GIT", b.blue, initiallyOpen = true, trailing = {
-        Text("↻", color = onColor(b.blue), modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
+        Text("↻", modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
     }) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) {
@@ -838,7 +843,7 @@ internal fun McpServersCard(app: Claudia) {
     var deleteFor by remember { mutableStateOf<String?>(null) }
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
     Card("MCP-SERVER (EXTERN)", b.yellow, trailing = {
-        Text("↻", color = onColor(b.yellow), modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
+        Text("↻", modifier = Modifier.clickable { scope.launch { app.refreshMcp() } }.padding(horizontal = 6.dp))
     }, alert = needsToken > 0, alertKey = needsToken) {
         if (servers.isEmpty()) Text(tr("Keine bekannten MCP-Server."), fontSize = 12.sp, color = b.muted)
         servers.forEach { s ->
@@ -974,7 +979,7 @@ internal fun IncomingMcpCard(app: Claudia) {
     var copied by remember { mutableStateOf<String?>(null) }
     val running = app.server.running
     val token = app.config.mcpToken
-    Card(INCOMING_MCP_CARD, Color(0xFF141414), alert = !running) {
+    Card(INCOMING_MCP_CARD, b.red, alert = !running) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (running) b.green else b.red))
             Spacer(Modifier.width(6.dp))
@@ -1015,7 +1020,7 @@ internal fun ModelNotesCard(app: Claudia) {
     val excluded by app.excluded.collectAsState()
     var expanded by remember { mutableStateOf(setOf<String>()) }
     // Gar kein LLM gefunden → Karte klappt auf (Key eintragen bzw. Hinweise lesen)
-    Card("MODELL-ERKENNUNG", Color(0xFF5E5A52), alert = models.isEmpty() && !discovering) {
+    Card("MODELL-ERKENNUNG", b.blue, alert = models.isEmpty() && !discovering) {
         notes.forEach { Text("· $it", fontSize = 12.sp) }
         if (models.isEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -1314,7 +1319,7 @@ internal fun InstancesCard(app: Claudia) {
     editRemote?.let { r -> EditRemoteDialog(app, r) { editRemote = null } }
     val entries = CloneList.of(peers, remotes, secure)
     Card(cloneCardTitle(entries.size), b.green, key = "CLAUDiA-KLONE", trailing = {
-        Text("↻", color = onColor(b.green), modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
+        Text("↻", modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
         MotherLine(app, 12.sp)
         SisterNotice(app)

@@ -107,10 +107,11 @@ fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifie
         .semantics { contentDescription = ADMIN_LAYER }
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && pending == null) { app.closeAdmin(); true } else false }) {
         // Kopf
-        // Volle farbige Bauhaus-Titelleiste (Rot = Administration)
-        val bar = deepBar(b.red)
-        val fg = onColor(bar)
-        Row(Modifier.fillMaxWidth().background(bar).semantics { contentDescription = CARD_BAR + "ADMIN" }, verticalAlignment = Alignment.CenterVertically) {
+        // Ruhiger Kopf: 4-dp-Farbbalken in Rot (Administration), Titel in Textfarbe
+        val bar = MaterialTheme.colorScheme.surface
+        val fg = MaterialTheme.colorScheme.onSurface
+        Row(Modifier.fillMaxWidth().background(bar).height(IntrinsicSize.Min).semantics { contentDescription = CARD_BAR + "ADMIN" }, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.red))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text("ADMIN · ${target.name}", style = BarTitleStyle.copy(fontSize = 13.sp), color = fg, maxLines = 1)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +225,7 @@ private fun SystemTab(app: Claudia, p: Peer) {
         val dt = st.optLong("disk_total_bytes"); val df = st.optLong("disk_free_bytes")
         if (dt > 0) UsageBar(tr("Festplatte"), (dt - df).toDouble() / dt, tr("{0} von {1} belegt ({2})", gb(dt - df), gb(dt), st.optString("disk_path")))
     }
-    AdminBlock(tr("LAUSCHENDE PORTS (ss -tlnp)"), Color(0xFF141414)) {
+    AdminBlock(tr("LAUSCHENDE PORTS (ss -tlnp)"), b.red) {
         val ports = st.optJSONArray("ports") ?: JSONArray()
         if (ports.length() == 0) Text(tr("keine Angaben (ss nicht verfügbar?)"), fontSize = 12.sp, color = b.muted)
         Column(Modifier.semantics { contentDescription = ADMIN_PORTS }) {
@@ -316,7 +317,7 @@ private fun LogsTab(app: Claudia, p: Peer) {
     var busy by remember { mutableStateOf(false) }
     var path by remember(p.id) { mutableStateOf("") }
     var fileMsg by remember(p.id) { mutableStateOf<String?>(null) }
-    AdminBlock(tr("LOGS (journalctl)"), Color(0xFF141414)) {
+    AdminBlock(tr("LOGS (journalctl)"), b.red) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(unit, { unit = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Dienst (leer = alle)"), fontSize = 11.sp) },
                 placeholder = { Text("nginx", fontSize = 12.sp) }, modifier = Modifier.width(220.dp).semantics { contentDescription = LOGS_UNIT })
