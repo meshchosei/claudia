@@ -16,7 +16,9 @@ import java.nio.file.attribute.PosixFilePermissions
 data class SecureClone(val name: String, val secret: String, val expiresAt: Long, val arch: String, val localPort: Int,
                        val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis(),
                        /** Wo diese CLAUDiA den Klon erreicht: 127.0.0.1 (SSH-Tunnel) oder direkt eingetragene IP/Host. */
-                       val host: String = "127.0.0.1") {
+                       val host: String = "127.0.0.1",
+                       /** Lokaler Test-Klon: läuft auf diesem Rechner direkt auf [localPort] (kein SSH-Tunnel). */
+                       val local: Boolean = false) {
     val pkg: String get() = "claudia-clone-$name"
     val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
@@ -25,16 +27,18 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     /** Startbefehl auf dem Server. */
     val serverCommand: String get() = "tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $remotePort --daemon"
     /** Dauerhaft als systemd-Dienst (Unit und install-service.sh liegen im Paket). */
+    /** Lokaler Test-Klon: aus ~/claudia-clones entpacken und im Hintergrund starten – danach sofort verbunden. */
+    val localCommand: String get() = "cd ~/claudia-clones && tar xzf $pkg.tar.gz && ./$pkg/bin/$pkg --port $localPort --daemon"
     val serviceCommand: String get() = "sudo ./$pkg/install-service.sh --port $remotePort && sudo systemctl enable --now $pkg"
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
-        .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host)
+        .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host).put("local", local)
 
     companion object {
         fun parse(o: JSONObject): SecureClone? = runCatching {
             SecureClone(o.getString("name"), o.getString("secret"), o.optLong("expires_at"), o.optString("arch", "amd64"), o.getInt("local_port"),
                 o.optInt("remote_port", 47920), o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" })
+                o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" }, o.optBoolean("local"))
         }.getOrNull()
     }
 }
@@ -62,6 +66,13 @@ class SecureCloneStore(val file: File) {
     /** Nächster freier lokaler Tunnel-Port ab [FIRST_LOCAL_PORT] (außerhalb der CLAUDiA-Ports 47920..47929). */
     fun nextLocalPort(): Int = generateSequence(FIRST_LOCAL_PORT) { it + 1 }.first { p -> _list.value.none { it.localPort == p } }
 
+    /**
+     * Port für einen lokalen Test-Klon ab [FIRST_DIRECT_PORT] (47921 …): nicht von anderen Klonen, nicht von [taken]
+     * (eigener Server, laufende Instanzen, Remote-Einträge) und gerade frei auf 127.0.0.1.
+     */
+    fun nextDirectPort(taken: Set<Int>, free: (Int) -> Boolean = ::portFree): Int =
+        generateSequence(FIRST_DIRECT_PORT) { it + 1 }.take(500).first { p -> p !in taken && _list.value.none { it.localPort == p } && free(p) }
+
     @Synchronized fun add(c: SecureClone) { _list.value = _list.value.filter { it.name != c.name } + c; save() }
     /** Erreichbarkeit nach Bearbeiten des Remote-Eintrags übernehmen (Eintrag mit [oldUrl]). */
     @Synchronized fun moved(oldUrl: String, host: String, port: Int) {
@@ -70,7 +81,11 @@ class SecureCloneStore(val file: File) {
     }
     @Synchronized fun remove(name: String) { _list.value = _list.value.filter { it.name != name }; save() }
 
-    companion object { const val FIRST_LOCAL_PORT = 47950 }
+    companion object {
+        const val FIRST_LOCAL_PORT = 47950
+        const val FIRST_DIRECT_PORT = 47921
+        fun portFree(p: Int): Boolean = runCatching { java.net.ServerSocket(p, 1, java.net.InetAddress.getLoopbackAddress()).close(); true }.getOrDefault(false)
+    }
 }
 
 /**
@@ -80,6 +95,9 @@ class SecureCloneStore(val file: File) {
 object CloneBuild {
     const val SCRIPT = "build-secure-clone.sh"
     val ARCHS = listOf("amd64", "arm64")
+
+    /** Ziel: Server (SSH-Tunnel, lokaler Port 47950 …) oder lokal (Test-Klon direkt auf 127.0.0.1:47921 …). */
+    enum class Target(val label: String) { SERVER("Server (SSH-Tunnel 47950+)"), LOCAL("Lokal (direkt 47921+)") }
 
     enum class Expiry(val label: String, val ms: Long) {
         NEVER("Unbegrenzt", 0), HOUR("1 Stunde", 3_600_000), DAY("24 Stunden", 86_400_000),
@@ -102,9 +120,9 @@ object CloneBuild {
         (config["clone_source_dir"]?.trim()?.takeIf { it.isNotEmpty() }?.let(::File) ?: File(home, "claudia"))
             .takeIf { File(it, SCRIPT).isFile && File(it, "build.gradle.kts").isFile }
 
-    fun command(src: File, name: String, expiresAt: Long, arch: String, deb: Boolean, out: File): List<String> =
+    fun command(src: File, name: String, expiresAt: Long, arch: String, deb: Boolean, out: File, port: Int = 47920): List<String> =
         listOf("bash", File(src, SCRIPT).path, "--name", name, "--expires", if (expiresAt == 0L) "never" else expiresAt.toString(),
-            "--arch", arch, "--out", out.path) + (if (deb) listOf("--deb") else emptyList())
+            "--arch", arch, "--out", out.path) + (if (port != 47920) listOf("--port", port.toString()) else emptyList()) + (if (deb) listOf("--deb") else emptyList())
 }
 
 /**
@@ -132,6 +150,7 @@ data class CloneEntry(val name: String, val kind: PeerKind, val url: String, val
 object CloneList {
     /** Alle Klone einmal: gespeicherte (Remote + gebaut) in ihrer Reihenfolge, dann verbundene lokale/LAN-Schwestern. */
     fun of(peers: List<Peer>, remotes: List<RemoteInstance>, secure: List<SecureClone>): List<CloneEntry> {
+        // (lokale Test-Klone stehen wie Tunnel-Klone als „Abgesichert“ in der Liste)
         val byUrl = secure.associateBy { it.url }
         val saved = remotes.map { r ->
             val s = byUrl[r.url]

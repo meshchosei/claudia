@@ -144,6 +144,14 @@ class PeerNetwork(
             url = t.url, kind = t.kind, label = t.label, expiresAt = s?.optLong("expires_at_ms") ?: 0, hostname = s?.optString("hostname")?.ifBlank { null })
     }
 
+    /** Ein Ziel sofort prüfen („Prüfen“): erreichbar → in der Liste eintragen/aktualisieren, sonst daraus entfernen. */
+    suspend fun check(t: PeerTarget): Result<Peer> = withContext(Dispatchers.IO) {
+        val r = runCatching { hello(t) }
+        r.onSuccess { p -> _peers.value = (_peers.value.filter { it.url != t.url && it.id != p.id } + p).sortedBy { it.kind.ordinal } }
+            .onFailure { drop(t.url) }
+        r
+    }
+
     /** Klon sofort aus der Liste nehmen (gelöscht). */
     fun drop(url: String) { _peers.value = _peers.value.filter { it.url != url }; clients.remove(url) }
 

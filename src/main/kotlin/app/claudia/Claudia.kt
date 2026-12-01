@@ -642,7 +642,9 @@ class Claudia(
      * Fehler (Name, Quellen fehlen) → null und Meldung in [cloneBuild].
      */
     fun buildSecureClone(name: String, expiry: app.claudia.peer.CloneBuild.Expiry, arch: String, deb: Boolean,
-                         out: File = File(System.getProperty("user.home"), "claudia-clones"), now: Long = System.currentTimeMillis()): Job? {
+                         out: File = File(System.getProperty("user.home"), "claudia-clones"), now: Long = System.currentTimeMillis(),
+                         target: app.claudia.peer.CloneBuild.Target = app.claudia.peer.CloneBuild.Target.SERVER,
+                         portFree: (Int) -> Boolean = { app.claudia.peer.SecureCloneStore.portFree(it) }): Job? {
         if (_cloneBuild.value.running) return null
         val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
         val id = runCatching { Headless.instanceId(name) }.getOrElse { return fail(tr("Name: mindestens 3 Zeichen (a–z, 0–9, -)")) }
@@ -652,7 +654,13 @@ class Claudia(
             ?: return fail(tr("CLAUDiA-Quellen mit {0} nicht gefunden – clone_source_dir in config.properties setzen", app.claudia.peer.CloneBuild.SCRIPT))
         val secret = SecureLock.newSecret()
         val expiresAt = expiry.at(now)
-        val cmd = app.claudia.peer.CloneBuild.command(src, id, expiresAt, arch, deb, out)
+        val local = target == app.claudia.peer.CloneBuild.Target.LOCAL
+        val previous = secureClones.list.value.firstOrNull { it.name == id }?.takeIf { it.local == local }
+        // lokal: Klon läuft hier direkt auf 47921 … (fester Port) und wird ohne Tunnel unter 127.0.0.1:<port> eingetragen
+        val localPort = previous?.localPort ?: if (local) secureClones.nextDirectPort(
+            (listOf(server.actualPort) + instances.all().map { it.port } + remotes.list.value.filter { it.host == "127.0.0.1" }.map { it.port }).toSet(), portFree)
+            else secureClones.nextLocalPort()
+        val cmd = app.claudia.peer.CloneBuild.command(src, id, expiresAt, arch, deb, out, if (local) localPort else 47920)
         _cloneBuild.value = CloneBuildState(running = true, log = listOf(tr("Baue claudia-clone-{0} ({1}) …", id, arch)))
         return scope.launch(Dispatchers.IO) {
             val packages = mutableListOf<String>()
@@ -666,13 +674,21 @@ class Claudia(
                 _cloneBuild.update { it.copy(running = false, error = tr("Bau fehlgeschlagen (Exit-Code {0})", code)) }
                 return@launch
             }
-            val c = app.claudia.peer.SecureClone(id, secret, expiresAt, arch, secureClones.list.value.firstOrNull { it.name == id }?.localPort
-                ?: secureClones.nextLocalPort(), packages = packages, createdMs = now)
+            val c = app.claudia.peer.SecureClone(id, secret, expiresAt, arch, localPort, remotePort = if (local) localPort else 47920,
+                packages = packages, createdMs = now, local = local)
+            secureClones.list.value.firstOrNull { it.name == id }?.let { old -> remotes.remove(old.url) }
             secureClones.add(c)
-            remotes.add(app.claudia.peer.RemoteInstance("127.0.0.1", c.localPort, secret, "${c.pkg} (SSH-Tunnel)"))
+            remotes.add(app.claudia.peer.RemoteInstance("127.0.0.1", c.localPort, secret, if (local) "${c.pkg} (lokal)" else "${c.pkg} (SSH-Tunnel)"))
             history.add(HistoryEvent.Kind.SYSTEM, tr("Abgesicherter Klon {0} gebaut: {1} · Tunnel: {2}", c.pkg, packages.joinToString(), c.sshCommand))
             _cloneBuild.update { it.copy(running = false, done = c) }
         }
+    }
+
+    /** „Prüfen“: Verbindung/Status genau dieses Klons sofort testen; LAN/lokale Schwestern über einen kompletten Durchlauf. */
+    suspend fun checkClone(e: app.claudia.peer.CloneEntry): Result<Peer> {
+        val t = (extraTargets() + peers.targets()).firstOrNull { it.url == e.url }
+        if (t != null) return peers.check(t)
+        return runCatching { peers.refresh().firstOrNull { it.url == e.url } ?: error(tr("nicht erreichbar")) }
     }
 
     /** Einheitliche Klon-Liste: ein Löschen entfernt den Klon überall (Remote-Eintrag, secure_clones.json, Liste). */

@@ -862,7 +862,6 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
         dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Abbrechen")) } })
 }
 
-const val REMOTE_EDIT = "Bearbeiten: "
 const val REMOTE_HOST = "IP / Host"
 const val REMOTE_PORT = "Port"
 const val REMOTE_SAVE = "Klon-Adresse speichern"
@@ -1133,7 +1132,13 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
 /** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Klon hinzufügen“. */
 const val CLONE_ROW = "Klon: "
 const val CLONE_DELETE = "Klon löschen: "
-const val CLONE_EXPAND = "Klon-Details: "
+const val CLONE_CHECK = "Prüfen: "
+const val CLONE_CHECK_RESULT = "Prüf-Ergebnis: "
+const val CLONE_EDIT = "Bearbeiten: "
+const val CLONE_ADMIN = "Admin: "
+const val CLONE_DELETE_QUESTION = "Lösch-Frage"
+const val CLONE_DELETE_CONFIRM = "Löschen bestätigen"
+const val CLONE_DELETE_CANCEL = "Löschen abbrechen"
 const val ADMIN_STATUS = "Status: "
 const val ADMIN_EXEC_OPEN = "Befehl senden: "
 const val ADMIN_EXEC_INPUT = "Befehl für "
@@ -1211,31 +1216,74 @@ internal fun InstancesCard(app: Claudia) {
     }
 }
 
-/** Eine Zeile der Klon-Liste mit Kennzeichnung, ✎/✕ und aufklappbaren Details + Admin. */
+/** Gut treffbarer Bauhaus-Text-Button für Klon-Zeilen. */
+@Composable
+private fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, (color ?: b.muted).copy(alpha = if (enabled) 1f else 0.4f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = color ?: MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) { Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+}
+
+/**
+ * Eine Zeile der Klon-Liste: Name, Kennzeichnung, Status; darunter die Buttons „Prüfen“, „Bearbeiten“, „Admin“ und –
+ * abgesetzt ganz rechts in Warnfarbe – „Löschen“ (erst nach Bestätigung).
+ */
 @Composable
 private fun CloneEntryRow(app: Claudia, e: CloneEntry, onEdit: (RemoteInstance) -> Unit) {
     val b = LocalBauhaus.current
-    var open by remember(e.url) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var open by remember(e.name) { mutableStateOf(false) }
+    var checking by remember(e.name) { mutableStateOf(false) }
+    var checked by remember(e.name) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var confirmDelete by remember(e.name) { mutableStateOf(false) }
     val p = e.peer
-    Spacer(Modifier.height(6.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CLONE_ROW + e.name }) {
-        Box(Modifier.size(8.dp).background(if (p == null) b.muted else b.green))
-        Spacer(Modifier.width(6.dp))
-        Text(e.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
-        Text("  " + e.badge(), fontSize = 11.sp, color = if (e.kind == PeerKind.SECURE) b.red else b.muted, maxLines = 1)
-        Text("  " + if (p == null) tr("nicht erreichbar") else tr("verbunden") + (if (!p.ready) " · " + tr("beschäftigt") else "") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp,
-            color = if (p != null) b.green else b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (e.secure != null || p != null) Text(if (open) " ▾" else " ▸", fontSize = 12.sp, color = b.blue,
-            modifier = Modifier.semantics { contentDescription = CLONE_EXPAND + e.name }.clickable { open = !open })
-        e.remote?.let { r -> Text(" ✎", fontSize = 12.sp, color = b.accent, modifier = Modifier.semantics { contentDescription = REMOTE_EDIT + r.url }.clickable { onEdit(r) }) }
-        if (e.deletable) Text(" ✕", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = CLONE_DELETE + e.name }.clickable { app.deleteClone(e) })
-    }
-    p?.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.hostname ?: p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-        color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp)) }
-    if (open) Column(Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().border(1.dp, b.muted.copy(alpha = 0.4f)).padding(8.dp)) {
-        e.secure?.let { SecureCloneDetails(it) }
-        if (p != null) CloneAdminPanel(app, e.name, p)
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, shape = Square,
+        title = { Text(tr("Klon löschen")) },
+        text = { Text(tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
+        confirmButton = {
+            Button(onClick = { confirmDelete = false; app.deleteClone(e) }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)),
+                modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }) { Text(tr("Löschen"), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { Text(tr("Abbrechen")) } })
+    Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxWidth().border(1.dp, (if (p != null) b.green else b.muted).copy(alpha = 0.5f)).padding(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CLONE_ROW + e.name }) {
+            Box(Modifier.size(10.dp).background(if (p == null) b.muted else b.green))
+            Spacer(Modifier.width(8.dp))
+            Text(e.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            Text("  " + e.badge(), fontSize = 11.sp, color = if (e.kind == PeerKind.SECURE) b.red else b.muted, maxLines = 1)
+            Text("  " + if (p == null) tr("nicht erreichbar") else tr("verbunden") + (if (!p.ready) " · " + tr("beschäftigt") else "") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp,
+                color = if (p != null) b.green else b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        p?.workspace?.let { Text((if (p.kind != PeerKind.LOCAL) "${p.hostname ?: p.host}: " else "") + it, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+            color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 18.dp)) }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RowButton(tr(if (checking) "Prüfe …" else "Prüfen"), CLONE_CHECK + e.name, enabled = !checking) {
+                checking = true
+                scope.launch {
+                    checked = app.checkClone(e).fold({ tr("✓ verbunden") + (it.model?.let { m -> " · $m" } ?: "") to true }, { "✕ " + (it.message ?: tr("nicht erreichbar")) to false })
+                    checking = false
+                }
+            }
+            e.remote?.let { r -> RowButton(tr("Bearbeiten"), CLONE_EDIT + e.name) { onEdit(r) } }
+            if (e.secure != null || p != null) RowButton(tr("Admin") + if (open) " ▴" else "", CLONE_ADMIN + e.name, color = if (open) b.blue else null) { open = !open }
+            Spacer(Modifier.weight(1f))
+            if (e.deletable) {
+                Spacer(Modifier.width(24.dp))
+                RowButton(tr("Löschen"), CLONE_DELETE + e.name, color = b.red) { confirmDelete = true }
+            }
+        }
+        checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = CLONE_CHECK_RESULT + e.name }) }
+        if (open) Column(Modifier.padding(top = 6.dp).fillMaxWidth().border(1.dp, b.muted.copy(alpha = 0.4f)).padding(8.dp)) {
+            e.secure?.let { SecureCloneDetails(it) }
+            if (p != null) CloneAdminPanel(app, e.name, p)
+            else Text(tr("Admin-Funktionen, sobald der Klon verbunden ist (erst „Prüfen“)."), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 

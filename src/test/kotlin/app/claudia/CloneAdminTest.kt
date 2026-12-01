@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -31,7 +32,8 @@ import app.claudia.ui.ADMIN_EXEC_RUN
 import app.claudia.ui.ADMIN_SHUTDOWN
 import app.claudia.ui.ADMIN_STATUS
 import app.claudia.ui.CLONE_DELETE
-import app.claudia.ui.CLONE_EXPAND
+import app.claudia.ui.CLONE_ADMIN
+import app.claudia.ui.CLONE_DELETE_CONFIRM
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import kotlinx.coroutines.runBlocking
@@ -134,11 +136,12 @@ class CloneAdminTest {
         runBlocking { ctrl.peers.refresh() }
         setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithText("claudia-clone-probe (SSH-Tunnel)").assertExists()                          // Cockpit rechts
+        onNodeWithText("claudia-clone-probe").assertExists()                                       // Cockpit rechts (Name ganz)
+        onNodeWithText("Abgesichert · verbunden", substring = true).assertExists()
         ctrl.openSettings(SettingsPage.CLONES); waitForIdle()
         val name = "claudia-clone-probe"
         onNodeWithText("  verbunden", substring = true).assertExists()                            // grün verbunden in der Klon-Liste
-        onNodeWithContentDescription(CLONE_EXPAND + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(CLONE_ADMIN + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(ADMIN_STATUS + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitUntil(5000) { runCatching { onNodeWithContentDescription("Klon-Status").assertExists(); true }.getOrDefault(false) }
         onNodeWithText("Uptime", substring = true).assertExists(); onNodeWithText("Restzeit 1 h", substring = true).assertExists()
@@ -155,6 +158,7 @@ class CloneAdminTest {
         // ✕ löscht den Klon überall
         waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
+        onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
         assertTrue(ctrl.secureClones.list.value.isEmpty() && ctrl.remotes.list.value.isEmpty() && ctrl.peers.peers.value.isEmpty())
     }
 

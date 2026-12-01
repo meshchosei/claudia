@@ -113,9 +113,10 @@ fun ClonesStatusCard(app: Claudia) {
         peers.forEach { p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(b.green); Spacer(Modifier.width(6.dp))
-                Text(p.label ?: p.id, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text("  ${p.kindLabel()} · " + tr("verbunden") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text((p.label ?: p.id).removeSuffix(" (SSH-Tunnel)").removeSuffix(" (lokal)"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Text("${p.kindLabel()} · " + tr("verbunden") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp, color = b.muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
         }
         val unpaired = found.count { f -> peers.none { it.id == f.id } }
         if (unpaired > 0) Text(tr("{0} im LAN gefunden, nicht gekoppelt", unpaired), fontSize = 11.sp, color = b.yellow)
@@ -300,6 +301,7 @@ const val CLONE_DEB = "Zusätzlich .deb"
 const val CLONE_EXPIRY = "Zeitlimit: "
 const val CLONE_ARCH = "Architektur: "
 const val CLONE_COPY_TOKEN = "Token kopieren: "
+const val CLONE_TARGET = "Ziel: "
 
 /** Auswahl-Chip im Bauhaus-Stil (eckig, gefüllt wenn gewählt). */
 @Composable
@@ -323,6 +325,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
     var expiry by remember { mutableStateOf(CloneBuild.Expiry.NEVER) }
     var arch by remember { mutableStateOf("amd64") }
     var deb by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf(CloneBuild.Target.SERVER) }
     val state by app.cloneBuild.collectAsState()
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
@@ -336,6 +339,11 @@ internal fun SecureCloneBuildForm(app: Claudia) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
             CloneBuild.Expiry.entries.forEach { e -> PickChip(tr(e.label), expiry == e, CLONE_EXPIRY + e.label) { expiry = e } }
         }
+        Text(tr("Ziel"), fontSize = 11.sp, color = b.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+            CloneBuild.Target.entries.forEach { t -> PickChip(tr(t.label), target == t, CLONE_TARGET + t.label) { target = t } }
+        }
+        if (target == CloneBuild.Target.LOCAL) Text(tr("Test-Klon auf diesem Rechner: wird direkt mit 127.0.0.1:47921 … eingetragen und ist nach dem Start sofort verbunden."), fontSize = 11.sp, color = b.muted)
         Text(tr("Ziel-Architektur"), fontSize = 11.sp, color = b.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
             CloneBuild.ARCHS.forEach { a -> PickChip(a, arch == a, CLONE_ARCH + a) { arch = a; if (a != "amd64") deb = false } }
@@ -344,7 +352,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
         }
         if (arch == "arm64") Text(tr("arm64: .tar.gz ohne gebündelte Laufzeit – auf dem Server Java 17+ nötig (openjdk-17-jre-headless)."), fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
-        Button(onClick = { app.buildSecureClone(name, expiry, arch, deb) }, enabled = !state.running, shape = Square,
+        Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target) }, enabled = !state.running, shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
         if (state.running || state.error != null) {
@@ -363,7 +371,8 @@ internal fun SecureCloneDetails(c: SecureClone) {
     Text(when { c.expiresAt == 0L -> tr("unbegrenzt"); c.expired() -> tr("abgelaufen")
         else -> tr("bis {0}", java.time.Instant.ofEpochMilli(c.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0).withSecond(0).toString().replace('T', ' ')) } +
         " · ${c.arch} · ${c.url}", fontSize = 11.sp, color = b.muted)
-    listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand, tr("Dienst") to c.serviceCommand).forEach { (label, cmd) ->
+    (if (c.local) listOf(tr("Start") to c.localCommand)
+     else listOf(tr("Tunnel") to c.sshCommand, tr("Server") to c.serverCommand, tr("Dienst") to c.serviceCommand)).forEach { (label, cmd) ->
         var copied by remember(cmd) { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).clickable { copied = copy(cmd) }) {
             Text("$label: ", fontSize = 11.sp, color = b.muted)
