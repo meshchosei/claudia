@@ -471,7 +471,9 @@ bauen/aktualisieren“.
   „Disclaimer erneut anzeigen“.
 - **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 - **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.
-- **Design:** System/Hell/Dunkel und Paletten Bauhaus, Tactical, Nordic, Stealth unten rechts.
+- **Design:** System/Hell/Dunkel und Paletten Bauhaus, Tactical, Nordic, Stealth unten rechts. Das helle Design ist augenschonend
+  warm statt reinweiß: Hintergrund Creme `#F4F1EA`, Karten Pergament `#ECE8DE`, Kopfleiste, Navigation und Eingabefelder
+  `#E4DFD3`, Schrift `#1E1E1C`, Rahmen `#CFC9BA`.
 
 ## 17. Dateien und Orte
 

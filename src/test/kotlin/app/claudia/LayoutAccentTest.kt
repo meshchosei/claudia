@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
@@ -76,15 +77,23 @@ class LayoutAccentTest {
         mcpPort = 0, discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }).also { app = it; it.setWorkspace(tmp.newFolder("ws")) }
 
     @Test fun creamInsteadOfPureWhite() {
-        assertEquals(Color(0xFFF5F1E8), BauhausLight.paper)
-        assertEquals(Color(0xFFFAF7F0), BauhausLight.panel)
-        assertEquals(Color(0xFFD8D2C5), BauhausLight.line)
-        var bg = Color.Unspecified; var surface = Color.Unspecified
-        rule.setContent { ClaudiaTheme(false) { bg = MaterialTheme.colorScheme.background; surface = MaterialTheme.colorScheme.surface } }
+        assertEquals(Color(0xFFF4F1EA), BauhausLight.paper)
+        assertEquals(Color(0xFFECE8DE), BauhausLight.panel)
+        assertEquals(Color(0xFFCFC9BA), BauhausLight.line)
+        assertEquals(Color(0xFF1E1E1C), BauhausLight.ink)
+        var scheme: androidx.compose.material3.ColorScheme? = null
+        rule.setContent { ClaudiaTheme(false) { scheme = MaterialTheme.colorScheme } }
         rule.waitForIdle()
-        assertEquals(Color(0xFFF5F1E8), bg)
-        assertEquals(Color(0xFFFAF7F0), surface)
-        assertTrue(surface != Color.White)
+        val s = scheme!!
+        assertEquals(Color(0xFFF4F1EA), s.background)
+        assertEquals(Color(0xFFECE8DE), s.surface)
+        assertEquals(Color(0xFFE4DFD3), s.surfaceVariant)
+        assertEquals(Color(0xFF1E1E1C), s.onSurface)
+        assertEquals(Color(0xFFCFC9BA), s.outline)
+        // keine Fläche in (fast) Reinweiß – auch nicht die Material-Container für Menüs, Popups und Dialoge
+        listOf(s.background, s.surface, s.surfaceVariant, s.surfaceContainerLowest, s.surfaceContainerLow, s.surfaceContainer,
+            s.surfaceContainerHigh, s.surfaceContainerHighest, s.surfaceBright, s.surfaceDim, s.inverseOnSurface)
+            .forEach { assertTrue("zu weiß: $it", it.luminance() < 0.92f) }
     }
 
     @Test fun paletteRecolorsAndIsStored() {

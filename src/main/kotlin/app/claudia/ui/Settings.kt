@@ -75,7 +75,7 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
 /** Linke Menü-Spalte (meshchōsei): Einträge oben, die dreifarbige Bauhaus-Linie unten am Rand. */
 @Composable
 fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.width(NAV_WIDTH).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
+    Column(Modifier.width(NAV_WIDTH).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), content = content)
         TriLine(Modifier.fillMaxWidth())
         Spacer(Modifier.height(2.dp))           // Platz für den 2-dp-Rahmen des Overlays – die Linie bleibt voll sichtbar

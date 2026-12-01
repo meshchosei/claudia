@@ -189,7 +189,7 @@ private fun TopBar(app: Claudia) {
     var open by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         // Signet: geometrischer C-Ring mit Akzentpunkt
         Row(verticalAlignment = Alignment.CenterVertically) {

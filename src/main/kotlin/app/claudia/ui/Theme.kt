@@ -16,9 +16,15 @@ data class Bauhaus(val red: Color, val blue: Color, val yellow: Color, val ink: 
                    /** Akzentfarbe der Bedien-Elemente (Senden, Freigeben, Auswahl, Fokus) – aus der [Palette]. */
                    val accent: Color = blue)
 
-/** Hellmodus in warmem Cremeweiß statt grellem Reinweiß (Hintergrund, Karten, Rahmen). */
-val BauhausLight = Bauhaus(red = Color(0xFFD7262E), blue = Color(0xFF1E4FA3), yellow = Color(0xFFF2B705), ink = Color(0xFF141414),
-    paper = Color(0xFFF5F1E8), panel = Color(0xFFFAF7F0), line = Color(0xFFD8D2C5), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32))
+/**
+ * Hellmodus in warmem Bauhaus-Creme / Pergament – nirgends Reinweiß: Hintergrund Creme, Karten Pergament, dunkelgraue
+ * Schrift, feine warmgraue Rahmen. Kopfleiste, Navigation und Eingabefelder nutzen [LIGHT_VARIANT].
+ */
+val BauhausLight = Bauhaus(red = Color(0xFFD7262E), blue = Color(0xFF1E4FA3), yellow = Color(0xFFF2B705), ink = Color(0xFF1E1E1C),
+    paper = Color(0xFFF4F1EA), panel = Color(0xFFECE8DE), line = Color(0xFFCFC9BA), muted = Color(0xFF5E5A52), green = Color(0xFF2E7D32))
+/** Hellmodus: Kopfleiste, Seitenleisten und Eingabefelder (`surfaceVariant`). */
+val LIGHT_VARIANT = Color(0xFFE4DFD3)
+private val DARK_VARIANT = Color(0xFF262626)
 val BauhausDark = Bauhaus(red = Color(0xFFFF4B4B), blue = Color(0xFF6E9BFF), yellow = Color(0xFFFFC928), ink = Color(0xFFF2EFE8),
     paper = Color(0xFF111111), panel = Color(0xFF1C1C1C), line = Color(0xFF3A3A3A), muted = Color(0xFFC9C3B8), green = Color(0xFF66BB6A))
 
@@ -56,10 +62,16 @@ val Square = RoundedCornerShape(2.dp)
 @Composable
 fun ClaudiaTheme(dark: Boolean, palette: Palette = Palette.BAUHAUS, content: @Composable () -> Unit) {
     val b = palette.applyTo(if (dark) BauhausDark else BauhausLight, dark)
+    val variant = if (dark) DARK_VARIANT else LIGHT_VARIANT
+    // Auch die Material-Containerfarben (Menüs, Popups, Dialoge, Tooltips) festlegen – deren Standard wäre (fast) Weiß
     val scheme = if (dark) darkColorScheme(primary = b.accent, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
-        onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFF262626))
+        onBackground = b.ink, onSurface = b.ink, outline = b.line, outlineVariant = b.line, onSurfaceVariant = b.muted, surfaceVariant = variant,
+        surfaceContainerLowest = b.panel, surfaceContainerLow = b.panel, surfaceContainer = b.panel, surfaceContainerHigh = variant, surfaceContainerHighest = variant,
+        surfaceBright = variant, surfaceDim = b.paper)
     else lightColorScheme(primary = b.accent, secondary = b.yellow, error = b.red, background = b.paper, surface = b.panel,
-        onBackground = b.ink, onSurface = b.ink, outline = b.line, onSurfaceVariant = b.muted, surfaceVariant = Color(0xFFECE7DC))
+        onBackground = b.ink, onSurface = b.ink, outline = b.line, outlineVariant = b.line, onSurfaceVariant = b.muted, surfaceVariant = variant,
+        surfaceContainerLowest = b.panel, surfaceContainerLow = b.panel, surfaceContainer = b.panel, surfaceContainerHigh = variant, surfaceContainerHighest = variant,
+        surfaceBright = b.paper, surfaceDim = variant, inverseOnSurface = b.paper)
     CompositionLocalProvider(LocalBauhaus provides b) {
         MaterialTheme(colorScheme = scheme) {
             // Ohne Surface wäre LocalContentColor = Schwarz: jedes Text() ohne eigene Farbe wäre im Dunkelmodus schwarz
@@ -91,6 +103,6 @@ fun fieldColors(): androidx.compose.material3.TextFieldColors {
         focusedTextColor = c.onSurface, unfocusedTextColor = c.onSurface, disabledTextColor = c.onSurfaceVariant,
         cursorColor = c.onSurface, focusedBorderColor = b.accent, unfocusedBorderColor = if (b.paper.luminance() > 0.5f) b.muted else b.line,
         focusedPlaceholderColor = c.onSurfaceVariant, unfocusedPlaceholderColor = c.onSurfaceVariant,
-        focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
+        focusedContainerColor = c.surfaceVariant, unfocusedContainerColor = c.surfaceVariant, disabledContainerColor = c.surfaceVariant,
     )
 }
