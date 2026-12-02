@@ -1178,7 +1178,16 @@ class Claudia(
      * Abgesicherter Klon: mit dem eincompilierten Schlüssel ist alles direkt erlaubt (der Aufrufer hat ihn ja). Sonst
      * (normale CLAUDiA, Bearer-Token oder Team-Token) fragt die Freigabe den Menschen; headless ohne Mensch → abgelehnt.
      */
-    private fun adminAllowed(req: ConfirmRequest): Boolean = lock.active || kotlinx.coroutines.runBlocking { gate.confirm(req) }
+    private fun adminAllowed(req: ConfirmRequest): Boolean = lock.active || headlessAdminFree(req) || kotlinx.coroutines.runBlocking { gate.confirm(req) }
+
+    /**
+     * `--headless` (claudia-headless, Server-Klon): die Verwaltungs-Werkzeuge der Admin-Tabs (Dienste, Logs, Datei lesen,
+     * Modell, Anbieter-Keys) laufen ohne GUI-Rückfrage – sonst wären sie ohne Mensch immer „abgelehnt“. Shell-Befehle,
+     * Dateien schreiben, Neustart und Abschalten bleiben gesperrt. Abschaltbar mit `headless_admin=off`.
+     */
+    private fun headlessAdminFree(req: ConfirmRequest): Boolean =
+        !gui && config["headless_admin"] != "off" && req.tool in HEADLESS_ADMIN_TOOLS &&
+            true.also { history.add(HistoryEvent.Kind.SYSTEM, tr("Headless: „{0}“ freigegeben (Admin-Werkzeug)", req.summary)) }
 
     private fun adminTools(): List<ServedTool> = listOf(
         ServedTool(app.claudia.peer.CloneAdmin.STATUS, "Server-Zustand dieses Klons: Hostname, OS, Uptime, CPU-Last, freier RAM und Speicherplatz, Arbeitsordner, Port, " +
@@ -1535,3 +1544,7 @@ const val OUTDATED_CLONE = "Dieser Klon nutzt eine ältere Build-Version – bit
 fun outdated(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { t ->
     val m = t.message.orEmpty(); m.contains("Unbekanntes Werkzeug") || m.contains("Methode nicht unterstützt") || m.contains("Unknown tool", true)
 }
+
+/** Auf `--headless`-Instanzen ohne Rückfrage freigegebene Admin-Werkzeuge (Freigabe-Kennungen der ConfirmRequests). */
+val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model",
+    app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY)

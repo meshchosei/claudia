@@ -209,6 +209,54 @@ class AdminEndpointsTest {
         assertEquals("a", f.readText())
     }
 
+    /** `--headless`: alle Admin-Werkzeuge der Tabs 2–4 ohne GUI-Rückfrage; Shell, Schreiben, Neustart, Abschalten bleiben gesperrt. */
+    @Test fun headlessInstanceAllowsAdminToolsWithoutGuiConfirmation() {
+        val tags = app.claudia.core.HttpResult(200, """{"models":[{"name":"qwen2.5-coder:7b"},{"name":"llama3.2:3b"}]}""")
+        fun headless(cfg: Config = Config(tmp.newFolder())): Pair<Claudia, FakeShell> {
+            val home = tmp.newFolder(); val sh = FakeShell(units, ps, ss)
+            val c = Claudia(cfg, JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), gui = false,
+                discovery = { LlmDiscovery(FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags)), home, env = emptyMap()) })
+                .also { apps += it; it.setWorkspace(tmp.newFolder()); it.adminShell = sh; kotlinx.coroutines.runBlocking { it.discoverModels() }; assertTrue(it.startServer()) }
+            c.gate = Headless.denyGate(c)                                    // wie im echten Headless-Start: kein Mensch da
+            return c to sh
+        }
+        val (c, sh) = headless()
+        val f = File(tmp.root, "h.txt").apply { writeText("hallo") }
+        val other = c.models.value.first { it.key != c.model.value?.key }
+        val calls = listOf(
+            CloneAdmin.STATUS to JSONObject(),                                                             // Systeminfo
+            CloneAdmin.SERVICES to JSONObject(),                                                           // Dienste-Liste
+            CloneAdmin.SERVICES to JSONObject().put("action", "restart").put("unit", "nginx"),             // Dienst-Aktion
+            CloneAdmin.LOGS to JSONObject(),
+            CloneAdmin.READ_FILE to JSONObject().put("path", f.path),
+            CloneAdmin.GET_MODELS to JSONObject(),
+            CloneAdmin.SET_MODEL to JSONObject().put("model", other.key),
+            CloneAdmin.PROVIDER_STATUS to JSONObject(),
+            CloneAdmin.SET_PROVIDER_KEY to JSONObject().put("providerId", "groq").put("key", "gsk_" + "x".repeat(40)),
+            CloneAdmin.DELETE_PROVIDER_KEY to JSONObject().put("providerId", "groq"),
+            CloneAdmin.REFRESH_MODELS to JSONObject())
+        calls.forEach { (t, a) ->
+            val (r, err) = call(c, t, a)
+            assertFalse("$t: $r", r.toString().contains("keine Freigabe"))
+            assertFalse("$t: $r", err)
+        }
+        assertEquals(other.key, c.model.value?.key)
+        assertTrue("Dienst-Aktion lief über die Shell", sh.calls.any { it.contains("restart") && it.any { a -> a.startsWith("nginx") } })
+        assertFalse("keine Ablehnung im Verlauf", c.history.events.value.any { it.text.contains("abgelehnt") })
+        assertTrue(c.history.events.value.any { it.text.contains("freigegeben (Admin-Werkzeug)") })
+        // weiterhin gesperrt: Shell-Befehl, Datei schreiben, Neustart, Abschalten
+        listOf(CloneAdmin.EXEC to JSONObject().put("command", "id"), CloneAdmin.WRITE_FILE to JSONObject().put("path", f.path).put("text", "neu"),
+            CloneAdmin.CONTROL to JSONObject().put("action", "restart"), CloneAdmin.SHUTDOWN to JSONObject())
+            .forEach { (t, a) -> assertTrue(t, call(c, t, a).second) }
+        assertEquals("hallo", f.readText())
+        assertTrue(c.server.running)
+        // abschaltbar: headless_admin=off → wieder abgelehnt
+        val cfg = Config(tmp.newFolder()); cfg["headless_admin"] = "off"
+        val (strict, _) = headless(cfg)
+        assertTrue(call(strict, CloneAdmin.LOGS).second)
+        assertTrue(strict.history.events.value.any { it.text.contains("abgelehnt") })
+    }
+
     // ------------------------------------------------------------------ clone_control & Neustart
 
     @Test fun controlSetsWorkspaceAndRestarts() {

@@ -342,7 +342,13 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   `sudo`, Shells, `rm`, `curl`, Umleitungen in Dateien oder `$(…)`.
 - Schalter **„Im Nutzerverzeichnis automatisch erlauben“** (`auto_allow_home`, Standard an) unter „Einstellungen →
   Sicherheit“; in einem Systemordner als Arbeitsordner gilt er nicht.
-- **Headless-Klone** lehnen alles mit Freigabepflicht ab (niemand am Gerät).
+- **Headless-Klone** lehnen alles mit Freigabepflicht ab (niemand am Gerät) – **außer den Admin-Werkzeugen der
+  Admin-Tabs**: `clone_services` (Liste und start/stop/restart), `clone_logs`, `clone_read_file`, `clone_set_model`,
+  `clone_set_provider_key`, `clone_delete_provider_key` laufen auf `--headless`-Instanzen ohne Rückfrage (im Verlauf
+  vermerkt; die lesenden wie `clone_status`, `clone_get_models`, `clone_get_provider_status`, `clone_refresh_models` brauchen
+  ohnehin keine). Weiterhin gesperrt: `clone_exec`, `clone_write_file`, `clone_control`, `clone_shutdown`. Abschalten mit
+  `headless_admin=off` in der Konfiguration. **Achtung** zusammen mit `--no-auth`: dann darf jedes Gerät im privaten LAN
+  Dienste neu starten, Logs und Dateien lesen und Anbieter-Keys setzen.
 - Keys und Tokens erscheinen nie im Klartext in Anzeigen, Verlauf oder MCP-Antworten; `config.properties`,
   `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
 - Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an, weist fremde Origins ab und sperrt einen Absender
