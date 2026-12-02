@@ -19,9 +19,6 @@ import app.claudia.peer.CloneBuild
 import app.claudia.peer.RemoteInstance
 import app.claudia.peer.SecureCloneStore
 import app.claudia.ui.CLONE_COPY_TOKEN
-import app.claudia.ui.CLONE_ADMIN
-import app.claudia.ui.ADMIN_TAB
-import app.claudia.ui.ADMIN_CLOSE
 import app.claudia.ui.CLONE_EDIT
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme

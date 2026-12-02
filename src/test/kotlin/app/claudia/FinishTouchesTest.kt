@@ -32,7 +32,6 @@ import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.HANDBOOK_CHAPTER
 import app.claudia.ui.HANDBOOK_TOC
-import app.claudia.ui.HELP_NAV
 import app.claudia.ui.MODEL_PICK_ROW
 import app.claudia.ui.PROVIDER_EXPAND
 import app.claudia.ui.STARTER_APPLY
@@ -54,8 +53,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Abschluss-Feinschliff v0.5: Starter-Paket, A–Z-Sortierung, Klon-Key-Verwaltung, Klon-429-Ausweichen, Ticker, CPU, Handbuch, Feldhöhen. */
-class FinishV05Test {
+/** Abschluss-Feinschliff: Starter-Paket, A–Z-Sortierung, Klon-Key-Verwaltung, Klon-429-Ausweichen, Ticker, CPU, Handbuch, Feldhöhen. */
+class FinishTouchesTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } } }

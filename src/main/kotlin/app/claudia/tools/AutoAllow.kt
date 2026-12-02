@@ -87,13 +87,44 @@ object AutoAllow {
         Regex("""(?<![\w.~-])(/[\w.+@-]+(?:/[\w.+@-]*)*)""").findAll(c).map { it.groupValues[1] }
             .firstOrNull { systemPath(it, workspace) && it !in setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty") }
             ?.let { return Reason("Systempfad $it", true) }
+        // relative ../-Ausbrüche: wie absolute Pfade prüfen (Systemordner bzw. außerhalb von Arbeitsordner und ~)
+        pathArgs(c).filter { it.split('/').contains("..") }.forEach { t ->
+            val r = resolveArg(t, workspace, home) ?: return@forEach
+            if (systemPath(r, workspace)) return Reason("Systempfad $r", true)
+            if (!under(File(r), home) && !under(File(r), workspace)) return Reason("außerhalb des Nutzerbereichs: $r", true)
+        }
         // Schlüssel-, Token- und Zugangsdateien (auch relativ, z. B. im Dienst-Arbeitsordner eines Klons) nie ohne Dialog
-        if (KEY_FILES.containsMatchIn(c)) return Reason("Schlüssel-/Token-Datei", true)
+        sensitiveReference(c, workspace, home)?.let { return Reason("Schlüssel-/Token-Datei", true) }
         if (PIPE_TO_SHELL.containsMatchIn(c)) return Reason("führt erzeugten Code in einer Shell aus", false)
         if (REMOTE.containsMatchIn(c)) return Reason("Fernzugriff (ssh/scp …)", false)
         if (PERSIST.containsMatchIn(c)) return Reason("Dienste/Autostart ändern", false)
         // ~-Pfade außerhalb des Nutzerbereichs gibt es nicht; ../-Ausbrüche aus ~ werden über absolute Pfade oben erfasst
         return null
+    }
+
+    /** Pfadartige Wörter eines Befehls (mit `/`, `~`, `.` am Anfang oder Dateiname mit Endung wie `keys.json`), ohne Optionen. */
+    fun pathArgs(command: String): List<String> = command.split(Regex("""[\s;&|<>()=]+""")).map { it.trim('"', '\'') }
+        .filter { it.isNotEmpty() && !it.startsWith("-") && !it.contains("://") &&
+            ('/' in it || it.startsWith("~") || it.startsWith(".") || Regex("""^[\w-]+\.[\w.]+$""").matches(it)) }
+
+    private fun resolveArg(t: String, workspace: File, home: File): String? = runCatching {
+        val p = when { t == "~" -> home.path; t.startsWith("~/") -> File(home, t.drop(2)).path; else -> t }
+        (File(p).takeIf { it.isAbsolute } ?: File(workspace, p)).canonicalPath
+    }.getOrNull()
+
+    /**
+     * Spricht der Befehl eine Schlüssel-, Token- oder Zugangsdatei an (`~/.ssh/…`, `.env`, `config.properties` von CLAUDiA,
+     * `keys.json`, `/etc/shadow` …)? Gilt auch für rein lesende Befehle – deren Ausgabe ginge sonst ungefragt ans Modell.
+     * Geprüft wird nur der Teil unterhalb von ~ bzw. des Arbeitsordners (ein Projekt namens „tokenizer“ löst nichts aus).
+     */
+    fun sensitiveReference(command: String, workspace: File, home: File): String? {
+        if (KEY_FILES.containsMatchIn(command)) return command
+        val bases = listOf(workspace.canonicalPath, home.canonicalPath).sortedByDescending { it.length }
+        return pathArgs(command).firstOrNull { t ->
+            val r = resolveArg(t, workspace, home) ?: return@firstOrNull false
+            val rel = bases.firstOrNull { r == it || r.startsWith("$it/") }?.let { r.removePrefix(it).ifEmpty { "/" } } ?: r
+            FileGuard.SENSITIVE.any { it.containsMatchIn(rel) }
+        }
     }
 
     // ------------------------------------------------------------------ MCP

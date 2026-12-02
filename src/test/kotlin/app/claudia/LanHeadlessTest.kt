@@ -32,7 +32,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.InetAddress
 
-/** v0.5: Anbieter-Status & Modell-Neuladen auf Klonen, LAN ohne Token (--no-auth), LAN-Suche, nackter Start trotz HF_TOKEN, Headless-Paket. */
+/** Anbieter-Status & Modell-Neuladen auf Klonen, LAN ohne Token (--no-auth), LAN-Suche, nackter Start trotz HF_TOKEN, Headless-Paket. */
 class LanHeadlessTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()

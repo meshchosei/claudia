@@ -24,12 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -49,11 +47,8 @@ import app.claudia.peer.Role
 import app.claudia.MOTHER_ONLY
 import app.claudia.peer.SecureClone
 import app.claudia.Claudia.SettingsPage
-import app.claudia.i18n.I18n
-import app.claudia.i18n.Lang
 import app.claudia.i18n.tr
 import app.claudia.mcp.McpRegistry
-import java.io.File
 
 /** Kennungen (Tests, Barrierefreiheit). */
 const val SETTINGS_BUTTON = "Einstellungen öffnen"
@@ -113,9 +108,6 @@ val NAV_WIDTH = 240.dp
 const val NAV_ACTIVE_ALPHA = 0.15f
 
 const val SETTINGS_NAV_ICON = "Kategorie-Icon: "
-
-/** Früherer Name – alle Kürzel laufen jetzt über [handleShortcut]. */
-fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean = handleShortcut(app, e)
 
 // ------------------------------------------------------------------ Cockpit (rechte Seitenleiste)
 

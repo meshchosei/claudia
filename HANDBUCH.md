@@ -421,11 +421,19 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   vermerkt; die lesenden wie `clone_status`, `clone_get_models`, `clone_get_provider_status`, `clone_refresh_models` brauchen
   ohnehin keine). Weiterhin gesperrt: `clone_exec`, `clone_write_file`, `clone_control`, `clone_shutdown`. Abschalten mit
   `headless_admin=off` in der Konfiguration. **Achtung** zusammen mit `--no-auth`: dann darf jedes Gerät im privaten LAN
-  Dienste neu starten, Logs und Dateien lesen und Anbieter-Keys setzen.
-- Keys und Tokens erscheinen nie im Klartext in Anzeigen, Verlauf oder MCP-Antworten; `config.properties`,
+  Dienste neu starten, Logs und Dateien lesen und Anbieter-Keys setzen. Schlüssel-, Token- und Zugangsdateien
+  (`.env`, `~/.ssh`, `config.properties`, `keys.json` …) liest `clone_read_file` auf Headless-Klonen nie ohne Freigabe am Gerät.
+- Keys und Tokens erscheinen nie im Klartext in Anzeigen, Verlauf oder MCP-Antworten; auch die Ausgabe von `run_shell`
+  (z. B. `env`) wird geschwärzt, bevor sie ans Modell geht. `config.properties` (direkt mit 0600 angelegt),
   `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
-- Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an, weist fremde Origins ab und sperrt einen Absender
-  nach 20 falschen Tokens in 10 Minuten vorübergehend.
+- `run_shell`: Befehle, die Schlüssel-/Token-Dateien ansprechen, fragen immer kritisch nach – auch rein lesende wie `cat`,
+  `grep`, `head`. Relative `../`-Pfade, die aus Arbeitsordner und `~` herausführen, gelten wie absolute Systempfade.
+- Web-Abfragen (Seiten, APIs, Wetter) laufen über `fetch_url`, nicht über `curl`/`wget`: `fetch_url` sperrt lokale und
+  private Adressen sowie Cloud-Metadaten (`169.254.169.254`, auch über NAT64/6to4-IPv6), auch nach Weiterleitungen.
+- Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an (Vergleich in konstanter Zeit), weist fremde Origins
+  ab, lehnt Anfragen über 16 MB ab (413) und sperrt einen Absender nach 20 falschen Tokens in 10 Minuten vorübergehend.
+- Die systemd-Dienste (Headless und Klone) laufen als eigener Nutzer mit `NoNewPrivileges`, `ProtectSystem=full`,
+  `ProtectHome`, `PrivateTmp`, Kernel-/Cgroup-Schutz und ohne SUID.
 
 ## 14. MCP – eingehend und extern
 

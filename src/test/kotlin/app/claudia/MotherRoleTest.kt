@@ -1,6 +1,5 @@
 package app.claudia
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -9,7 +8,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.Claudia.SettingsPage
 import app.claudia.core.Config
@@ -37,7 +35,6 @@ import app.claudia.peer.STATUS_READY
 import app.claudia.peer.SecureClone
 import app.claudia.peer.Team
 import app.claudia.ui.ADMIN_TAB
-import app.claudia.ui.ADD_REMOTE_TOGGLE
 import app.claudia.ui.BUILD_CLONE_TOGGLE
 import app.claudia.ui.CLONE_ADMIN
 import app.claudia.ui.CLONE_DELETE

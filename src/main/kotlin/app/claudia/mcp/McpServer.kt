@@ -83,7 +83,11 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
     private val failures = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<Long>>()
 
     private fun blocked(addr: String): Boolean = failures[addr]?.let { q -> synchronized(q) { q.removeIf { now() - it > FAIL_WINDOW_MS }; q.size >= MAX_FAILURES } } ?: false
-    private fun fail(addr: String) { val q = failures.getOrPut(addr) { ArrayDeque() }; synchronized(q) { q.addLast(now()) } }
+    private fun fail(addr: String) {
+        // Tabelle begrenzt halten (viele Absender im LAN): abgelaufene Einträge beim Wachsen entfernen
+        if (failures.size > MAX_TRACKED) failures.entries.removeIf { (_, q) -> synchronized(q) { q.removeIf { now() - it > FAIL_WINDOW_MS }; q.isEmpty() } }
+        val q = failures.getOrPut(addr) { ArrayDeque() }; synchronized(q) { q.addLast(now()); while (q.size > MAX_FAILURES) q.removeFirst() }
+    }
 
     private fun send(ex: HttpExchange, status: Int, body: String) {
         val b = body.toByteArray()
@@ -119,7 +123,11 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
             "DELETE" -> return send(ex, 200, "")
             else -> { ex.responseHeaders.add("Allow", "POST"); return send(ex, 405, "") }
         }
-        val req = runCatching { JSONObject(ex.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val declared = ex.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
+        if (declared != null && declared > MAX_BODY) return send(ex, 413, """{"error":"request too large"}""")
+        val raw = ex.requestBody.readNBytes(MAX_BODY + 1)
+        if (raw.size > MAX_BODY) return send(ex, 413, """{"error":"request too large"}""")
+        val req = runCatching { JSONObject(raw.toString(Charsets.UTF_8)) }.getOrNull()
             ?: return send(ex, 400, error(null, -32700, "Parse error").toString())
         val resp = dispatch(req) ?: return send(ex, 202, "")
         send(ex, 200, resp.toString())
@@ -178,6 +186,10 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         }
         /** Nach so vielen falschen Tokens in [FAIL_WINDOW_MS] wird ein Absender vorübergehend abgewiesen. */
         const val MAX_FAILURES = 20
+        /** Höchstens so viele Absender in der Fehlversuch-Tabelle (darüber werden abgelaufene entfernt). */
+        const val MAX_TRACKED = 4096
+        /** Größte JSON-RPC-Anfrage (Bytes) – größere werden mit 413 abgewiesen, bevor sie im Speicher landen. */
+        const val MAX_BODY = 16 * 1024 * 1024
         const val FAIL_WINDOW_MS = 10 * 60_000L
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val INSTRUCTIONS = "CLAUDiA ist eine lokale KI-Coding- & System-Schwester. get_claudia_status zeigt Modell, Arbeitsordner, Git-Stand und " +

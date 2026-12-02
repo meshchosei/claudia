@@ -9,7 +9,6 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.ConfigChecker.Level
 import app.claudia.core.Config
 import app.claudia.core.HttpResult
-import app.claudia.llm.CatalogSources
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.ChatReply
 import app.claudia.llm.LlmDiscovery

@@ -47,9 +47,15 @@ object UrlGuard {
             val first = b[0].toInt() and 0xff
             if (first and 0xfe == 0xfc) return false                      // fc00::/7 (Unique Local)
             if (first == 0xfe && (b[1].toInt() and 0xc0) == 0x80) return false
-            // IPv4-gemappt (::ffff:a.b.c.d) → IPv4-Regeln
-            if (b.take(10).all { it.toInt() == 0 } && (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff)
+            // IPv4-gemappt (::ffff:a.b.c.d) und IPv4-kompatibel (::a.b.c.d) → IPv4-Regeln
+            if (b.take(10).all { it.toInt() == 0 } && (((b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff) || (b[10].toInt() == 0 && b[11].toInt() == 0)))
                 return public(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+            // NAT64 (64:ff9b::/96, 64:ff9b:1::/48) – eingebettete IPv4 z. B. 169.254.169.254 (Cloud-Metadaten)
+            if ((b[0].toInt() and 0xff) == 0x00 && (b[1].toInt() and 0xff) == 0x64 && (b[2].toInt() and 0xff) == 0xff && (b[3].toInt() and 0xff) == 0x9b)
+                return public(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+            // 6to4 (2002::/16): IPv4 in Byte 2–5
+            if ((b[0].toInt() and 0xff) == 0x20 && (b[1].toInt() and 0xff) == 0x02) return public(InetAddress.getByAddress(b.copyOfRange(2, 6)))
+            if ((b[0].toInt() and 0xff) == 0xfe && (b[1].toInt() and 0xc0) == 0xc0) return false        // fec0::/10 (Site-Local, veraltet)
         }
         return true
     }

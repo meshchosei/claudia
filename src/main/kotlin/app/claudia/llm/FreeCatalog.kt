@@ -233,7 +233,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         fun parseReadmeSections(md: String): List<CatalogProvider> {
             val lines = md.lines()
             val starts = lines.indices.filter { lines[it].startsWith("### ") }
-            return starts.mapIndexedNotNull { n, s ->
+            return starts.mapIndexedNotNull { _, s ->
                 val end = (lines.subList(s + 1, lines.size).indexOfFirst { it.startsWith("## ") || it.startsWith("### ") }.takeIf { it >= 0 }?.plus(s + 1)) ?: lines.size
                 val body = lines.subList(s + 1, end)
                 val head = lines[s].removePrefix("### ").trim()

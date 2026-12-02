@@ -48,6 +48,9 @@ class RunShellTool(private val runner: ProcessRunner,
     override val parameters = params("command" to str("Befehl, z. B. „ls -la“ oder „./gradlew test“"), required = listOf("command"))
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val c = args.getString("command")
+        // Schlüssel-/Token-Dateien: immer kritische Rückfrage – auch bei rein lesenden Befehlen wie cat/grep/head
+        if (CommandSafety.classify(c) != CommandSafety.Level.FORBIDDEN && AutoAllow.sensitiveReference(c, workspace(), home) != null)
+            return ConfirmRequest(name, tr("Befehl ausführen – {0}", tr("Schlüssel-/Token-Datei")), c, critical = true)
         return when (CommandSafety.classify(c)) {
             CommandSafety.Level.READ -> null
             CommandSafety.Level.WRITE -> {
@@ -64,7 +67,8 @@ class RunShellTool(private val runner: ProcessRunner,
     override suspend fun run(args: JSONObject): ToolOutput {
         val r = runner.run(listOf("bash", "-c", args.getString("command")))
         val head = if (r.timedOut) "Abgebrochen nach 60 s" else "Exit-Code ${r.exit}"
-        return ToolOutput(clip("$head\n${r.output}"), isError = r.exit != 0)
+        // Keys/Tokens in der Ausgabe (z. B. aus env/printenv) gehen nie im Klartext ans Modell
+        return ToolOutput(clip("$head\n${app.claudia.core.Redact.text(r.output)}"), isError = r.exit != 0)
     }
 }
 

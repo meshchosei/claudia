@@ -11,7 +11,6 @@ import app.claudia.llm.ChatReply
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
-import app.claudia.llm.ToolCall
 import app.claudia.tools.ToolRegistry
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray

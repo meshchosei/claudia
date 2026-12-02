@@ -14,7 +14,6 @@ import app.claudia.mcp.McpWatchTool
 import app.claudia.tools.AnalyzeTool
 import app.claudia.tools.CommandSafety
 import app.claudia.tools.ConfirmRequest
-import app.claudia.tools.EditFileTool
 import app.claudia.tools.FileGuard
 import app.claudia.tools.Forbidden
 import app.claudia.tools.JobManager

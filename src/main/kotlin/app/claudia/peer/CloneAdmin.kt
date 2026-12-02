@@ -11,7 +11,6 @@ import org.json.JSONObject
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.net.InetAddress
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -282,7 +281,7 @@ object ServerAdmin {
         return JSONObject().put("ok", true).put("path", f.path).put("size", bytes.size).put("modified_ms", f.lastModified())
     }
 
-    private fun expand(p: String): String = p.trim().let { if (it == "~" || it.startsWith("~/")) System.getProperty("user.home") + it.drop(1) else it }
+    internal fun expand(p: String): String = p.trim().let { if (it == "~" || it.startsWith("~/")) System.getProperty("user.home") + it.drop(1) else it }
         .also { require(it.isNotEmpty()) { "path fehlt" } }
 }
 
@@ -328,6 +327,3 @@ class CloneAdminTool(private val net: PeerNetwork, private val isMother: () -> B
             { ToolOutput("Klon $id: ${it.message}", isError = true) })
     }
 }
-
-/** ISO-Zeit oder null. */
-internal fun isoOrNull(ms: Long): String? = if (ms <= 0) null else Instant.ofEpochMilli(ms).toString()

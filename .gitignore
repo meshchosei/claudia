@@ -1,5 +1,30 @@
+# Build & IDE
 .gradle/
+.kotlin/
 build/
+out/
 *.iml
 .idea/
+.vscode/
 local.properties
+
+# Logs, Temporäres, Editor-Reste
+*.log
+*.tmp
+*.bak
+*.orig
+*.swp
+*~
+.DS_Store
+
+# Geheimnisse – nie einchecken
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+keys.json
+config.properties
+secure_clones.json
+remotes.json

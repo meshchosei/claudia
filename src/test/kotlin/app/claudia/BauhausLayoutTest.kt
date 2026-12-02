@@ -1,6 +1,5 @@
 package app.claudia
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -29,10 +28,8 @@ import app.claudia.ui.MODEL_ITEM
 import app.claudia.ui.MODEL_MENU
 import app.claudia.ui.MODEL_MENU_MIN_WIDTH
 import app.claudia.ui.TOP_BAR_ACCENT
-import app.claudia.ui.Palette
 import app.claudia.ui.REFRESH_MODELS
 import app.claudia.ui.TOP_BAR
-import app.claudia.ui.onColor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

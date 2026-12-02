@@ -18,11 +18,24 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     operator fun get(key: String): String? = p.getProperty(key)?.takeIf { it.isNotEmpty() }
     operator fun set(key: String, value: String?) {
         if (value == null) p.remove(key) else p.setProperty(key, value)
-        runCatching {
-            dir.mkdirs()
-            file.outputStream().use { p.store(it, "CLAUDiA") }
-            file.setReadable(false, false); file.setReadable(true, true); file.setWritable(false, false); file.setWritable(true, true)
-        }
+        runCatching { save() }
+    }
+
+    /**
+     * Speichern ohne Zeitfenster mit lesbaren Keys: temporäre Datei zuerst auf 0600 (nur Eigentümer), dann schreiben und atomar
+     * umbenennen. Ohne POSIX-Rechte (Windows) wie bisher über setReadable/setWritable.
+     */
+    @Synchronized private fun save() {
+        dir.mkdirs()
+        val tmp = File(dir, "config.properties.tmp")
+        tmp.delete()
+        val perms = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
+        runCatching { java.nio.file.Files.createFile(tmp.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(perms)) }
+            .onFailure { tmp.createNewFile() }
+        tmp.setReadable(false, false); tmp.setReadable(true, true); tmp.setWritable(false, false); tmp.setWritable(true, true)
+        tmp.outputStream().use { p.store(it, "CLAUDiA") }
+        runCatching { java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
+            .onFailure { java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
     }
 
     /** Alle gespeicherten Einträge (für Setup-Export). */
@@ -36,7 +49,7 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         get() = this["disclaimer_accepted"] != null || this[DISCLAIMER_VERSION_KEY] != null
         set(v) { this["disclaimer_accepted"] = if (v) app.claudia.AppVersion.NAME else null; this[DISCLAIMER_VERSION_KEY] = if (v) app.claudia.AppVersion.NAME else null }
     /**
-     * Erststart-Splash bestätigt (`disclaimer_accepted_version`, ab v0.5). Fehlt der Eintrag, erscheint beim Start einmalig
+     * Erststart-Splash bestätigt (`disclaimer_accepted_version`). Fehlt der Eintrag, erscheint beim Start einmalig
      * das Hinweis-Fenster – auch für Nutzer, die den älteren Start-Hinweis schon kannten.
      */
     val splashAccepted: Boolean get() = this[DISCLAIMER_VERSION_KEY] != null

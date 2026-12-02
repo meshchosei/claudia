@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,10 +155,6 @@ fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifie
         }
     }
 }
-
-@Composable
-private fun OutlinedActionButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) =
-    RowButton(text, desc, color, enabled, onClick)
 
 /** Block im Admin-Overlay: dieselbe Bauhaus-Karte mit voller farbiger Titelleiste wie Cockpit und Einstellungen. */
 @Composable
@@ -560,7 +553,6 @@ val HANDOVER_BUTTON_HEIGHT = 40.dp
 val HANDOVER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
 
-const val KEY_PROVIDER = "Klon-Anbieter: "
 const val KEY_FIELD = "Klon-Anbieter-Key"
 const val KEY_URL = "Klon-Endpunkt-URL"
 const val KEY_MODEL = "Klon-Endpunkt-Modell"
@@ -691,7 +683,6 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
 const val KEY_EDITOR = "Key-Feld: "
 const val KEY_STATUS = "Anbieter-Status des Klons"
 const val KEY_STATUS_ROW = "Anbieter-Status: "
-const val KEY_EDIT = "Key eintragen: "
 const val REFRESH_CLONE_MODELS = "Klon-Modelle neu laden"
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"

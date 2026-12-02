@@ -3,7 +3,6 @@ package app.claudia.tools
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 /** Zeitangaben für Agent und Nutzer immer in Ortszeit (MEZ/MESZ …), damit nichts mit UTC verwechselt wird. */

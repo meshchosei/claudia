@@ -25,6 +25,13 @@ RestartSec=10
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
+# Home-Verzeichnisse nur lesbar – der Dienst arbeitet in /var/lib/claudia-headless
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 UMask=0077
 
 [Install]

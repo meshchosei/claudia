@@ -39,10 +39,7 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
         else -> ConfirmRequest(tool, summary, detail, grants = setOf("write:" + (f.parentFile?.path ?: workspace().path)))
     }
 
-    fun sensitive(f: File): Boolean {
-        val p = f.canonicalPath
-        return SENSITIVE.any { it.containsMatchIn(p) }
-    }
+    fun sensitive(f: File): Boolean = isSensitive(f.path)
 
     /** Freigabe für lesenden Zugriff (null = frei). */
     fun readConfirmation(tool: String, f: File): ConfirmRequest? = when {
@@ -54,9 +51,13 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
     }
 
     companion object {
+        /** Schlüssel-, Token- oder Zugangsdatei? (kanonischer Pfad – Symlinks aufgelöst) */
+        fun isSensitive(path: String): Boolean = File(path).canonicalPath.let { p -> SENSITIVE.any { it.containsMatchIn(p) } }
         val SENSITIVE = listOf(Regex("""/\.ssh(/|$)"""), Regex("""/\.gnupg(/|$)"""), Regex("""\.(jks|keystore|p12|pem|key)$"""),
             Regex("""/\.env(\.|$)"""), Regex("""(?i)credentials|secret|token"""), Regex("""/\.config/claudia/(config\.properties|remotes\.json|secure_clones\.json)$"""),
-            Regex("""/\.java/\.userPrefs/"""), Regex("""/\.netrc$"""), Regex("""/\.git-credentials$"""), Regex("""/(shadow|gshadow)$"""))
+            Regex("""/\.java/\.userPrefs/"""), Regex("""/\.netrc$"""), Regex("""/\.git-credentials$"""), Regex("""/(shadow|gshadow)$"""),
+            Regex("""(?i)(^|/)(keys?|api[_-]?keys?)\.json$"""), Regex("""/\.(npmrc|pypirc)$"""), Regex("""/\.docker/config\.json$"""),
+            Regex("""/\.kube/config$"""), Regex("""/\.aws/(credentials|config)$"""), Regex("""(?i)/id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$"""))
     }
 }
 

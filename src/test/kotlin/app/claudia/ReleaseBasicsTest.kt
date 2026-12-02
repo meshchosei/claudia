@@ -28,7 +28,6 @@ import app.claudia.ui.REPO_URL
 import app.claudia.ui.StartDisclaimer
 import app.claudia.ui.UPDATE_OPEN
 import app.claudia.ui.updateStatusText
-import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,8 +41,8 @@ import java.io.File
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 
-/** Erste öffentliche Version v0.5: Versionsnummer überall, einmaliger Erststart-Splash, „Über“ mit Update-Prüfung. */
-class ReleaseV05Test {
+/** Release-Grundlagen: Versionsnummer überall, einmaliger Erststart-Splash, „Über“ mit Update-Prüfung. */
+class ReleaseBasicsTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
     @After fun tearDown() { apps.forEach { it.shutdown() } }
@@ -77,41 +76,41 @@ class ReleaseV05Test {
         assertEquals("0.9", Config(c.dir)[DISCLAIMER_VERSION_KEY])
         assertFalse("dauerhaft, auch nach Neustart", needsSplash(Config(c.dir)))
         // auch ein späterer Versionswechsel zeigt ihn nicht erneut
-        c[DISCLAIMER_VERSION_KEY] = "0.4"; assertFalse(needsSplash(c))
+        c[DISCLAIMER_VERSION_KEY] = "0.8"; assertFalse(needsSplash(c))
     }
 
     @Test fun updateStatusAndVersionComparison() {
         val url = UpdateCheck.DEFAULT_URL
         assertEquals("https://api.github.com/repos/meshchosei/claudia/releases/latest", url)
         // Versionsvergleich
-        assertTrue(UpdateCheck.newer("0.6", "0.5")); assertTrue(UpdateCheck.newer("v0.10", "0.5")); assertTrue(UpdateCheck.newer("1.0", "0.5"))
-        assertTrue(UpdateCheck.newer("0.5.1", "0.5")); assertTrue(UpdateCheck.newer("0.5", "0.5-rc1"))
-        assertFalse(UpdateCheck.newer("0.5", "0.5")); assertFalse(UpdateCheck.newer("0.4.9", "0.5")); assertFalse(UpdateCheck.newer("0.5-rc2", "0.5"))
-        assertFalse(UpdateCheck.newer("latest", "0.5"))
-        fun st(r: HttpResult?) = UpdateCheck.status(FakeHttp(if (r == null) emptyMap() else mapOf(url to r)), url, "0.5")
-        assertEquals(Status.UpToDate("0.5", "0.5"), st(HttpResult(200, release("v0.5"))))
-        assertEquals(Status.UpToDate("0.5", "0.4"), st(HttpResult(200, release("v0.4"))))
-        val a = st(HttpResult(200, release("v0.6"))) as Status.Available
-        assertEquals("0.6", a.release.version); assertEquals("https://github.com/meshchosei/claudia/releases/tag/v0.6", a.release.url)
-        assertEquals(Status.UpToDate("0.5", "0.5"), st(HttpResult(200, release("v0.5"))))
+        assertTrue(UpdateCheck.newer("0.10", "0.9")); assertTrue(UpdateCheck.newer("v0.10", "0.9")); assertTrue(UpdateCheck.newer("1.0", "0.9"))
+        assertTrue(UpdateCheck.newer("0.9.1", "0.9")); assertTrue(UpdateCheck.newer("0.9", "0.9-rc1"))
+        assertFalse(UpdateCheck.newer("0.9", "0.9")); assertFalse(UpdateCheck.newer("0.8.9", "0.9")); assertFalse(UpdateCheck.newer("0.9-rc2", "0.9"))
+        assertFalse(UpdateCheck.newer("latest", "0.9"))
+        fun st(r: HttpResult?) = UpdateCheck.status(FakeHttp(if (r == null) emptyMap() else mapOf(url to r)), url, "0.9")
+        assertEquals(Status.UpToDate("0.9", "0.9"), st(HttpResult(200, release("v0.9"))))
+        assertEquals(Status.UpToDate("0.9", "0.8"), st(HttpResult(200, release("v0.8"))))
+        val a = st(HttpResult(200, release("v0.10"))) as Status.Available
+        assertEquals("0.10", a.release.version); assertEquals("https://github.com/meshchosei/claudia/releases/tag/v0.10", a.release.url)
+        assertEquals(Status.UpToDate("0.9", "0.9"), st(HttpResult(200, release("v0.9"))))
         assertTrue("Vorabversion zählt nicht", st(HttpResult(200, release("v0.7", pre = true))) is Status.Unreachable)
         assertTrue(st(null) is Status.Unreachable)                                         // offline
         assertTrue((st(HttpResult(403, "{}")) as Status.Unreachable).reason.contains("Abfragelimit"))
         assertTrue((st(HttpResult(404, "{}")) as Status.Unreachable).reason.contains("404"))
         assertTrue(st(HttpResult(200, "kein json")) is Status.Unreachable)
-        assertEquals(Status.Disabled, UpdateCheck.status(FakeHttp(), null, "0.5"))
+        assertEquals(Status.Disabled, UpdateCheck.status(FakeHttp(), null, "0.9"))
         // wirft nie, auch wenn die HTTP-Schicht eine Ausnahme liefert
         val throwing = object : app.claudia.core.Http {
             override fun get(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? = throw java.io.IOException("kaputt")
             override fun post(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? = null
         }
-        assertTrue(UpdateCheck.status(throwing, url, "0.5") is Status.Unreachable)
+        assertTrue(UpdateCheck.status(throwing, url, "0.9") is Status.Unreachable)
         // Meldungen
-        assertEquals("CLAUDiA v0.5 ist aktuell", updateStatusText(Status.UpToDate("0.5", "0.5")))
-        assertTrue(updateStatusText(a).contains("v0.6"))
+        assertEquals("CLAUDiA v0.9 ist aktuell", updateStatusText(Status.UpToDate("0.9", "0.9")))
+        assertTrue(updateStatusText(a).contains("v0.10"))
         // leise Prüfung beim Start nutzt dieselbe Logik
-        assertNull(UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.5")))), url, "0.5"))
-        assertEquals("0.6", UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.6")))), url, "0.5")!!.version)
+        assertNull(UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.9")))), url, "0.9"))
+        assertEquals("0.10", UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.10")))), url, "0.9")!!.version)
     }
 
     @OptIn(ExperimentalTestApi::class)

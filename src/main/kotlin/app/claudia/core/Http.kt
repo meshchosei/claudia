@@ -69,6 +69,16 @@ object Redact {
     private val patterns = listOf(
         Regex("""sk-or-v1-[A-Za-z0-9]{16,}"""), Regex("""sk-[A-Za-z0-9_-]{20,}"""), Regex("""(?i)(bearer\s+)[A-Za-z0-9._-]{16,}"""),
         Regex("""gh[pousr]_[A-Za-z0-9]{20,}"""), Regex("""(?i)(api[_-]?key\s*[=:]\s*["']?)[A-Za-z0-9._-]{16,}"""),
+        // Groq, Hugging Face, Google, xAI, GitHub fine-grained, Anthropic-artige Präfixe
+        Regex("""gsk_[A-Za-z0-9]{20,}"""), Regex("""hf_[A-Za-z0-9]{20,}"""), Regex("""AIza[0-9A-Za-z_-]{30,}"""),
+        Regex("""xai-[A-Za-z0-9]{20,}"""), Regex("""github_pat_[A-Za-z0-9_]{20,}"""),
+        // Zuweisungen: token=…, password: …, "secret": "…", client_secret=…, access_key=…
+        Regex("""(?i)((?:token|secret|passw(?:or)?d|pwd|access[_-]?key|client[_-]?secret|auth[_-]?key)["']?\s*[=:]\s*["']?)[^\s"'&,;]{8,}"""),
+        Regex("""(?i)(basic\s+)[A-Za-z0-9+/=]{12,}"""),
+        // Keys in URL-Parametern (?key=…, &access_token=…)
+        Regex("""(?i)([?&](?:key|token|api_key|apikey|access_token|auth)=)[^&\s"']{8,}"""),
+        // private Schlüssel (PEM)
+        Regex("""-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"""),
     )
     fun text(s: String): String = patterns.fold(s) { acc, r -> r.replace(acc) { m -> if (m.groupValues.size > 1 && m.groupValues[1].isNotEmpty()) m.groupValues[1] + "•••" else "•••" } }
 }

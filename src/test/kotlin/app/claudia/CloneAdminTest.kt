@@ -17,7 +17,6 @@ import app.claudia.llm.LlmDiscovery
 import app.claudia.mcp.McpClient
 import app.claudia.peer.CloneAdmin
 import app.claudia.peer.CloneAdminTool
-import app.claudia.peer.CloneEntry
 import app.claudia.peer.CloneList
 import app.claudia.peer.Peer
 import app.claudia.peer.PeerKind
@@ -26,7 +25,6 @@ import app.claudia.peer.STATUS_READY
 import app.claudia.peer.SecureClone
 import app.claudia.peer.SecureCloneStore
 import app.claudia.tools.ConfirmationGate
-import app.claudia.ui.CLONE_DELETE
 import app.claudia.ui.CLONE_ADMIN
 import app.claudia.ui.ADMIN_BAR
 import app.claudia.ui.ADMIN_TAB
@@ -36,7 +34,6 @@ import app.claudia.ui.CONTROL_REVOKE
 import app.claudia.ui.TERMINAL_TOGGLE
 import app.claudia.ui.TERMINAL_INPUT
 import app.claudia.ui.TERMINAL_RUN
-import app.claudia.ui.CLONE_DELETE_CONFIRM
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import kotlinx.coroutines.runBlocking

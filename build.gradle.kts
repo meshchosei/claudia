@@ -5,7 +5,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 /*
- * CLAUDiA v0.2 – persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Compose for Desktop).
+ * CLAUDiA – persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Compose for Desktop).
  * Bewusst schlank: LLM-Anbindung über java.net.http, MCP-Server über jdk.httpserver, JSON über org.json.
  */
 plugins {
@@ -148,7 +148,7 @@ compose.desktop {
     }
 }
 
-/** jpackage erzeugt claudia_0.2-1_amd64.deb → claudia_0.2_amd64.deb */
+/** jpackage erzeugt claudia_<version>-1_amd64.deb → claudia_<version>_amd64.deb */
 val renameDeb by tasks.registering {
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     doLast {

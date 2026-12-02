@@ -78,12 +78,10 @@ import app.claudia.i18n.Lang
 import app.claudia.peer.CloneEntry
 import app.claudia.peer.Role
 import app.claudia.peer.CloneList
-import app.claudia.peer.Peer
 import app.claudia.peer.PeerKind
 import app.claudia.peer.STATUS_READY
 import app.claudia.peer.Team
 import app.claudia.peer.RemoteInstance
-import app.claudia.peer.LanInstance
 import app.claudia.llm.Provider
 import app.claudia.mcp.McpRegistry
 import app.claudia.mcp.McpServer
@@ -413,14 +411,6 @@ private fun HoverButton(tooltip: String, desc: String, size: Modifier, enabled: 
 val TEXT_BUTTON_MIN_HEIGHT = 40.dp
 val TEXT_BUTTON_MIN_WIDTH = 58.dp
 
-/** Ruhiger Kontur-Knopf der Kopfleiste: neutraler Rahmen, Schrift in Textfarbe – kein Farbfeld. */
-/** [color] so weit abdunkeln (höchstens 40 %), dass weiße Schrift darauf trägt – für große Overlay- und Kopfleisten. */
-fun deepBar(color: Color): Color {
-    var c = color
-    var t = 0f
-    while (c.luminance() > 0.179f && t < 0.4f) { t += 0.05f; c = androidx.compose.ui.graphics.lerp(color, Color.Black, t) }
-    return c
-}
 
 /** Anbieter · Zugang (lokal / CLI / anonym / mit Key / kostenpflichtig). */
 fun modelInfoLine(m: LlmModel): String = listOf(tr(m.provider.label), when {
@@ -777,7 +767,6 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
 @Composable
 private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
                      modifier: Modifier) {
-    val b = LocalBauhaus.current
     val scroll = rememberScrollState()
     Column(modifier) {
         // Reine Status- und Schnellzugriffsleiste: Einstellungen öffnet das Zahnrad oben in der Kopfleiste
@@ -840,25 +829,7 @@ const val COPYLEFT = "🄯 2026 AHGH"
 const val COPYRIGHT = "Copyright (c) 2026 AHGH"
 const val ABOUT_COPYRIGHT = "Copyright"
 
-/** Design-Umschalter: Kontrast-Kreis = System, Sonne = Hell, Mond = Dunkel. */
-/** Quadratische Fuß-Kachel (26 dp, 4-dp-Ecken): aktiv = feiner Akzent-Rahmen und zarte Tönung, sonst kaum sichtbarer Rahmen. */
-@Composable
-private fun FooterTile(desc: String, selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val b = LocalBauhaus.current
-    Box(Modifier.size(26.dp).semantics { contentDescription = desc; this.selected = selected }
-        .border(if (selected) 1.5.dp else 1.dp, if (selected) b.accent else b.line.copy(alpha = 0.5f), CALM_SHAPE)
-        .background(if (selected) b.accent.copy(alpha = 0.12f) else Color.Transparent, CALM_SHAPE)
-        .clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
-}
-
-/** Dreifarbige Bauhaus-Linie Rot · Gelb · Blau (3 dp hoch) – Abschluss von Seitenleisten und Navigation. */
-@Composable
-fun TriLine(modifier: Modifier = Modifier) {
-    val b = LocalBauhaus.current
-    Row(modifier.height(3.dp).semantics { contentDescription = TRI_LINE }) { listOf(b.red, b.yellow, b.blue).forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) } }
-}
 const val TRI_LINE = "Bauhaus-Linie"
-val FOOTER_LINE_WIDTH = 150.dp
 
 val THEME_OPTIONS = listOf(
     Triple("SYSTEM", "System", androidx.compose.material.icons.Icons.Filled.Contrast),
@@ -948,7 +919,6 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
 @Composable
 fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, alert: Boolean = false, alertKey: Any? = null,
          initiallyOpen: Boolean = false, onOpen: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val b = LocalBauhaus.current
     // Im Einstellungs-Overlay: großer, immer offener Abschnitt statt Karte
     if (LocalCardSection.current) { SectionBlock(title, color, trailing, key, content); return }
     // Auf-/Zuklappen je Karte ([key] bleibt stabil, auch wenn sich der Titel z. B. durch eine Anzahl ändert)
@@ -1517,8 +1487,6 @@ const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
 const val REMOTE_TEST = "Remote testen"
 const val REMOTE_ADD = "Remote hinzufügen"
 const val LAN_SCAN = "LAN-Klone suchen"
-const val LAN_FOUND = "LAN-Fund: "
-const val LAN_ADD = "LAN-Klon eintragen: "
 const val BUILD_CLONE_TOGGLE = "+ Abgesicherten Headless-Klon bauen"
 
 /**
@@ -1959,7 +1927,6 @@ const val DISCLAIMER_BANNER = "Start-Hinweis Banner"
 const val DISCLAIMER_STRIPES = "Bauhaus-Striche"
 const val DISCLAIMER_QUIT = "Hinweis: Beenden"
 const val DISCLAIMER_ACCEPT_ID = "Hinweis: Starten"
-val DISCLAIMER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
 /** Knopf des Start-Hinweises – der einheitliche [CalmButton]. */
 @Composable

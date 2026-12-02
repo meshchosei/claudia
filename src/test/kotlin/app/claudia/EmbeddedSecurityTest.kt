@@ -21,16 +21,12 @@ import app.claudia.ui.CLONE_ARCH
 import app.claudia.ui.CLONE_BUILD
 import app.claudia.ui.CLONE_EXPIRY
 import app.claudia.ui.CLONE_DELETE
-import app.claudia.ui.CLONE_ADMIN
-import app.claudia.ui.ADMIN_TAB
-import app.claudia.ui.ADMIN_CLOSE
 import app.claudia.ui.CLONE_DELETE_CONFIRM
 import app.claudia.ui.BUILD_CLONE_TOGGLE
 import app.claudia.ui.CLONE_NAME
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

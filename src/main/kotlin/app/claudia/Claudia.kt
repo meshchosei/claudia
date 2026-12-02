@@ -630,20 +630,18 @@ class Claudia(
         history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.CliBackends.NOTICE, m.provider.label, File(m.provider.baseUrl).name))
     }
 
-    /** OpenRouter-Key eintragen (nur nötig, wenn keiner in Umgebung/Shell-Dateien steht) und neu erkennen. */
-    fun setOpenRouterKey(key: String) {
-        config["openrouter_api_key"] = key.trim().takeIf { it.isNotEmpty() }
-        scope.launch { discoverModels() }
-    }
-    val hasOpenRouterKey: Boolean get() = llmKeys.containsKey(app.claudia.llm.Provider.OPENROUTER.name)
-
     /** Key für einen Katalog-Anbieter speichern (`config.properties`, 0600) bzw. löschen (leer) und neu erkennen. */
     fun setProviderKey(slug: String, key: String) {
+        storeProviderKey(slug, key)
+        scope.launch { discoverModels() }
+    }
+
+    /** Key speichern bzw. (leer) löschen; abgelehnte Anbieter und Auth-Sperren zurücksetzen. Gemeinsam für Oberfläche und Fernverwaltung. */
+    private fun storeProviderKey(slug: String, key: String) {
         config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
         fallback.forgetDead()
         if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
         if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
-        scope.launch { discoverModels() }
     }
 
     /** Oberflächensprache wechseln und dauerhaft speichern. */
@@ -1378,16 +1376,19 @@ class Claudia(
             Bezeichne dich und andere CLAUDiA-Instanzen niemals als „Agent“ oder „Sub-Agent“, sondern immer als „Schwester“ /
             „System-Schwester“ bzw. „Klon“.
             Du bist KEIN reiner Web-Chatbot: Du hast echten Zugriff auf diesen Rechner über deine Werkzeuge – run_shell
-            (beliebige lokale Befehle, z. B. curl, date, ls, apt, systemctl), Dateisystem (list_dir, read_file, search_files,
+            (beliebige lokale Befehle, z. B. date, ls, apt, systemctl), fetch_url (Web), Dateisystem (list_dir, read_file, search_files,
             edit_file, write_file), Git und MCP-Server. Nutze diese Werkzeuge aktiv und selbstständig, um Fragen zu beantworten
             und Aufgaben zu erledigen. Behaupte nie, du hättest keinen Echtzeit-, Internet- oder Systemzugriff – hole aktuelle
-            Informationen stattdessen selbst (z. B. `curl -s https://…` oder `date` über run_shell). Rufe Werkzeuge über die
+            Informationen stattdessen selbst (Web mit fetch_url, Uhrzeit mit `date` über run_shell). Rufe Werkzeuge über die
             bereitgestellte Tool-Calling-Schnittstelle auf, statt Befehle nur als Text vorzuschlagen.
             DIREKT AUSFÜHREN – Pflicht:
             - Lesende Werkzeuge rufst du sofort selbst auf, ohne vorher zu fragen oder es nur anzukündigen: run_shell für
-              Abfragen (curl, date, ls, cat, grep, ps, df, uname, systemctl status …), list_dir, read_file, search_files,
+              Abfragen (date, ls, cat, grep, ps, df, uname, systemctl status …), list_dir, read_file, search_files,
               git_status, git_diff, git_log, mcp_list_tools, mcp_call, mcp_watch, analyze, list_available_models, query_model,
-              fetch_url (öffentliche Web-Seiten, Dokus, GitHub als Lesetext – statt curl).
+              fetch_url (öffentliche Web-Seiten, Dokus, GitHub als Lesetext).
+            - WEB-ABFRAGEN (Webseiten, APIs, Wetter, Kurse, Nachrichten): IMMER fetch_url (Wetter z. B.
+              `https://wttr.in/Berlin?format=3`), NIE curl oder wget über run_shell – fetch_url ist gegen Zugriffe auf
+              lokale/interne Adressen geschützt und braucht keine Freigabe.
             - Harmlose Arbeitsschritte im eigenen Nutzerverzeichnis ohne root-Rechte führst du ebenfalls direkt aus.
             - Frage im Chattext NIE um Erlaubnis („Soll ich …?“, „Darf ich …?“, „Möchtest du, dass ich …?“). Sicherheitsfreigaben
               übernimmt die App selbst: Wo eine Bestätigung nötig ist (schreibende oder kritische Aktionen), fragt CLAUDiA den
@@ -1524,7 +1525,9 @@ class Claudia(
         ServedTool(app.claudia.peer.CloneAdmin.READ_FILE, "Liest eine Text-/Konfigurationsdatei vom Klon-Rechner (höchstens 1 MB): text, size, modified_ms, writable.",
             JSONObject().put("type", "object").put("properties", JSONObject().put("path", JSONObject().put("type", "string")))
                 .put("required", JSONArray(listOf("path"))), readOnly = true) { a ->
-            if (!adminAllowed(ConfirmRequest("clone_read_file", tr("Datei lesen: {0}", a.optString("path"))))) error("abgelehnt (keine Freigabe)")
+            val sensitive = app.claudia.tools.FileGuard.isSensitive(app.claudia.peer.ServerAdmin.expand(a.optString("path")))
+            if (!adminAllowed(ConfirmRequest(if (sensitive) "clone_read_file_sensitive" else "clone_read_file", tr("Datei lesen: {0}", a.optString("path")), critical = sensitive)))
+                error(if (sensitive) "abgelehnt: Schlüssel-/Token-/Zugangsdatei – nur mit Freigabe am Gerät" else "abgelehnt (keine Freigabe)")
             app.claudia.peer.ServerAdmin.readFile(a.optString("path"))
         },
         ServedTool(app.claudia.peer.CloneAdmin.WRITE_FILE, "Schreibt eine Text-/Konfigurationsdatei auf dem Klon-Rechner (atomar, Rechte bleiben). expected_modified_ms aus " +
@@ -1579,10 +1582,6 @@ class Claudia(
     val admin: StateFlow<AdminTarget?> = _admin
     fun openAdmin(e: app.claudia.peer.CloneEntry) { _admin.value = AdminTarget(e.name, e.url) }
     fun closeAdmin() { _admin.value = null }
-    /** Verbundener Klon zur URL (für das Overlay). */
-    fun peerFor(url: String): Peer? = peers.peers.value.firstOrNull { it.url == url }
-
-    /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
     /**
      * Anbieter-Keys dieser Mutter für die Übernahme auf einen Klon: Hugging Face, OpenRouter, Groq, Mistral (Konfiguration,
      * sonst Umgebungsvariable) und eigene Endpunkte (mit URL und Modell). Nur für [pushKeysToClone] – nie angezeigt.
@@ -1622,6 +1621,7 @@ class Claudia(
         return out
     }
 
+    /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
     suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject {
         requireMother()
         return try { peers.call(peerId, tool, args, timeoutMs) } catch (e: Exception) {
@@ -1684,10 +1684,7 @@ class Claudia(
 
     /** Key setzen bzw. (leer) löschen und den Modellkatalog sofort neu laden – blockierend, damit die Antwort die neue Modellzahl kennt. */
     private fun applyProviderKey(slug: String, key: String) {
-        config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
-        fallback.forgetDead()
-        if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
-        if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
+        storeProviderKey(slug, key)
         runCatching { kotlinx.coroutines.runBlocking { discoverModels() } }
     }
 

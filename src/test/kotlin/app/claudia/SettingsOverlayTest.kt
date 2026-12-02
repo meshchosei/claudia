@@ -35,7 +35,6 @@ import app.claudia.ui.SETTINGS_NAV_PREFIX
 import app.claudia.ui.SIDE_PANE_WIDTH
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule

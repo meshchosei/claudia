@@ -12,7 +12,6 @@ import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
 import app.claudia.tools.ProcessRunner
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async

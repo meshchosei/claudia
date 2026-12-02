@@ -109,7 +109,6 @@ class FallbackChat(
         fun serverError(e: LlmException) = (e.status ?: 0) in 500..599
 
         fun rateLimited(e: LlmException) = e.status == 429 || Regex("""(?i)\b429\b|rate.?limit""").containsMatchIn(e.message ?: "")
-        fun isFreeOpenRouter(m: LlmModel) = m.provider == Provider.OPENROUTER && m.free
         /** Darf ausweichen bzw. Ausweichziel sein: kostenlos und nicht lokal ([includeLocal]: auch lokal, nie CLI). */
         fun eligible(m: LlmModel, includeLocal: Boolean = false) = m.free && !m.cli && (includeLocal || !m.local)
 

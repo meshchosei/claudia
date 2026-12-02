@@ -56,6 +56,12 @@ Gut zu wissen:
 - Der eingebaute MCP-Server lauscht standardmäßig nur auf `127.0.0.1` und verlangt ein Bearer-Token. Im LAN-Modus bzw.
   mit `--no-auth` (Headless-Paket ab Werk) können Geräte deines privaten Netzes zugreifen – siehe Handbuch.
 - Klone geben gesetzte Anbieter-Keys nie an die Mutter zurück; im Status steht nur „gesetzt“.
+- Keys, Tokens, Passwörter und private Schlüssel werden in Verlauf, Sitzungsarchiv und Shell-Ausgaben geschwärzt, bevor
+  sie gespeichert oder an ein Modell geschickt werden. Shell-Befehle, die Schlüssel-/Token-Dateien (`~/.ssh`, `.env`,
+  `config.properties`, `keys.json` …) lesen, brauchen immer deine ausdrückliche Freigabe.
+- `config.properties` mit deinen Keys wird direkt mit Rechten nur für dich (0600) angelegt.
+- `fetch_url` ruft nur öffentliche Adressen ab – lokale, private und Cloud-Metadaten-Adressen (z. B. `169.254.169.254`,
+  auch über IPv6-Umwege) sind gesperrt.
 
 ## Kontakt
 
