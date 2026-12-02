@@ -95,7 +95,9 @@ object HtmlText {
  * Timeout 15 s, bis zu 5 Weiterleitungen (jede geprüft), HTML bereinigt, sauber gekürzt. Private/lokale Ziele sind gesperrt.
  * Rückfrage einmal je Host (für die Aufgabe freigebbar) – die URL selbst könnte sonst Daten nach außen tragen.
  */
-class FetchUrlTool(private val http: Http, private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() }) : Tool {
+class FetchUrlTool(private val http: Http, private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+                   /** „Im Nutzerverzeichnis automatisch erlauben“: öffentliche Seiten ohne Dialog lesen (Sperre lokaler/privater Adressen bleibt). */
+                   private val autoAllow: () -> Boolean = { false }) : Tool {
     override val name = NAME
     override val description = "Ruft eine öffentliche Web-Seite (http/https) ab und liefert den reinen Lesetext ohne HTML/Skripte – für Dokumentationen, " +
         "Links und GitHub-Seiten (github.com/…/blob/… wird als Rohdatei gelesen). Lokale/private Adressen sind gesperrt. maxChars: Länge des Texts (Standard 20000)."
@@ -104,6 +106,7 @@ class FetchUrlTool(private val http: Http, private val resolve: (String) -> List
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val url = rewrite(args.optString("url").trim())
         UrlGuard.check(url, resolve)?.let { throw Forbidden(tr("fetch_url gesperrt: {0}", it)) }
+        if (autoAllow()) return null
         val host = URI(url).host.lowercase()
         return ConfirmRequest(name, tr("Web-Seite abrufen: {0}", url), tr("Nur lesen (GET, 15 s Timeout). Freigabe gilt für {0}.", host), grants = setOf("fetch_url:$host"))
     }

@@ -355,7 +355,8 @@ class Claudia(
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
         listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         // fetch_url: Weiterleitungen selbst verfolgen (jede Station wird gegen lokale/private Adressen geprüft)
-        listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http)) +
+        listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http,
+            autoAllow = { config.autoAllowHome })) +
         app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
         listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
@@ -371,8 +372,13 @@ class Claudia(
     private val _activity = MutableStateFlow<String?>(null)
     /** Live-Aktivität der laufenden Antwort (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
     val activity: StateFlow<String?> = _activity
-    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it },
+    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it; lastProgressMs = System.currentTimeMillis() },
         requestTimeoutMs = { if (runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null })
+
+    /** Letzter Fortschritt des laufenden Auftrags (Schritt, Werkzeug) – erkennt hängende Teilaufträge. */
+    @Volatile private var lastProgressMs = 0L
+    /** Ein laufender Teilauftrag ohne Fortschritt so lange gilt als hängend und wird von einem neuen Teilauftrag abgelöst. */
+    var SUPERSEDE_AFTER_MS = 60_000L
 
     /**
      * Abgesicherter Klon: ausschließlich der eincompilierte Schlüssel (es wird kein eigenes Token erzeugt), kein Team-Token,
@@ -936,6 +942,7 @@ class Claudia(
         if (_busy.value || (prompt.isBlank() && attachments.isEmpty())) return false
         cliNotice(m)
         _busy.value = true
+        lastProgressMs = System.currentTimeMillis()
         runningDelegated = delegated
         // ATOMIC: auch ein sofortiger Abbruch (Esc direkt nach dem Senden) läuft durch catch/finally – sonst bliebe busy hängen
         // Jeder Lauf hat eine Nummer; ein per Abbrechen abgekoppelter Lauf (siehe [stop]) darf danach nichts mehr verändern
@@ -1212,6 +1219,12 @@ class Claudia(
         val id = "t" + java.util.UUID.randomUUID().toString().take(8)
         val t = DelegatedTask(id, from, task)
         delegatedTasks[id] = t
+        // Klon hängt noch an einem alten Teilauftrag (ohne Fortschritt seit ≥ 60 s) → sauber abbrechen, neuer Auftrag läuft sofort
+        val stuck = System.currentTimeMillis() - lastProgressMs
+        if (_busy.value && runningDelegated && stuck >= SUPERSEDE_AFTER_MS) {
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Alter Teilauftrag hängt seit {0} s – abgebrochen, neuer Teilauftrag von {1} startet.", stuck / 1000, from))
+            stop(tr("abgelöst: hing seit {0} s, neuer Teilauftrag von {1}", stuck / 1000, from))
+        }
         val prompt = "[Teilauftrag von CLAUDiA-Instanz $from – nur diesen Auftrag ausführen, keine Gegenfragen, Ergebnis exakt im geforderten Format]\n$task"
         val started = send(prompt, delegated = true, model = use) { a, e ->
             delegatedTasks[id] = t.copy(state = if (e == null) DelegatedTask.State.DONE else DelegatedTask.State.FAILED, answer = a, error = e, doneMs = System.currentTimeMillis())
@@ -1249,7 +1262,7 @@ class Claudia(
      * Interrupt verworfen, Prozesse per `destroyForcibly()` beendet). Reagiert der Lauf trotzdem nicht binnen
      * [STOP_GRACE_MS] (z. B. hängender Anbieter), wird er abgekoppelt und die Oberfläche sofort wieder freigegeben.
      */
-    fun stop() {
+    fun stop(reason: String = "abgebrochen") {
         _pending.value?.second?.complete(false)
         val j = job ?: return
         if (!j.isActive) return
@@ -1259,7 +1272,7 @@ class Claudia(
         // 2. hart abbrechen: laufende HTTP-Anfrage verwerfen (future.cancel(true) / Interrupt), Prozesse destroyForcibly()
         j.cancel()
         history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen."))
-        runResult?.invoke(null, "abgebrochen")
+        runResult?.invoke(null, reason)
         finishRun()
         // 3. Hinweis, falls ein Anbieter-Aufruf selbst darauf nicht reagiert (der nächste Auftrag wartet höchstens STOP_GRACE_MS)
         scope.launch {

@@ -405,7 +405,10 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
 - **„Für diese Aufgabe erlauben“** gilt bis zum nächsten Prompt für gleichartige Aktionen – nie für kritische Aktionen,
   `sudo`, Shells, `rm`, `curl`, Umleitungen in Dateien oder `$(…)`.
 - Schalter **„Im Nutzerverzeichnis automatisch erlauben“** (`auto_allow_home`, Standard an) unter „Einstellungen →
-  Sicherheit“; in einem Systemordner als Arbeitsordner gilt er nicht.
+  Sicherheit“; in einem Systemordner als Arbeitsordner gilt er nicht. Mit dem Schalter laufen auch **Webseiten abrufen**
+  (`fetch_url`, nur öffentliche Adressen – lokale/private bleiben gesperrt) ohne Dialog; System-Info wie `free`, `df`,
+  `uname`, `uptime`, `ps`, `ss -tuln` ist rein lesend und läuft immer ohne Dialog (`ss -K` nicht). Die roten Regeln
+  (sudo, Schreiben außerhalb von ~, `rm -rf`, Schlüsseldateien, ssh/scp, Dienste ändern) bleiben unverändert.
 - **Headless-Klone** lehnen alles mit Freigabepflicht ab (niemand am Gerät) – **außer den Admin-Werkzeugen der
   Admin-Tabs**: `clone_services` (Liste und start/stop/restart), `clone_logs`, `clone_read_file`, `clone_set_model`,
   `clone_set_provider_key`, `clone_delete_provider_key` laufen auf `--headless`-Instanzen ohne Rückfrage (im Verlauf
@@ -484,6 +487,8 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
   die task_id zurück (`delegate_result`). Auf dem Klon endet ein Teilauftrag bei einem Anbieterfehler (HTTP 401/403 =
   Key/Anmeldung, 5xx = Anbieter gestört) sofort mit klarer Meldung („Teilauftrag abgebrochen auf … Bitte anderes Modell
   oder anderen Klon wählen“); eine hängende Modell-Anfrage im Teilauftrag wird nach 120 s abgebrochen (HTTP 504).
+  Hängt ein Klon noch an einem alten Teilauftrag (seit ≥ 60 s ohne Fortschritt), bricht er ihn beim nächsten
+  `delegate_task` sauber ab (alter Auftrag: „abgelöst …“) und führt den neuen sofort aus – statt dauerhaft `busy`.
 - Im Handshake meldet jeder Klon Hostname und Modellkatalog. Die Mutter kennt so je Klon instance_id, Name, Host,
   Standard-Modell und verfügbare Modelle und wählt je Aufgabe selbst ein passendes Modell (`model`). Der Klon nutzt es nur
   für diesen Auftrag, sein Standard-Modell bleibt; bei HTTP 429 weicht er wie gewohnt aus.

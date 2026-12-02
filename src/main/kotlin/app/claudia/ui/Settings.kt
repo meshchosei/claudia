@@ -321,8 +321,11 @@ private fun SecuritySection(app: Claudia) {
                 tr("Lesen im Arbeitsordner und unter ~, Git lesen, Suchen, Gedächtnis, Modelle abfragen"),
                 tr("Dateien schreiben/ändern im Arbeitsordner und unter ~"),
                 tr("Bauen, Testen und Arbeiten im Arbeitsordner (z. B. ./gradlew test, npm test, git commit)"),
-                tr("Scratch-Ordner, Auswertungen in der Sandbox, lesende MCP-Werkzeuge"))
-            else listOf(tr("Nur Lesendes (Arbeitsordner, Git, Suchen, lesende Befehle und MCP-Werkzeuge)"), tr("Scratch-Ordner und Sandbox-Auswertungen")))
+                tr("Scratch-Ordner, Auswertungen in der Sandbox, lesende MCP-Werkzeuge"),
+                tr("Webseiten abrufen (fetch_url, nur öffentliche Adressen)"),
+                tr("System-Info lesen: free, df, uname, uptime, ps, ss -tuln"))
+            else listOf(tr("Nur Lesendes (Arbeitsordner, Git, Suchen, lesende Befehle und MCP-Werkzeuge)"), tr("Scratch-Ordner und Sandbox-Auswertungen"),
+                tr("System-Info lesen: free, df, uname, uptime, ps, ss -tuln")))
             RuleColumn(tr("IMMER MIT DIALOG"), b.red, Modifier.weight(1f), listOf(
                 tr("sudo, su, pkexec, doas – jeder Aufruf"),
                 tr("Schreiben außerhalb von ~ und Arbeitsordner (/etc, /usr, /opt, /mnt …), Systempfade in Befehlen"),

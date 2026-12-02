@@ -77,6 +77,7 @@ object CommandSafety {
             "journalctl" -> args.none { it.startsWith("--vacuum") || it == "--rotate" || it == "--flush" }
             "dpkg" -> args.firstOrNull() in setOf("-l", "-L", "-s", "-S", "--list", "--status", "--search", "--listfiles")
             "apt", "apt-cache" -> args.firstOrNull() in setOf("list", "show", "search", "policy", "depends", "rdepends")
+            "ss" -> args.none { it == "-K" || it == "--kill" || (it.startsWith("-") && !it.startsWith("--") && 'K' in it) }
             "ip" -> args.none { it in setOf("add", "del", "delete", "set", "flush", "change", "replace") }
             "java", "python3", "node" -> args.size == 1 && args[0] in setOf("--version", "-version", "-V")
             "env", "printenv" -> args.isEmpty() || args.all { !it.contains("=") }
