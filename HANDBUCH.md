@@ -57,7 +57,7 @@ exit
 - Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v0.9`, Banner, Disclaimer): CLAUDiA kann
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
-  starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → „Disclaimer erneut anzeigen“.
+  starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → **Disclaimer**.
 - **Nackter Erststart:** Eine frische Installation lädt zunächst **nur lokale LLMs** (Ollama, LM Studio, llama.cpp auf
   `127.0.0.1:8080`, lokale CLI-Backends) und Anbieter, für die du selbst einen Key hinterlegt hast – anonyme Online-Anbieter
   (LLM7, OVHcloud, Kilo Code …) und der Live-Katalog werden gar nicht erst angefragt (`online_sources=off`). Einschalten:
@@ -103,8 +103,9 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9
 
 **Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) mit **↻** direkt rechts daneben (Modelle neu suchen) · mittig **⏰ Zeitplan** bzw.
-**⏰ Zeitplan (n)** (n = aktive Aufgaben) · rechts **? Hilfe** (auch F1) und **Über** (Version, Lizenz, Updates, Disclaimer).
+Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · mittig das Icon **⏰** (Zeitplan; Tooltip nennt die
+aktiven Aufgaben) · rechts **?** (Hilfe & Handbuch, auch F1) und **Über** (Version, Lizenz, Updates, Disclaimer). Die
+Icons tragen keinen Text, ihre Bedeutung steht im Tooltip.
 
 **Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
 Git-Repositories der Festplatte werden nicht aufgelistet.
@@ -199,7 +200,7 @@ passen, `×` leert).
 
 ## 5a. Zeitplan (Automationen)
 
-**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: **⏰ Zeitplan** mittig in der Kopfleiste) – geplante Aufgaben anlegen, bearbeiten,
+**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Icon **⏰** mittig in der Kopfleiste) – geplante Aufgaben anlegen, bearbeiten,
 aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
 `~/.config/claudia/schedules.json` (0600, mit `last_run_date` und dem letzten Ergebnis).
 
@@ -256,7 +257,7 @@ Aufruf: `/deb /mnt/bunker/`.
 
 ## 7. Eingebaute Hilfe
 
-**„? Hilfe“** oben rechts oder **F1** öffnet die Hilfe über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
+**„?“** oben rechts (Tooltip „Hilfe & Handbuch“) oder **F1** öffnet die Hilfe über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
 
 - **Eigene /befehle** – live aus den Befehlsordnern (Projekt-Befehle markiert).
 - **Tastenkürzel** – alle Kürzel mit Wirkung.
@@ -614,8 +615,8 @@ sudo systemctl enable --now claudia-headless
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
 - **Über CLAUDiA** (Knopf oben rechts): `v0.9 · Linux`, Lizenz MIT mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md` und `LICENSE`), Repository https://github.com/meshchosei/claudia,
-  „Jetzt nach Updates suchen“ (Meldung „CLAUDiA v0.9 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund) und
-  „Disclaimer erneut anzeigen“.
+  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v0.9 ist aktuell“, neuere Version mit
+  Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**.
 - **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 - **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.
 - **Design:** System/Hell/Dunkel und Paletten Bauhaus, Tactical, Nordic, Stealth unten rechts. Das helle Design ist augenschonend

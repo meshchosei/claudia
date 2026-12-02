@@ -79,7 +79,7 @@ class BauhausLayoutTest {
         assertTrue("Breite $w", w >= MODEL_FIELD_MIN - 1.dp && w <= MODEL_FIELD_MAX + 1.dp)
         listOf(REFRESH_MODELS, HELP_BUTTON).forEach { onNodeWithContentDescription(it).assertIsDisplayed() }
         assertTrue(onNodeWithContentDescription(HELP_BUTTON).getBoundsInRoot().left > field.right)
-        onNodeWithText("? Hilfe").assertExists()
+        onNodeWithText("?").assertExists()
         onNodeWithText("Neuer Chat").assertDoesNotExist()
         // Menü breit, Einträge zweizeilig, langer Name vollständig (umbrochen, nicht abgeschnitten)
         onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick(); waitForIdle()

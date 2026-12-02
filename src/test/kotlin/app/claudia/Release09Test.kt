@@ -196,6 +196,29 @@ class Release09Test {
         assertFalse(models.text, models.isError); assertTrue(models.text.contains("deepseek-r1:14b"))
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun aboutDialogShortTitleAndThreeEqualButtonsInOneRow() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = instance(tmp.newFolder())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
+        val dlg = onNodeWithContentDescription(app.claudia.ui.ABOUT_DIALOG).fetchSemanticsNode().boundsInRoot
+        val titles = onAllNodes(androidx.compose.ui.test.hasText("Über"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertTrue("Titel „Über“ im Dialog: $titles / $dlg", titles.any { it.top >= dlg.top && it.bottom <= dlg.top + 60 && it.left >= dlg.left })
+        onNodeWithText("ÜBER CLAUDiA", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("v0.9 · Linux").assertExists()
+        val btns = listOf(app.claudia.ui.ABOUT_CHECK, app.claudia.ui.ABOUT_DISCLAIMER, app.claudia.ui.ABOUT_CLOSE)
+            .map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("eine Reihe: $btns", btns.all { kotlin.math.abs(it.top - btns[0].top) < 1f })
+        assertTrue("gleich breit: $btns", btns.all { kotlin.math.abs(it.width - btns[0].width) < 1.5f })
+        assertTrue("Reihenfolge", btns[0].right < btns[1].left && btns[1].right < btns[2].left)
+        listOf("Updates", "Disclaimer", "Schließen").forEach { onNodeWithText(it, useUnmergedTree = true).assertExists() }
+        assertEquals(listOf("About", "Updates", "Disclaimer", "Close"), listOf("Über", "Updates", "Disclaimer", "Schließen").map { k ->
+            app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.EN; try { app.claudia.i18n.tr(k) } finally { app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.DE } })
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_CLOSE).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_DIALOG).assertDoesNotExist()
+    }
+
     @Test fun unifiedConnectMessagesWithNameTypeAddressAndModel() = runBlocking {
         fun p(kind: PeerKind, url: String, label: String?, host: String?, model: String?) =
             Peer("c-1a2b3c", 47920, model, null, "ready", "0.9", 0, url = url, kind = kind, label = label, hostname = host)
@@ -347,10 +370,10 @@ class Release09Test {
         assertTrue("Zeitplan in der Mitte: $sched", sched.left > refresh.right + 12 && sched.right < help.left - 12)
         assertTrue("ausgewogen", kotlin.math.abs((sched.left - refresh.right) - (help.left - sched.right)) < 8f)
         assertTrue("Über ganz rechts, nichts dahinter", about.left > help.right)
-        onNodeWithText("⏰ Zeitplan", useUnmergedTree = true).assertExists()
-        c.schedules.save(Schedule("z1", "Wetter", "Wie ist das Wetter?")); waitForIdle()
-        onNodeWithText("⏰ Zeitplan (1)", useUnmergedTree = true).assertExists()
-        c.schedules.delete("z1"); waitForIdle()
+        // reine Icons ohne Text-Label (Bedeutung im Tooltip): ⏰, ↻, ?
+        onNodeWithText("⏰", useUnmergedTree = true).assertExists(); onNodeWithText("?", useUnmergedTree = true).assertExists()
+        listOf("⏰ Zeitplan", "? Hilfe", "↻ Modelle").forEach { onNodeWithText(it, substring = true, useUnmergedTree = true).assertDoesNotExist() }
+        listOf(sched, help, refresh).forEach { r -> assertTrue("quadratisches Icon: $r", kotlin.math.abs(r.width - r.height) < 2f && r.width < 45f) }
         // Modell-Menü per Kürzel, Suchfeld unten, filtert, × leert
         uiShortcut(c, Key.M, ctrl = true); waitForIdle()
         val box = onNodeWithContentDescription(app.claudia.ui.MODEL_SEARCH_BOX + app.claudia.ui.MODEL_SEARCH).fetchSemanticsNode().boundsInRoot

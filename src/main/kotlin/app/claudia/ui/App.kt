@@ -272,26 +272,22 @@ private fun TopBar(app: Claudia) {
         }
         // ↻ gehört zur LLM-Auswahl: direkt rechts daneben
         Spacer(Modifier.width(6.dp))
-        Tip(tr("Modelle neu laden") + " (" + tr(Shortcut.RELOAD_MODELS.keys) + ")") {
-            Box(Modifier.size(38.dp).border(1.dp, b.line.copy(alpha = if (discovering) 0.4f else 1f), CALM_SHAPE).background(calmFill(), CALM_SHAPE)
-                .clickable(enabled = !discovering) { scope.launch { app.discoverModels() } }
-                .semantics { contentDescription = REFRESH_MODELS; role = androidx.compose.ui.semantics.Role.Button; if (discovering) disabled() },
-                contentAlignment = Alignment.Center) {
-                Text("↻", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (discovering) 0.4f else 1f))
-            }
+        IconButtonQuiet("↻", tr("Modelle neu laden") + " (" + tr(Shortcut.RELOAD_MODELS.keys) + ")", REFRESH_MODELS, enabled = !discovering) {
+            scope.launch { app.discoverModels() }
         }
         // Mitte: ruhiger Zeitplan-Zugang zwischen Modell-Gruppe und System-Knöpfen
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
+        // reines Icon mit Tooltip „Zeitplan“ (aktive Aufgaben im Tooltip)
         val schedules by app.schedules.list.collectAsState()
         val active = schedules.count { it.enabled }
-        QuietButton(if (active > 0) tr("⏰ Zeitplan ({0})", active) else tr("⏰ Zeitplan"), SCHEDULE_BUTTON) {
+        IconButtonQuiet("⏰", if (active > 0) tr("Zeitplan ({0} aktiv)", active) else tr("Zeitplan"), SCHEDULE_BUTTON) {
             app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
         // Rechts: unaufdringliche, neutrale Kontur-Knöpfe (Neues Gespräch: Papierkorb in der GESPRÄCH-Titelleiste)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
-            QuietButton(tr("? Hilfe"), HELP_BUTTON, Shortcut.HELP.keys) { app.openHelp() }
+            IconButtonQuiet("?", tr("Hilfe & Handbuch") + " (" + tr(Shortcut.HELP.keys) + ")", HELP_BUTTON) { app.openHelp() }
             QuietButton(tr("Über"), ABOUT_BUTTON) { about = true }
         }
         if (about) AboutDialog(app) { about = false }
@@ -363,6 +359,20 @@ val MODEL_FIELD_MIN = 340.dp
 val MODEL_FIELD_MAX = 500.dp
 val MODEL_MENU_MIN_WIDTH = 520.dp
 val MODEL_MENU_MAX_WIDTH = 760.dp
+
+/** Quadratischer Icon-Knopf der Kopfleiste (38 dp, ruhige Kontur) – nur Zeichen, Bedeutung im Tooltip. */
+@Composable
+private fun IconButtonQuiet(glyph: String, tooltip: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Tip(tooltip) {
+        Box(Modifier.size(38.dp).border(1.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f), CALM_SHAPE).background(calmFill(), CALM_SHAPE)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = desc; role = androidx.compose.ui.semantics.Role.Button; if (!enabled) disabled() },
+            contentAlignment = Alignment.Center) {
+            Text(glyph, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
+        }
+    }
+}
 
 /** Ruhiger Kontur-Knopf der Kopfleiste: neutraler Rahmen, Schrift in Textfarbe – kein Farbfeld. */
 @Composable
@@ -1947,6 +1957,9 @@ fun DisclaimerDialog(onClose: () -> Unit) {
 }
 
 const val ABOUT_BUTTON = "Über CLAUDiA"
+const val ABOUT_TITLE = "Über"
+const val ABOUT_BUTTONS = "Über-Knöpfe"
+const val ABOUT_CLOSE = "Über schließen"
 const val ABOUT_DIALOG = "Über-Dialog"
 const val ABOUT_CHECK = "Jetzt nach Updates suchen"
 const val ABOUT_STATUS = "Update-Status"
@@ -2022,7 +2035,7 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
     var showPrivacy by remember { mutableStateOf(false) }
     if (showPrivacy) { PrivacyDialog { showPrivacy = false }; return }
     BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 560.dp, modifier = Modifier.width(520.dp).semantics { contentDescription = ABOUT_DIALOG },
-        title = { Text(tr("ÜBER CLAUDiA")) },
+        title = { Text(tr(ABOUT_TITLE)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2056,14 +2069,17 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                     modifier = Modifier.semantics { contentDescription = ABOUT_STATUS })
                 if (s is UpdateCheck.Status.Available) Text(s.release.url + " ↗", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.blue,
                     modifier = Modifier.clickable { openLink(s.release.url) }.semantics { contentDescription = UPDATE_OPEN })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    CalmButton(tr("Jetzt nach Updates suchen"), null, Modifier.semantics { contentDescription = ABOUT_CHECK }, enabled = !checking) {
-                        checking = true
-                        scope.launch { status = runCatching { app.checkUpdateNow() }.getOrElse { UpdateCheck.Status.Unreachable(it.message ?: "Fehler") }; checking = false }
-                    }
-                    CalmButton(tr("Disclaimer erneut anzeigen"), null, Modifier.semantics { contentDescription = ABOUT_DISCLAIMER }) { showDisclaimer = true }
-                }
             }
         },
-        confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
+        // drei gleich breite Ein-Wort-Knöpfe in einer Reihe
+        confirmButton = {
+            Row(Modifier.fillMaxWidth().semantics { contentDescription = ABOUT_BUTTONS }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CalmButton(tr("Updates"), null, Modifier.weight(1f).semantics { contentDescription = ABOUT_CHECK }, enabled = !checking) {
+                    checking = true
+                    scope.launch { status = runCatching { app.checkUpdateNow() }.getOrElse { UpdateCheck.Status.Unreachable(it.message ?: "Fehler") }; checking = false }
+                }
+                CalmButton(tr("Disclaimer"), null, Modifier.weight(1f).semantics { contentDescription = ABOUT_DISCLAIMER }) { showDisclaimer = true }
+                CalmButton(tr("Schließen"), null, Modifier.weight(1f).semantics { contentDescription = ABOUT_CLOSE }) { onClose() }
+            }
+        })
 }

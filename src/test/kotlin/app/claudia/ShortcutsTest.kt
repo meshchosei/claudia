@@ -111,7 +111,7 @@ class ShortcutsTest {
         waitForIdle()
         // keine Kürzel-Kästchen in den Knöpfen (Kürzel stehen in Tooltips, Hilfe und Handbuch)
         listOf("F1", "F2", "Strg+N", "Strg+O", "Strg+R", "Strg+,").forEach { onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
-        onNodeWithText("? Hilfe", useUnmergedTree = true).assertExists(); onNodeWithText("↻", useUnmergedTree = true).assertExists()
+        onNodeWithText("?", useUnmergedTree = true).assertExists(); onNodeWithText("↻", useUnmergedTree = true).assertExists()
         // Hilfe-Abschnitt und Handbuch nennen alle Kürzel
         val keys = Help.SHORTCUTS.map { it.key }
         Shortcut.entries.forEach { assertTrue(it.keys, it.keys in keys) }
