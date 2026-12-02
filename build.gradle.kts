@@ -96,7 +96,8 @@ val generateEmbeddedSecurity by tasks.registering {
 }
 sourceSets { main { kotlin.srcDir(generateVersion); kotlin.srcDir(generateEmbeddedSecurity) } }
 // Handbuch in die App einbetten (Hilfe-Overlay → „Handbuch“)
-tasks.processResources { from(layout.projectDirectory.file("HANDBUCH.md"), layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("THIRD-PARTY-LICENSES.md")) }
+tasks.processResources { from(layout.projectDirectory.file("HANDBUCH.md"), layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("THIRD-PARTY-LICENSES.md"),
+    layout.projectDirectory.file("DATENSCHUTZ.md"), layout.projectDirectory.file("PRIVACY.md")) }
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -200,7 +201,7 @@ val finishDeb by tasks.registering {
         val icon = project.file("packaging/claudia.png")
         listOf("usr/share/icons/hicolor/256x256/apps/claudia.png", "usr/share/pixmaps/claudia.png").forEach { icon.copyTo(File(root, it), overwrite = true) }
         // Lizenzen: CLAUDiA (MIT) und Drittanbieter (Apache 2.0, OpenJDK GPLv2+CE …) – auch unter /usr/share/doc
-        listOf("LICENSE", "THIRD-PARTY-LICENSES.md").forEach { n ->
+        listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md").forEach { n ->
             file(n).copyTo(File(root, "opt/$pkgName/$n"), overwrite = true)
             file(n).copyTo(File(root, "usr/share/doc/$pkgName/$n"), overwrite = true)
         }
@@ -347,7 +348,7 @@ val cloneDist by tasks.registering(Tar::class) {
         into("bin") { from(cloneLauncher); fileMode = "755".toInt(8) }
         from(cloneService) { include("*.service") }
         from(cloneService) { include("install-service.sh", "start.sh", "stop.sh"); fileMode = "755".toInt(8) }
-        from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md") }
+        from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md") }
         if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }
 }
@@ -403,7 +404,7 @@ val headlessDist by tasks.registering(Tar::class) {
         into("runtime") { from(cloneRuntime) }
         from("packaging/headless") { include("claudia-headless.service", "claudia-headless.default") }
         from("packaging/headless") { include("install-service.sh"); fileMode = "755".toInt(8) }
-        from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md") }
+        from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md") }
     }
 }
 
@@ -419,7 +420,7 @@ val headlessDeb by tasks.registering {
     // Eingaben deklarieren – sonst gilt das Paket nach Änderungen an Jar, Dienst oder /etc/default als „aktuell“
     inputs.files(tasks.named("jar"), cloneRuntime, headlessLauncher)
     inputs.dir("packaging/headless")
-    inputs.files("LICENSE", "THIRD-PARTY-LICENSES.md")
+    inputs.files("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md")
     outputs.file(outFile)
     doLast {
         val root = layout.buildDirectory.dir("headless-deb/root").get().asFile.apply { deleteRecursively(); mkdirs() }
@@ -432,7 +433,7 @@ val headlessDeb by tasks.registering {
         layout.buildDirectory.dir("clone-runtime").get().asFile.copyRecursively(File(opt, "runtime"), overwrite = true)
         File(opt, "runtime").walkTopDown().filter { it.isFile && it.parentFile.name == "bin" }.forEach { it.setExecutable(true, false) }
         File(opt, "runtime/lib/jspawnhelper").takeIf { it.isFile }?.setExecutable(true, false)
-        listOf("LICENSE", "THIRD-PARTY-LICENSES.md").forEach { n ->
+        listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md").forEach { n ->
             file(n).copyTo(File(opt, n), overwrite = true)
             file(n).copyTo(File(root, "usr/share/doc/claudia-headless/$n").apply { parentFile.mkdirs() }, overwrite = true)
         }

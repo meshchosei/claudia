@@ -210,6 +210,11 @@ nur bei einer neueren Version einen ruhigen Hinweis mit Link zum Release über d
 „CLAUDiA v0.5 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
 GitHub-Abfragelimit …). Adresse in `config.properties`: `update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
 
+## Datenschutz
+Keine Telemetrie, kein CLAUDiA-Server: Chats, Keys, Einstellungen und Klon-Tokens bleiben lokal. Welche Verbindungen
+CLAUDiA wann aufbaut (Update-Prüfung bei GitHub, lokale und – nur nach Aktivierung – Online-KI-Anbieter, eigene Klone),
+steht in [`DATENSCHUTZ.md`](DATENSCHUTZ.md) bzw. englisch in [`PRIVACY.md`](PRIVACY.md); in der App unter **Über → Datenschutz**.
+
 ## Lizenz
 CLAUDiA steht unter der **MIT-Lizenz** – siehe [`LICENSE`](LICENSE) (Copyright (c) 2026 meshchosei (Andreas)).
 Mitgelieferte Komponenten Dritter (Kotlin, Compose Multiplatform, Skiko, kotlinx.coroutines … unter Apache 2.0, Skia unter

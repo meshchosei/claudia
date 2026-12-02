@@ -5,6 +5,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.claudia.core.Config
 import app.claudia.llm.LlmDiscovery
 import app.claudia.ui.ABOUT_BUTTON
@@ -12,7 +14,13 @@ import app.claudia.ui.ABOUT_THIRD_PARTY
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.LICENSES_DIALOG
+import app.claudia.ui.ABOUT_PRIVACY
+import app.claudia.ui.PRIVACY_DIALOG
+import app.claudia.ui.DISCLAIMER_PRIVACY
+import app.claudia.ui.privacyText
+import app.claudia.ui.StartDisclaimer
 import app.claudia.ui.bundledLicense
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -41,7 +49,7 @@ class LicensesTest {
         assertNotNull(bundledLicense("THIRD-PARTY-LICENSES.md")); assertNotNull(bundledLicense("LICENSE"))
         val g = File("build.gradle.kts").readText()
         assertTrue(g.contains("""file("THIRD-PARTY-LICENSES.md")""") && g.contains("usr/share/doc/\$pkgName/\$n") && g.contains("usr/share/doc/claudia-headless/\$n"))
-        assertTrue(Regex("""include\("LICENSE", "THIRD-PARTY-LICENSES.md"\)""").findAll(g).count() >= 2)
+        assertTrue(Regex("""include\("LICENSE", "THIRD-PARTY-LICENSES.md"""").findAll(g).count() >= 2)
         assertTrue(File("build-release.sh").readText().contains("LICENSE THIRD-PARTY-LICENSES.md"))
     }
 
@@ -66,6 +74,61 @@ class LicensesTest {
             onNodeWithContentDescription(LICENSES_DIALOG).assertExists()
             onNodeWithText("Drittanbieter-Lizenzen / Third-party licenses", useUnmergedTree = true).assertExists()
             assertFalse(onAllNodes(androidx.compose.ui.test.hasText("Skiko", substring = true)).fetchSemanticsNodes().isEmpty())
+        } finally { c.shutdown() }
+    }
+
+    /** Datenschutzerklärung DE/EN: ehrlich gegenüber dem Code, verlinkt, eingebettet und in allen Paketen. */
+    @Test fun privacyPolicyMatchesTheCodeAndIsShipped() {
+        val de = File("DATENSCHUTZ.md").readText(); val en = File("PRIVACY.md").readText()
+        listOf(de, en).forEach { t ->
+            // genau die Adressen, die der Code verwendet
+            listOf(app.claudia.core.UpdateCheck.DEFAULT_URL.removePrefix("https://"), "raw.githubusercontent.com", "open-free-llm-api/awesome-freellm-apis",
+                "mnfst/awesome-free-llm-apis", "~/.config/claudia/", "~/.local/share/claudia/history/", ".claudia/", "/var/lib/claudia-headless/",
+                "Ollama", "LM Studio", "llama.cpp", "update_url=off", "429", "47930", "meshchosei", "--no-auth")
+                .forEach { assertTrue("fehlt: $it", t.contains(it)) }
+            assertTrue(t.contains(app.claudia.llm.CatalogSources.STATUS_URL.substringAfter("githubusercontent.com/").substringBefore("/main")))
+            assertTrue(t.contains(app.claudia.llm.CatalogSources.MNFST_DATA_URL.substringAfter("githubusercontent.com/").substringBefore("/main")))
+            assertTrue(t.contains("UDP"))
+        }
+        assertTrue(de.contains("keine Telemetrie") && en.contains("no telemetry"))
+        assertTrue(de.contains("Online-Modell vor") && en.contains("preselects an online model"))           // ehrlich: Vorauswahl ohne lokales Modell
+        assertEquals("update_url=off schaltet die Prüfung ab", null, app.claudia.core.UpdateCheck.url(Config(tmp.newFolder()).also { it["update_url"] = "off" }))
+        assertTrue(app.claudia.core.UpdateCheck.DEFAULT_URL == "https://api.github.com/repos/meshchosei/claudia/releases/latest")
+        val readme = File("README.md").readText()
+        assertTrue(readme.contains("[`DATENSCHUTZ.md`](DATENSCHUTZ.md)") && readme.contains("[`PRIVACY.md`](PRIVACY.md)"))
+        // eingebettet und in allen Paketen
+        assertTrue(privacyText()!!.startsWith("# Datenschutz"))
+        app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.EN
+        try { assertTrue(privacyText()!!.startsWith("# Privacy")) } finally { app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.DE }
+        val g = File("build.gradle.kts").readText()
+        assertTrue(Regex("""include\("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md"\)""").findAll(g).count() >= 2)
+        assertTrue(g.contains("""file("DATENSCHUTZ.md")""") && g.contains("""file("PRIVACY.md")"""))
+        assertTrue(File("build-release.sh").readText().contains("DATENSCHUTZ.md PRIVACY.md"))
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun aboutAndDisclaimerOpenPrivacyInfo() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) })
+        try {
+            var disclaimer by androidx.compose.runtime.mutableStateOf(false)
+            setContent { ClaudiaTheme(false) { if (disclaimer) StartDisclaimer({}, {}) else ClaudiaApp(c, "LIGHT", {}, { null }) } }
+            waitForIdle()
+            onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
+            // Lizenz (2 Zeilen) + Datenschutz, alle ruhig untereinander
+            val mit = onNodeWithText("Lizenz: MIT (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val tp = onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val pv = onNodeWithText("Datenschutz: keine Telemetrie, alles lokal", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(mit.bottom <= tp.top + 1 && tp.bottom <= pv.top + 1)
+            onNodeWithContentDescription(ABOUT_PRIVACY).performClick(); waitForIdle()
+            onNodeWithContentDescription(PRIVACY_DIALOG).assertExists()
+            onNodeWithText("Was lokal gespeichert wird", useUnmergedTree = true).assertExists()
+            onNodeWithText("Schließen", useUnmergedTree = true).performClick(); waitForIdle()
+            onNodeWithContentDescription(PRIVACY_DIALOG).assertDoesNotExist()
+            // Disclaimer beim Erststart verlinkt ebenfalls
+            disclaimer = true; waitForIdle()
+            onNodeWithContentDescription(DISCLAIMER_PRIVACY).performClick(); waitForIdle()
+            onNodeWithContentDescription(PRIVACY_DIALOG).assertExists()
         } finally { c.shutdown() }
     }
 }

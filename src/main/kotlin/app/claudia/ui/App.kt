@@ -1802,7 +1802,11 @@ fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (
                     Text(tr(p), fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            var showPrivacy by remember { mutableStateOf(false) }
+            if (showPrivacy) PrivacyDialog { showPrivacy = false }
+            QuietInfoLine(tr("Datenschutz: keine Telemetrie, alles lokal"), DISCLAIMER_PRIVACY) { showPrivacy = true }
+            Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 onQuit?.let { DisclaimerButton(tr("Beenden"), b.red, DISCLAIMER_QUIT, strong = false, onClick = it) }
                 Spacer(Modifier.weight(1f))
@@ -1871,6 +1875,9 @@ fun updateStatusText(s: UpdateCheck.Status): String = when (s) {
 
 const val ABOUT_THIRD_PARTY = "Drittanbieter-Lizenzen"
 const val ABOUT_LICENSE_BLOCK = "Lizenz-Angaben"
+const val ABOUT_PRIVACY = "Datenschutz-Hinweis"
+const val PRIVACY_DIALOG = "Datenschutz"
+const val DISCLAIMER_PRIVACY = "Disclaimer: Datenschutz"
 const val LICENSES_DIALOG = "Lizenzen"
 
 /** Lizenztexte aus dem Paket: CLAUDiA (MIT) und Drittanbieter (THIRD-PARTY-LICENSES.md); null = nicht eingebettet. */
@@ -1878,18 +1885,38 @@ fun bundledLicense(name: String): String? = Claudia::class.java.getResourceAsStr
 
 /** „Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“ → Übersicht aller Komponenten und Lizenzen (THIRD-PARTY-LICENSES.md). */
 @Composable
-fun LicensesDialog(onClose: () -> Unit) {
+fun LicensesDialog(onClose: () -> Unit) = DocInfoDialog(tr("Drittanbieter-Lizenzen"), LICENSES_DIALOG,
+    bundledLicense("THIRD-PARTY-LICENSES.md") ?: tr("Lizenzübersicht nicht im Paket – siehe THIRD-PARTY-LICENSES.md in den Quellen."), onClose)
+
+/** Datenschutzerklärung in der Oberflächensprache (DATENSCHUTZ.md bzw. PRIVACY.md). */
+fun privacyText(): String? = bundledLicense(if (app.claudia.i18n.I18n.lang == app.claudia.i18n.Lang.EN) "PRIVACY.md" else "DATENSCHUTZ.md")
+
+@Composable
+fun PrivacyDialog(onClose: () -> Unit) = DocInfoDialog(tr("Datenschutz"), PRIVACY_DIALOG,
+    privacyText() ?: tr("Datenschutzerklärung nicht im Paket – siehe DATENSCHUTZ.md in den Quellen."), onClose)
+
+/** Kleines, ruhiges Info-Fenster: neutraler Balken, Markdown-Text scrollbar, „Schließen“. */
+@Composable
+private fun DocInfoDialog(title: String, desc: String, markdown: String, onClose: () -> Unit) {
     val b = LocalBauhaus.current
     val scroll = rememberScrollState()
-    // kleines, ruhiges Info-Fenster: neutraler Balken, nur THIRD-PARTY-LICENSES.md (MIT-Text liegt als LICENSE im Paket)
-    BauhausDialog(onDismissRequest = onClose, color = b.muted, maxWidth = 740.dp, modifier = Modifier.width(720.dp).semantics { contentDescription = LICENSES_DIALOG },
-        title = { Text(tr("Drittanbieter-Lizenzen"), fontSize = 15.sp) },
+    BauhausDialog(onDismissRequest = onClose, color = b.muted, maxWidth = 740.dp, modifier = Modifier.width(720.dp).semantics { contentDescription = desc },
+        title = { Text(title, fontSize = 15.sp) },
         text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Handbook(bundledLicense("THIRD-PARTY-LICENSES.md") ?: tr("Lizenzübersicht nicht im Paket – siehe THIRD-PARTY-LICENSES.md in den Quellen."), scroll)
-            }
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) { Handbook(markdown, scroll) }
         },
         confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
+}
+
+/** Ruhige, anklickbare Info-Zeile im Sekundärgrau (ohne Link-Blau) mit kleinem ⓘ. */
+@Composable
+private fun QuietInfoLine(text: String, desc: String, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = desc }
+        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).clickable(onClick = onClick)) {
+        Text(text, fontSize = 12.sp, color = b.muted)
+        Text("  ⓘ", fontSize = 11.sp, color = b.muted)
+    }
 }
 
 /** „Über CLAUDiA“ im ruhigen Bauhaus-Stil: Version, Lizenz, Repository, Update-Prüfung, Disclaimer. */
@@ -1903,6 +1930,8 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
     var showLicenses by remember { mutableStateOf(false) }
     if (showDisclaimer) { DisclaimerDialog { showDisclaimer = false }; return }
     if (showLicenses) { LicensesDialog { showLicenses = false }; return }
+    var showPrivacy by remember { mutableStateOf(false) }
+    if (showPrivacy) { PrivacyDialog { showPrivacy = false }; return }
     BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 560.dp, modifier = Modifier.width(520.dp).semantics { contentDescription = ABOUT_DIALOG },
         title = { Text(tr("ÜBER CLAUDiA")) },
         text = {
@@ -1919,11 +1948,8 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 // Lizenzen: zwei ruhige Zeilen im Sekundärgrau; „Drittanbieter …“ öffnet ein kleines Info-Fenster
                 Column(Modifier.padding(top = 4.dp).semantics { contentDescription = ABOUT_LICENSE_BLOCK }) {
                     Text(tr("Lizenz: MIT (Open Source)"), fontSize = 12.sp, color = b.muted)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = ABOUT_THIRD_PARTY }
-                        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).clickable { showLicenses = true }) {
-                        Text(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), fontSize = 12.sp, color = b.muted)
-                        Text("  ⓘ", fontSize = 11.sp, color = b.muted)
-                    }
+                    QuietInfoLine(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), ABOUT_THIRD_PARTY) { showLicenses = true }
+                    QuietInfoLine(tr("Datenschutz: keine Telemetrie, alles lokal"), ABOUT_PRIVACY) { showPrivacy = true }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(REPO_URL, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = b.blue,
