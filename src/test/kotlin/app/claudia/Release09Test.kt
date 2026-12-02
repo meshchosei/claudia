@@ -196,6 +196,33 @@ class Release09Test {
         assertFalse(models.text, models.isError); assertTrue(models.text.contains("deepseek-r1:14b"))
     }
 
+    @Test fun unifiedConnectMessagesWithNameTypeAddressAndModel() = runBlocking {
+        fun p(kind: PeerKind, url: String, label: String?, host: String?, model: String?) =
+            Peer("c-1a2b3c", 47920, model, null, "ready", "0.9", 0, url = url, kind = kind, label = label, hostname = host)
+        assertEquals("Klon vserver verbunden (Abgesichert · 127.0.0.1:47920 · gpt-oss-20b)",
+            p(PeerKind.SECURE, "http://127.0.0.1:47920/mcp", "vserver", null, "gpt-oss-20b").connectedText())
+        assertEquals("Klon bunker verbunden (LAN · 192.168.178.100:47920 · Qwen2.5-Coder-32B)",
+            p(PeerKind.LAN, "http://192.168.178.100:47920/mcp", null, "bunker.fritz.box", "Qwen2.5-Coder-32B").connectedText())
+        // per IP eingetragener Klon im Heimnetz: Name aus dem Hostnamen, Typ LAN
+        assertEquals("Klon bunker verbunden (LAN · 192.168.178.100:47920 · Qwen2.5-Coder-32B)",
+            p(PeerKind.REMOTE, "http://192.168.178.100:47920/mcp", "192.168.178.100", "bunker", "Qwen2.5-Coder-32B").connectedText())
+        assertEquals("Klon nas verbunden (Remote · 203.0.113.5:47920)", p(PeerKind.REMOTE, "http://203.0.113.5:47920/mcp", "nas", "x", null).connectedText())
+        assertEquals("Klon tunnel verbunden (Remote · 127.0.0.1:47920)", p(PeerKind.REMOTE, "http://127.0.0.1:47920/mcp", "tunnel", null, null).connectedText())
+        assertEquals("ohne Name/Host bleibt die ID", "c-1a2b3c", p(PeerKind.REMOTE, "http://h:1/mcp", null, null, null).displayName())
+        // echte Verbindung: Meldung im Verlauf im selben Schema
+        val dir = tmp.newFolder()
+        val worker = instance(dir)
+        val m = instance(dir)
+        m.peers.refresh()
+        val t0 = System.currentTimeMillis()
+        while (m.history.events.value.none { it.text.startsWith("Klon ${worker.instances.selfId} verbunden") } && System.currentTimeMillis() - t0 < 5000) Thread.sleep(20)
+        assertTrue(m.history.events.value.any { it.text == "Klon ${worker.instances.selfId} verbunden (lokal · 127.0.0.1:${worker.server.actualPort} · qwen2.5-coder:7b)" })
+        // „CLAUDiA im LAN gefunden“ nur für neue, nicht gekoppelte Instanzen
+        fun lan(id: String, port: Int) = app.claudia.peer.LanInstance(app.claudia.peer.LanAnnounce(id, "bunker", port, null, "ready", 0), "127.0.0.1", false, 0)
+        assertTrue("verbunden → keine LAN-Meldung", m.lanPaired(lan(worker.instances.selfId, worker.server.actualPort)))
+        assertFalse(m.lanPaired(lan("c-ffffff", 47999)))
+    }
+
     // ------------------------------------------------------------------ Zeitplaner
 
     @Test fun scheduleRulesFixedTimeRangeAndDays() {

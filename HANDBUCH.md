@@ -486,6 +486,12 @@ und **Löschen** (nach Bestätigung, entfernt Eintrag und Schlüssel überall). 
 lokaler Klon nicht auf seinem Port (oder liegt dort die Mutter), sucht sie 47920..47949 mit seinem Token ab und trägt den
 gefundenen Port ein.
 
+**Statusmeldungen:** Jede Verbindung meldet sich im Verlauf im selben Schema – mit Anzeigename (eingetragener Name, sonst
+Hostname; nur Schwestern auf demselben Rechner zeigen ihre ID), Typ, Adresse:Port und aktivem Modell, z. B.
+`Klon vserver verbunden (Abgesichert · 127.0.0.1:47920 · gpt-oss-20b)` oder
+`Klon bunker verbunden (LAN · 192.168.178.100:47920 · Qwen2.5-Coder-32B)`. „CLAUDiA im LAN gefunden: …“ erscheint nur
+noch für neue, nicht gekoppelte LAN-Instanzen.
+
 **Achtung:** Die Verbindungen sind einfaches HTTP. Über das Internet nur per SSH-Tunnel, VPN oder TLS-Proxy koppeln.
 
 ## 15. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)

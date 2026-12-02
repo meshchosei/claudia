@@ -91,6 +91,20 @@ data class Peer(val id: String, val port: Int, val model: String?, val workspace
     val ready: Boolean get() = status == STATUS_READY
     /** Host aus der URL (für Anzeige). */
     val host: String get() = runCatching { java.net.URI(url).host?.removeSurrounding("[", "]") }.getOrNull() ?: "?"
+    /**
+     * Anzeigename für Meldungen: eingetragener Name (z. B. `bunker`, `vserver`), sonst der Hostname (ohne Domain); nur
+     * Schwestern auf demselben Rechner (gleicher Hostname) behalten ihre Instanz-ID.
+     */
+    fun displayName(): String = label?.takeIf { it.isNotBlank() && !(it == host && hostname != null) }     // Name = nur die IP → lieber Hostname
+        ?: hostname?.substringBefore('.')?.takeIf { it.isNotBlank() && kind != PeerKind.LOCAL } ?: label?.takeIf { it.isNotBlank() } ?: id
+
+    /** Typ für Meldungen: per Adresse eingetragene Klone im privaten Netz zählen als LAN (ohne DNS-Abfrage). */
+    fun typeLabel(): String = if (kind == PeerKind.REMOTE && lanAddress(host)) tr("LAN") else kindLabel()
+
+    /** Einheitliche Verbindungsmeldung: `Klon <Name> verbunden (<Typ> · <Adresse:Port> · <aktives Modell>)`. */
+    fun connectedText(): String = app.claudia.i18n.tr("Klon {0} verbunden ({1})", displayName(),
+        listOfNotNull(typeLabel(), "${if (':' in host) "[$host]" else host}:$port", model).joinToString(" · "))
+
     fun kindLabel(): String = when (kind) { PeerKind.LOCAL -> tr("lokal"); PeerKind.LAN -> tr("LAN"); PeerKind.REMOTE -> tr("Remote"); PeerKind.SECURE -> tr("Abgesichert") }
 }
 
@@ -248,4 +262,12 @@ data class DelegatedTask(val id: String, val from: String, val task: String, val
     enum class State { RUNNING, DONE, FAILED }
     fun toJson(self: String): JSONObject = JSONObject().put("task_id", id).put("instance_id", self).put("status", state.name.lowercase())
         .putOpt("answer", answer).putOpt("error", error)
+}
+
+/** Adresse sieht nach privatem Heimnetz aus (10/8, 172.16/12, 192.168/16, fe80::, *.local, *.lan, *.fritz.box, *.home) – rein textuell. */
+fun lanAddress(host: String): Boolean {
+    val h = host.lowercase().removeSurrounding("[", "]")
+    val v4 = h.split('.').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 && h.count { c -> c == '.' } == 3 }
+    if (v4 != null) return v4[0] == 10 || (v4[0] == 192 && v4[1] == 168) || (v4[0] == 172 && v4[1] in 16..31)
+    return h.startsWith("fe80:") || listOf(".local", ".lan", ".fritz.box", ".home", ".internal").any { h.endsWith(it) }
 }

@@ -389,9 +389,8 @@ class Claudia(
         var known = emptyMap<String, Peer>()
         peers.peers.collect { list ->
             val now = list.associateBy { it.id }
-            (now.keys - known.keys).forEach { id -> val p = now.getValue(id)
-                history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} verbunden ({1})", id, "${p.kindLabel()} ${p.host}:${p.port}" + (p.model?.let { ", $it" } ?: ""))) }
-            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} nicht mehr erreichbar", id)) }
+            (now.keys - known.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, now.getValue(id).connectedText()) }
+            (known.keys - now.keys).forEach { id -> history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0} nicht mehr erreichbar", known.getValue(id).displayName())) }
             known = now
         }
     }
@@ -425,8 +424,11 @@ class Claudia(
             lan.found.collect { list ->
                 checkLanMother(list)
                 val fresh = list.filter { it.id !in known && instances.others().none { o -> o.id == it.id } }
-                fresh.forEach { history.add(HistoryEvent.Kind.SYSTEM, tr("CLAUDiA im LAN gefunden: {0} ({1}){2}", it.announce.host, it.address,
-                    if (it.sameTeam) tr(" – gleiches Team, automatisch gekoppelt") else "")) }
+                // nur neue, noch nicht gekoppelte Instanzen melden – gekoppelte/verbundene (und gleiches Team, das sofort
+                // koppelt) erscheinen einheitlich als „Klon … verbunden (LAN · …)“
+                fresh.filter { !it.sameTeam && !lanPaired(it) }.forEach {
+                    history.add(HistoryEvent.Kind.SYSTEM, tr("CLAUDiA im LAN gefunden: {0} ({1}){2}", it.announce.host, it.address, ""))
+                }
                 known = list.map { it.id }.toSet()
                 if (fresh.any { it.sameTeam }) runCatching { peers.refresh() }
             }
@@ -553,6 +555,11 @@ class Claudia(
             history.add(HistoryEvent.Kind.SYSTEM, tr("MCP-Server „{0}“ braucht ein Token (Einstellungen → MCP & Vernetzung).", it.name))
         }
     }
+
+    /** LAN-Instanz schon gekoppelt bzw. verbunden (Klon-Liste, eingetragenes Ziel oder gleiche Adresse)? */
+    fun lanPaired(l: app.claudia.peer.LanInstance): Boolean =
+        peers.peers.value.any { it.id == l.id || it.url == l.url || (it.host == l.address && it.port == l.announce.port) } ||
+            peers.targets().any { it.expectedId == l.id || it.url == l.url }
 
     /** Handshake-Daten dieser Instanz (`claudia_hello`). */
     fun helloJson(): JSONObject = JSONObject().put("instance_id", instances.selfId).put("port", server.actualPort)
