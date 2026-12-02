@@ -157,6 +157,8 @@ class Claudia(
     private var job: Job? = null
     /** Frist nach Abbrechen/Esc, bis ein nicht reagierender Lauf abgekoppelt wird. */
     var STOP_GRACE_MS = 1500L
+    /** Zeitlimit je Modell-Anfrage in einem Teilauftrag (Klon) – die Mutter bekommt zügig eine klare Antwort. */
+    var DELEGATED_REQUEST_TIMEOUT_MS = 120_000L
 
     /** Oberfläche fragt den Menschen; Tests ersetzen das. */
     var gate: ConfirmationGate = ConfirmationGate { req ->
@@ -369,7 +371,8 @@ class Claudia(
     private val _activity = MutableStateFlow<String?>(null)
     /** Live-Aktivität der laufenden Antwort (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
     val activity: StateFlow<String?> = _activity
-    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it })
+    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it },
+        requestTimeoutMs = { if (runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null })
 
     /**
      * Abgesicherter Klon: ausschließlich der eincompilierte Schlüssel (es wird kein eigenes Token erzeugt), kein Team-Token,
@@ -937,14 +940,21 @@ class Claudia(
         // ATOMIC: auch ein sofortiger Abbruch (Esc direkt nach dem Senden) läuft durch catch/finally – sonst bliebe busy hängen
         // Jeder Lauf hat eine Nummer; ein per Abbrechen abgekoppelter Lauf (siehe [stop]) darf danach nichts mehr verändern
         val gen = runGen.incrementAndGet()
+        val previous = job
         val answered = java.util.concurrent.atomic.AtomicBoolean(false)
         val result: (String?, String?) -> Unit = { a, e -> if (answered.compareAndSet(false, true)) onResult?.invoke(a, e) }
         runResult = result
         job = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             val current = { runGen.get() == gen }
-            try { val a = agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null) }
+            try {
+                // ein gerade abgebrochener Vorgänger wird noch zu Ende abgeräumt (kurz), damit nie zwei Läufe gleichzeitig am Gespräch schreiben
+                previous?.let { p -> kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { p.join() } }
+                val a = agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null)
+            }
             catch (e: kotlinx.coroutines.CancellationException) { if (current()) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); result(null, "abgebrochen") } }
-            catch (e: Exception) { if (current()) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); result(null, e.message ?: e.javaClass.simpleName) } }
+            catch (e: Exception) {
+                if (current()) { val msg = providerError(e, m, delegated); history.add(HistoryEvent.Kind.ERROR, msg); result(null, msg) }
+            }
             finally { if (current()) finishRun() }
         }
         return true
@@ -1244,17 +1254,41 @@ class Claudia(
         val j = job ?: return
         if (!j.isActive) return
         val gen = runGen.get()
+        // 1. sofort: Lauf abkoppeln und Oberfläche freigeben (< 0,1 s) – der Lauf darf danach nichts mehr verändern
+        if (!runGen.compareAndSet(gen, gen + 1)) return
+        // 2. hart abbrechen: laufende HTTP-Anfrage verwerfen (future.cancel(true) / Interrupt), Prozesse destroyForcibly()
         j.cancel()
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen."))
+        runResult?.invoke(null, "abgebrochen")
+        finishRun()
+        // 3. Hinweis, falls ein Anbieter-Aufruf selbst darauf nicht reagiert (der nächste Auftrag wartet höchstens STOP_GRACE_MS)
         scope.launch {
-            if (kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { j.join() } == null && runGen.compareAndSet(gen, gen + 1)) {
+            if (kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { j.join() } == null)
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen – der Anbieter reagiert nicht, die Anfrage wurde verworfen."))
-                runResult?.invoke(null, "abgebrochen")
-                finishRun()
-            }
         }
     }
 
-    private suspend fun finishRun() { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
+    private fun finishRun() {
+        runningDelegated = false; _busy.value = false
+        scope.launch { runCatching { refreshWorkspace() }; followUps.poll()?.let { send(it) } }
+    }
+
+    /**
+     * Klare Fehlermeldung bei Anbieterfehlern (HTTP 401/403 = Key/Anmeldung, 5xx = Anbieter gestört): sofort, ohne Warten –
+     * im Teilauftrag eines Klons geht genau dieser Text an die Mutter (delegate_result → error).
+     */
+    private fun providerError(e: Exception, m: LlmModel, delegated: Boolean): String {
+        val raw = e.message ?: e.javaClass.simpleName
+        val st = (e as? app.claudia.llm.LlmException)?.status ?: return raw
+        val why = when (st) {
+            401, 403 -> tr("Anbieter lehnt ab (HTTP {0}: Key fehlt, ist falsch oder Anmeldung nötig)", st)
+            in 500..599 -> tr("Anbieter gestört (HTTP {0})", st)
+            else -> return raw
+        }
+        val who = "${m.id} (${m.provider.label})"
+        return if (delegated) tr("Teilauftrag abgebrochen auf {0}: {1} bei {2}. Bitte anderes Modell oder anderen Klon wählen. Details: {3}", instances.selfId, why, who, raw)
+        else tr("{0} bei {1}. Details: {2}", why, who, raw)
+    }
     private val runGen = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var runResult: ((String?, String?) -> Unit)? = null
 

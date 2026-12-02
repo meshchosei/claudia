@@ -475,8 +475,15 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
 `claudia_hello`; größere Teilaufgaben gibt die Schwester mit `delegate_task` an einen freien Klon.
 
 **Arbeitsteilung mit `delegate_task`:**
-- Klone lassen sich über **Instanz-ID, Anzeigename (`bunker`, `vserver`) oder Hostname** ansprechen – in `delegate_task`
-  (`instance`, mehrere parallel mit `instances` oder „alle“) und `clone_admin` (auch `action=models` und `action=set_model`).
+- Klone lassen sich über **Instanz-ID, Anzeigename, Hostname** ansprechen – auch ohne Klammerzusatz
+  (`claudia-clone-vserver` statt `claudia-clone-vserver (SSH-Tunnel)`) und über einen **eindeutigen Namensteil** ab
+  3 Zeichen (`vserver`, `bunker`), jeweils ohne Groß-/Kleinschreibung; ein exakter Treffer geht immer vor. Passt ein
+  Teil auf mehrere Klone, nennt CLAUDiA die Kandidaten statt zu raten. Gilt für `delegate_task` (`instance`, mehrere
+  parallel mit `instances` oder „alle“) und `clone_admin` (auch `action=models` und `action=set_model`).
+- `delegate_task` wartet standardmäßig **60 s** (`wait_seconds`, höchstens 900); ist der Klon dann nicht fertig, kommt
+  die task_id zurück (`delegate_result`). Auf dem Klon endet ein Teilauftrag bei einem Anbieterfehler (HTTP 401/403 =
+  Key/Anmeldung, 5xx = Anbieter gestört) sofort mit klarer Meldung („Teilauftrag abgebrochen auf … Bitte anderes Modell
+  oder anderen Klon wählen“); eine hängende Modell-Anfrage im Teilauftrag wird nach 120 s abgebrochen (HTTP 504).
 - Im Handshake meldet jeder Klon Hostname und Modellkatalog. Die Mutter kennt so je Klon instance_id, Name, Host,
   Standard-Modell und verfügbare Modelle und wählt je Aufgabe selbst ein passendes Modell (`model`). Der Klon nutzt es nur
   für diesen Auftrag, sein Standard-Modell bleibt; bei HTTP 429 weicht er wie gewohnt aus.
@@ -666,7 +673,7 @@ sudo systemctl enable --now claudia-headless
 | Problem | Lösung |
 |---|---|
 | „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻** neben der Modell-Auswahl – anonyme Anbieter brauchen Netz |
-| Anbieter hängt (HTTP 502, Timeout, keine Antwort) | **Abbrechen** bzw. `Esc` bricht hart ab: laufende HTTP-Anfrage wird verworfen (Verbindung gekappt), MCP-/Klon-Aufrufe unterbrochen, Shell- und CLI-Prozesse samt Kindprozessen beendet. Reagiert ein Aufruf trotzdem nicht, ist die Oberfläche nach spätestens 1,5 s wieder frei („Abgebrochen – der Anbieter reagiert nicht …“) |
+| Anbieter hängt (HTTP 502, Timeout, keine Antwort) | **Abbrechen** bzw. `Esc` bricht hart ab: laufende HTTP-Anfrage wird verworfen (Verbindung gekappt), MCP-/Klon-Aufrufe unterbrochen, Shell- und CLI-Prozesse samt Kindprozessen beendet. Die Oberfläche ist sofort (< 0,1 s) wieder frei; reagiert ein Aufruf selbst darauf nicht, steht zusätzlich „Abgebrochen – der Anbieter reagiert nicht …“ im Verlauf |
 | Modell antwortet mit 429 | CLAUDiA weicht selbst aus; sonst ein anderes Modell wählen oder kurz warten |
 | Modell mit ★ | 3 Fehlversuche in Folge – „Jetzt prüfen“ oder warten, bis es wieder antwortet |
 | MCP-Server „Token nötig“ | „Token eingeben“ bzw. bei meshchōsei „Token aus meshchōsei übernehmen“ |

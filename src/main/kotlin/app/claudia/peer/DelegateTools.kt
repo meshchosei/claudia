@@ -31,6 +31,9 @@ private fun result(peer: String, o: JSONObject): ToolOutput {
 internal fun verbatim(peer: String, taskId: String, answer: String): String =
     "=== Ergebnis von Klon $peer (Teilauftrag $taskId) – unverändert übernehmen ===\n" + clip(answer, 60_000) + "\n=== Ende Klon $peer ==="
 
+/** Standard-Wartezeit von delegate_task: zügige Antwort an die Mutter, danach task_id + delegate_result. */
+const val DEFAULT_WAIT_S = 60L
+
 /** Ergebnis abholen, solange es läuft und Zeit bleibt (in Scheiben von ≤ 45 s). */
 private suspend fun follow(net: PeerNetwork, peer: String, first: JSONObject, waitS: Long): JSONObject {
     var o = first
@@ -57,7 +60,7 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         "instance" to str("Klon: Instanz-ID, Anzeigename (z. B. bunker, vserver) oder Hostname (optional)"),
         "instances" to str("Mehrere Klone parallel: kommagetrennte IDs/Namen/Hostnamen oder „alle“ (alle freien Klone) – Ergebnisse je Klon zusammengeführt"),
         "model" to str("Optional: Modell aus dem Katalog des Klons nur für diesen Auftrag (ID wie in der Klon-Liste); sein Standard-Modell bleibt"),
-        "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
+        "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard $DEFAULT_WAIT_S, höchstens 900 – danach task_id + delegate_result"),
         required = listOf("task"))
     override fun confirmation(args: JSONObject): ConfirmRequest? = null
 
@@ -70,12 +73,15 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         if (inDelegatedRun()) return ToolOutput("Dies ist selbst ein Teilauftrag – bitte selbst erledigen, nicht weiterdelegieren.", isError = true)
         val task = args.optString("task").trim()
         if (task.isEmpty()) return ToolOutput("task fehlt", isError = true)
-        val wait = args.optLong("wait_seconds", 300).coerceIn(0, 900)
+        val wait = args.optLong("wait_seconds", DEFAULT_WAIT_S).coerceIn(0, 900)
         val model = args.optString("model").trim().takeIf { it.isNotEmpty() }
         if (net.peers.value.isEmpty()) runCatching { net.refresh() }
         args.optString("instances").trim().takeIf { it.isNotEmpty() }?.let { return fanOut(task, it, wait, model) }
         val want = args.optString("instance").trim().takeIf { it.isNotBlank() }
         fun pick() = if (want != null) listOfNotNull(net.resolve(want)) else net.peers.value.filter { it.ready }
+        PeerNetwork.candidates(net.peers.value, want ?: "").takeIf { want != null && it.size > 1 }?.let { many ->
+            return ToolOutput("Klon „$want“ ist mehrdeutig – passt auf ${many.joinToString { it.displayName() + " (" + it.id + ")" }}. Bitte genauer angeben.", isError = true)
+        }
         // Klon fehlt oder ist nicht frei → ohne Rückfrage einmal live neu begrüßen (Ping/Reconnect)
         var candidates = pick()
         if (candidates.isEmpty() || (want != null && candidates.none { it.ready })) { runCatching { net.refresh() }; candidates = pick() }

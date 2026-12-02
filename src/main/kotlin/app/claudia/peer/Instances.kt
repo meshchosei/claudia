@@ -218,6 +218,8 @@ class PeerNetwork(
         // ID, Anzeigename oder Hostname; unbekannt/offline → einmal live neu begrüßen (Reconnect), dann erneut auflösen
         fun find(): McpClient? {
             val p = resolve(name)
+            val many = PeerNetwork.candidates(_peers.value, name)
+            if (p == null && many.size > 1) error("„$name“ ist mehrdeutig – passt auf ${many.joinToString { it.displayName() + " (" + it.id + ")" }}. Bitte genauer angeben.")
             val id = p?.id ?: name
             return p?.url?.let { clients[it] } ?: targets().firstOrNull { it.expectedId == id || (it.label != null && it.label.equals(name, true)) }?.let { client(it) }
         }
@@ -251,12 +253,30 @@ class PeerNetwork(
          * Klon über Instanz-ID, Anzeigename (z. B. `bunker`, `vserver`) oder Hostname finden – ohne Groß-/Kleinschreibung,
          * Hostname auch ohne Domain (`vserver` passt auf `vserver.example.org`). Exakte ID hat Vorrang.
          */
-        fun resolve(peers: List<Peer>, name: String): Peer? {
-            val n = name.trim().takeIf { it.isNotEmpty() } ?: return null
-            peers.firstOrNull { it.id == n }?.let { return it }
-            fun eq(s: String?) = s != null && s.equals(n, ignoreCase = true)
-            return peers.firstOrNull { eq(it.id) } ?: peers.firstOrNull { eq(it.label) } ?: peers.firstOrNull { eq(it.hostname) }
-                ?: peers.firstOrNull { eq(it.hostname?.substringBefore('.')) } ?: peers.firstOrNull { eq(it.label?.substringBefore('.')) }
+        fun resolve(peers: List<Peer>, name: String): Peer? = candidates(peers, name).singleOrNull()
+
+        /** Name ohne Klammerzusatz: „claudia-clone-vserver (SSH-Tunnel)“ → „claudia-clone-vserver“. */
+        fun baseName(s: String?): String? = s?.replace(Regex("""\s*\([^)]*\)\s*$"""), "")?.trim()?.takeIf { it.isNotEmpty() }
+
+        /**
+         * Auflösung von `instance` in fester Rangfolge – die erste Stufe mit Treffern gewinnt:
+         * 1. exakte ID, 2. ID/Anzeigename/Hostname (ohne Groß-/Kleinschreibung), 3. Kurz-Hostname bzw. Name ohne
+         * Klammerzusatz wie „ (SSH-Tunnel)“ / „ (LAN)“, 4. eindeutiger Teilstring (ab 3 Zeichen, z. B. „vserver“, „bunker“).
+         * Mehrere Treffer in einer Stufe = mehrdeutig (Liste mit mehr als einem Eintrag).
+         */
+        fun candidates(peers: List<Peer>, name: String): List<Peer> {
+            val n = name.trim().takeIf { it.isNotEmpty() } ?: return emptyList()
+            val nb = baseName(n) ?: n
+            fun names(p: Peer) = listOfNotNull(p.id, p.label, p.hostname, p.displayName())
+            fun shorts(p: Peer) = listOfNotNull(baseName(p.label), p.hostname?.substringBefore('.'), p.label?.substringBefore('.'), baseName(p.displayName()))
+            val stages: List<(Peer) -> Boolean> = listOf(
+                { p -> p.id == n },
+                { p -> names(p).any { it.equals(n, true) } },
+                { p -> shorts(p).any { it.equals(n, true) || it.equals(nb, true) } },
+                { p -> nb.length >= 3 && (names(p) + shorts(p)).any { it.contains(nb, ignoreCase = true) } },
+            )
+            for (st in stages) peers.filter(st).distinctBy { it.id }.takeIf { it.isNotEmpty() }?.let { return it }
+            return emptyList()
         }
     }
 }

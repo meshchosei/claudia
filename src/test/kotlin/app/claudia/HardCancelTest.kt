@@ -29,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import app.claudia.peer.DelegatedTask
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -36,6 +37,8 @@ import java.util.concurrent.TimeUnit
  * Abbrechen / Esc bricht hart ab: laufende HTTP-Anfrage (hängender Anbieter), MCP-/Klon-Aufruf, Shell- und CLI-Prozesse –
  * die Oberfläche ist nie länger als die kurze Frist „beschäftigt“, auch wenn ein Anbieter gar nicht reagiert.
  */
+private typealias DelegatedState = DelegatedTask.State
+
 class HardCancelTest {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -134,8 +137,58 @@ class HardCancelTest {
         assertTrue(c.send("hängt")); assertTrue(started.await(3, TimeUnit.SECONDS))
         c.stop()
         val ms = waitIdle(c, 3000)
-        assertFalse(c.busy.value); assertTrue("sofort: $ms ms", ms < 500)
+        assertFalse(c.busy.value); assertTrue("sofort: $ms ms", ms < 100)
         assertTrue(c.history.events.value.any { it.text == "Abgebrochen." })
+    }
+
+    /** Esc über die Tastenkürzel: Oberfläche in < 0,1 s frei, laufende HTTP-Anfrage an einen hängenden Anbieter gekappt. */
+    @Test fun escapeFreesUiWithin100msAndCutsHttp() {
+        val url = hangingServer()
+        val model = LlmModel(Provider("HANG", "Hänger", url), "m")
+        val client = ChatClient(JdkHttp(), { "key" })
+        val started = CountDownLatch(1)
+        val c = claudia(object : ChatBackend {
+            override suspend fun complete(model0: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply { started.countDown(); return client.complete(model, messages, tools) }
+        })
+        val before = HttpAborts.count.get()
+        assertTrue(c.send("hängt am Anbieter")); assertTrue(started.await(3, TimeUnit.SECONDS)); Thread.sleep(200)
+        val t0 = System.nanoTime()
+        assertTrue(app.claudia.ui.handleShortcut(c, androidx.compose.ui.input.key.Key.Escape))
+        val freeMs = (System.nanoTime() - t0) / 1_000_000
+        assertFalse(c.busy.value); assertTrue("Esc → frei in $freeMs ms", freeMs < 100)
+        val t1 = System.currentTimeMillis(); while (HttpAborts.count.get() == before && System.currentTimeMillis() - t1 < 1000) Thread.sleep(5)
+        assertTrue("HTTP-Anfrage gekappt nach ${System.currentTimeMillis() - t1} ms", HttpAborts.count.get() > before && System.currentTimeMillis() - t1 < 100)
+    }
+
+    /** Teilauftrag auf dem Klon: HTTP 502/401 des Anbieters → sofort klare Fehlermeldung für die Mutter. */
+    @Test fun delegatedProviderErrorFailsFastWithClearMessage() {
+        var status = 502
+        val c = claudia(object : ChatBackend {
+            override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply =
+                throw app.claudia.llm.LlmException("Hänger: HTTP $status Bad Gateway", status)
+        })
+        listOf(502 to "Anbieter gestört (HTTP 502)", 401 to "Anbieter lehnt ab (HTTP 401").forEach { (st, text) ->
+            status = st
+            val t0 = System.currentTimeMillis()
+            val t = c.acceptDelegated("Aufgabe $st", "mutter1", listOf("mutter1"))
+            val r = c.delegatedResult(t.id, 5000)!!
+            assertEquals(DelegatedState.FAILED, r.state)
+            assertTrue("schnell: ${System.currentTimeMillis() - t0} ms", System.currentTimeMillis() - t0 < 1500)
+            assertTrue(r.error!!, r.error!!.contains("Teilauftrag abgebrochen") && r.error!!.contains(text) && r.error!!.contains("anderes Modell"))
+            waitIdle(c, 2000)
+        }
+    }
+
+    /** Hängt der Anbieter im Teilauftrag, endet die Anfrage nach dem Teilauftrags-Zeitlimit statt nach dem Socket-Timeout. */
+    @Test fun delegatedHangingRequestIsCutByRequestTimeout() {
+        val c = claudia(object : ChatBackend {
+            override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply { delay(60_000); return ChatReply("zu spät", emptyList()) }
+        })
+        c.DELEGATED_REQUEST_TIMEOUT_MS = 300
+        val t = c.acceptDelegated("hängt", "mutter1", listOf("mutter1"))
+        val r = c.delegatedResult(t.id, 5000)!!
+        assertEquals(DelegatedState.FAILED, r.state)
+        assertTrue(r.error!!, r.error!!.contains("HTTP 504") && r.error!!.contains("nach 0 s"))
     }
 
     /** Ein Anbieter-Aufruf, der weder auf Abbruch noch auf Interrupt reagiert: nach der Frist wird der Lauf abgekoppelt. */
@@ -157,7 +210,8 @@ class HardCancelTest {
         assertTrue(c.send("hängt hart", onResult = { a, e -> result = a to e })); assertTrue(started.await(3, TimeUnit.SECONDS))
         c.stop()
         val ms = waitIdle(c, 3000)
-        assertFalse("Oberfläche frei", c.busy.value); assertTrue("nach der Frist: $ms ms", ms < 1200)
+        assertFalse("Oberfläche frei", c.busy.value); assertTrue("sofort, nicht erst nach der Frist: $ms ms", ms < 100)
+        val t9 = System.currentTimeMillis(); while (c.history.events.value.none { it.text.contains("verworfen") } && System.currentTimeMillis() - t9 < 2000) Thread.sleep(20)
         assertTrue(c.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("verworfen") })
         assertEquals(null to "abgebrochen", result)
         // sofort wieder nutzbar

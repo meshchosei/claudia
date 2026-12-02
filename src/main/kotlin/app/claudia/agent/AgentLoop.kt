@@ -31,6 +31,8 @@ class AgentLoop(
     private val steps: (() -> Int)? = null,
     /** Live-Aktivität für den Ticker über der Eingabe (`▸ Lese …`); null = fertig. */
     private val onActivity: (String?) -> Unit = {},
+    /** Zeitlimit je Modell-Anfrage (ms); null = das des Anbieters. Teilaufträge eines Klons setzen hier ein kurzes Limit. */
+    private val requestTimeoutMs: () -> Long? = { null },
 ) {
     companion object {
         /** Modell-Runden je Nutzerauftrag – genug auch für größere Umbauten mit vielen Lese-/Bau-/Testschritten. */
@@ -104,7 +106,7 @@ class AgentLoop(
             onActivity("▸ " + tr("Denke nach") + " … (" + tr("Schritt {0}/{1}", step + 1, limit) + ")")
             val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
                 Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
-            val reply = llm.complete(model, msgs, schemas).let { r ->
+            val reply = completeWithin(model, msgs, schemas).let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
                 if (r.toolCalls.isNotEmpty() || model.cli) r
@@ -141,6 +143,13 @@ class AgentLoop(
         onChange()
         return msg
         } finally { onActivity(null) }
+    }
+
+    /** Modell-Anfrage, bei gesetztem [requestTimeoutMs] hart begrenzt (die laufende HTTP-Anfrage wird dabei verworfen). */
+    private suspend fun completeWithin(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply {
+        val limit = requestTimeoutMs() ?: return llm.complete(model, msgs, schemas)
+        return kotlinx.coroutines.withTimeoutOrNull(limit) { llm.complete(model, msgs, schemas) }
+            ?: throw app.claudia.llm.LlmException("${model.provider.label}: keine Antwort von ${model.id} nach ${limit / 1000} s – Anfrage abgebrochen", 504)
     }
 
     /** Ein Werkzeug ausführen – mit Freigabe-Prüfung. */

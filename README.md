@@ -197,7 +197,8 @@ Ziel-Instanz (`Mutter (lokal)` oder Klon wie `bunker`/`vserver`), **Feste Uhrzei
 (`Täglich`, `Mo–Fr`, `Sa–So`) – einmal pro Tag, auch headless auf Klonen, **▶ Jetzt ausführen** zum Testen, Ergebnisse als
 `[Zeitplan · Name]` im Verlauf (`schedules.json`; für Klone `clone_list_schedules`/`clone_save_schedule`/`clone_delete_schedule`).
 
-**Klone gezielt nutzen:** `delegate_task` spricht Klone per ID, Anzeigename oder Hostname an, kann je Auftrag ein Modell
+**Klone gezielt nutzen:** `delegate_task` spricht Klone per ID, Anzeigename (auch ohne Zusatz wie „ (SSH-Tunnel)“), Hostname oder eindeutigem
+Namensteil (`vserver`, `bunker`) an, wartet standardmäßig 60 s auf das Ergebnis, kann je Auftrag ein Modell
 aus dem Katalog des Klons vorgeben (`model`, Standard bleibt) und verbindet offline gemeldete Klone vorher automatisch neu.
 
 **Eigene /slash-Befehle (Makros):** Textdateien `<name>.md` oder `<name>.txt` in `~/.config/claudia/commands/` (global) bzw.

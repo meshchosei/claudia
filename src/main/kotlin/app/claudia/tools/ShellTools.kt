@@ -20,11 +20,11 @@ class ProcessRunner(private val workspace: () -> File) {
         val out = StringBuilder()
         val reader = Thread { runCatching { p.inputStream.bufferedReader().use { r -> val buf = CharArray(8192); while (true) { val n = r.read(buf); if (n < 0) break; if (out.length < 200_000) out.append(buf, 0, n) } } } }
         reader.start()
-        // in 100-ms-Schritten warten: Abbrechen/Esc beendet den Prozess samt Kindprozessen sofort (destroyForcibly)
+        // in 20-ms-Schritten warten: Abbrechen/Esc beendet den Prozess samt Kindprozessen sofort (destroyForcibly)
         val end = System.currentTimeMillis() + timeoutSec * 1000
         var done = false
         try {
-            while (!done && System.currentTimeMillis() < end) { currentCoroutineContext().ensureActive(); done = p.waitFor(100, TimeUnit.MILLISECONDS) }
+            while (!done && System.currentTimeMillis() < end) { currentCoroutineContext().ensureActive(); done = p.waitFor(20, TimeUnit.MILLISECONDS) }
         } finally { if (!done) killTree(p) }
         reader.join(2000)
         Result(if (done) p.exitValue() else -1, out.toString(), !done)
