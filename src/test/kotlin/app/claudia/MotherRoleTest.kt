@@ -253,10 +253,10 @@ class MotherRoleTest {
 
     private val tags = HttpResult(200, """{"models":[{"name":"qwen2.5-coder:7b"},{"name":"llama3.2:3b"}]}""")
 
-    private fun securedCloneWithModels(): Claudia {
+    private fun securedCloneWithModels(t: HttpResult = tags): Claudia {
         val home = tmp.newFolder()
         return Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock("cd".repeat(32)),
-            discovery = { LlmDiscovery(app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags)), home, env = emptyMap()) })
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to t)), home, env = emptyMap()) })
             .also { apps += it; it.setWorkspace(tmp.newFolder()); runBlocking { it.discoverModels() }; assertTrue(it.startServer()) }
     }
 
@@ -291,6 +291,31 @@ class MotherRoleTest {
         assertFalse(mcp(c, CloneAdmin.GET_MODELS).second)                                          // lesen ohne Rückfrage
         assertTrue(mcp(c, CloneAdmin.SET_MODEL, JSONObject().put("model", "llama3.2:3b")).second)
         assertEquals(before, c.model.value!!.id)
+    }
+
+    /** Viele Modelle (echter Klon nach „Klon-Modelle neu laden“): das Menü klappt trotzdem direkt unter dem Knopf auf. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun modelMenuOpensRightBelowItsButtonEvenWithManyModels() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val many = HttpResult(200, """{"models":[""" + (1..120).joinToString(",") { """{"name":"modell-%03d:7b"}""".format(it) } + "]}")
+        val clone = securedCloneWithModels(many)
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        runBlocking { ctrl.peers.refresh() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
+        waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
+        val button = onNodeWithContentDescription(MODEL_PICK).fetchSemanticsNode().boundsInWindow
+        onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
+        val first = clone.models.value.minBy { it.id.lowercase() }
+        val item = onNodeWithContentDescription("$MODEL_PICK: ${first.key}").fetchSemanticsNode().boundsInWindow
+        // erster Eintrag (A–Z) direkt unter dem Knopf und bündig mit seiner linken Kante – nicht oben links im Fenster
+        assertTrue("Knopf $button, Eintrag $item", item.top >= button.bottom - 1 && item.top <= button.bottom + 24)
+        assertTrue("Knopf $button, Eintrag $item", kotlin.math.abs(item.left - button.left) <= 2)
+        // Auswahl übernimmt das Modell
+        onNodeWithContentDescription("$MODEL_PICK: ${first.key}").performClick(); waitForIdle()
+        onNodeWithText("${first.id} · ${first.provider.label} ▾", substring = true, useUnmergedTree = true).assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)

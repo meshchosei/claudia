@@ -1,5 +1,8 @@
 package app.claudia.ui
 
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -685,9 +688,17 @@ private fun ModelSection(app: Claudia, p: Peer) {
         val models = (d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()).sortedBy { it.optString("id").lowercase() }
         val chosen = models.firstOrNull { it.optString("key") == pick }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            Box {
+            // Knopf + Menü in eigenem Anker-Container; Menühöhe auf den Platz unter dem Knopf begrenzt (scrollt), sonst schiebt
+            // Compose ein langes Menü (viele Klon-Modelle) an den oberen Fensterrand – links oben über die Seitenleiste
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            var below by remember { mutableStateOf(320.dp) }
+            Box(Modifier.wrapContentSize(Alignment.TopStart).onGloballyPositioned { c ->
+                val root = c.findRootCoordinates().size.height
+                val bottom = c.boundsInRoot().bottom
+                below = with(density) { (root - bottom).toDp() } - 64.dp          // Material3 hält 48 dp Abstand zum Fensterrand
+            }) {
                 RowButton((chosen?.let { "${it.optString("id")} · ${it.optString("provider")}" } ?: tr("Modell wählen …")) + " ▾", MODEL_PICK, enabled = models.isNotEmpty()) { open = true }
-                androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                androidx.compose.material3.DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = below.coerceAtLeast(160.dp))) {
                     models.forEach { m ->
                         androidx.compose.material3.DropdownMenuItem(text = { Text("${m.optString("id")} · ${m.optString("provider")}" + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 12.sp) },
                             onClick = { pick = m.optString("key"); open = false }, modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + m.optString("key") })
