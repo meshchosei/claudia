@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -568,14 +569,15 @@ const val KEY_DELETE = "Key auf Klon löschen"
 const val KEY_MESSAGE = "Key-Meldung"
 
 /**
- * Anbieter-Key direkt an den Klon senden bzw. dort löschen (`clone_set_provider_key` / `clone_delete_provider_key`):
- * Hugging Face, OpenRouter, Groq, Mistral oder ein eigener Endpunkt (URL + Modell). Der Klon lädt danach seine Modelle neu.
+ * Anbieter & Keys auf dem Klon als eine ruhige, aufklappbare Liste (Status direkt vom Klon): Klick auf eine Zeile klappt
+ * darunter ein kompaktes 40-dp-Key-Feld mit „Speichern“ (bei gesetztem Key zusätzlich „Löschen“) auf; „Eigener Endpunkt“
+ * fragt dazu URL und Modell ab. Darunter nur „Klon-Modelle neu laden“. Keys kommen nie vom Klon zurück.
  */
 @Composable
 private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
-    var provider by remember { mutableStateOf(CloneAdmin.KEY_PROVIDERS.keys.first()) }
+    var openId by remember(p.id) { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -587,70 +589,77 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
     LaunchedEffect(p.id, reload) {
         runCatching { app.cloneCall(p.id, CloneAdmin.PROVIDER_STATUS) }.onSuccess { status = it; statusErr = null }.onFailure { statusErr = it.message }
     }
-    val custom = provider == "custom"
     fun changed() { reload++; onChanged() }
-    Text(tr("ANBIETER & KEYS AUF DEM KLON"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
+    Text(tr("ANBIETER & KEYS AUF DEM KLON"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 16.dp))
     statusErr?.let { Text("✕ $it", fontSize = 12.sp, color = b.red) }
-    // Status je Anbieter direkt vom Klon: ✓ gesetzt (Herkunft) · n Modelle – „Eintragen“/„Ändern“ und „Löschen“ per Klick
-    val rows = status?.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
-    Column(Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_STATUS }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        rows.forEach { r ->
-            val id = r.optString("id"); val set = r.optBoolean("set")
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = KEY_STATUS_ROW + id }) {
-                Box(Modifier.size(9.dp).background(if (set) b.green else b.line)); Spacer(Modifier.width(8.dp))
-                Text(tr(r.optString("name")), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp))
+    // Status vom Klon; die festen Anbieter (Hugging Face, OpenRouter, Groq, Mistral, Eigener Endpunkt) stehen immer in der Liste
+    val reported = status?.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    val byId = reported.associateBy { it.optString("id") }
+    val rows = CloneAdmin.KEY_PROVIDERS.map { (slug, label) -> byId[slug] ?: JSONObject().put("id", slug).put("name", label).put("set", false).put("models", 0) } +
+        reported.filter { it.optString("id") !in CloneAdmin.KEY_PROVIDERS.keys }
+    Column(Modifier.padding(top = 6.dp).fillMaxWidth().border(1.dp, b.line, CALM_SHAPE).semantics { contentDescription = KEY_STATUS }) {
+        rows.forEachIndexed { idx, r ->
+            val id = r.optString("id"); val set = r.optBoolean("set"); val editable = id in CloneAdmin.KEY_PROVIDERS.keys
+            val expanded = openId == id
+            if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(FIELD_HEIGHT)
+                .background(if (expanded) calmFill() else Color.Transparent)
+                .semantics(mergeDescendants = true) { contentDescription = KEY_STATUS_ROW + id }
+                .let { m -> if (editable) m.clickable { openId = if (expanded) null else id; key = ""; url = ""; model = ""; msg = null } else m }
+                .padding(horizontal = 12.dp)) {
+                Box(Modifier.size(9.dp).background(if (set) b.green else b.line)); Spacer(Modifier.width(10.dp))
+                Text(tr(r.optString("name")), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (set) "✓ " + tr("gesetzt") + (r.optString("source").takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") else "—",
-                    fontSize = 12.sp, color = if (set) b.green else b.muted, modifier = Modifier.width(240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("{0} Modelle", r.optInt("models")), fontSize = 11.sp, color = b.muted, modifier = Modifier.weight(1f))
-                val known = id in CloneAdmin.KEY_PROVIDERS.keys
-                if (known) RowButton(tr(if (set) "Ändern" else "Eintragen"), KEY_EDIT + id) { provider = id; key = ""; msg = null }
-                if (set) { Spacer(Modifier.width(6.dp)); RowButton(tr("Löschen"), KEY_DELETE + ": " + id, color = b.red, enabled = !busy) {
-                    busy = true
-                    scope.launch {
-                        msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", id)) }
-                            .fold({ (if (it.optBoolean("removed")) tr("✓ Key gelöscht") else tr("Kein Key gespeichert")) to true }, { ("✕ " + it.message) to false })
-                        changed(); busy = false
+                    fontSize = 12.sp, color = if (set) b.green else b.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("{0} Modelle", r.optInt("models")), fontSize = 11.sp, color = b.muted)
+                if (editable) Text(if (expanded) "  ▴" else "  ▾", fontSize = 12.sp, color = b.muted)
+            }
+            if (expanded) {
+                val custom = id == "custom"
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().background(calmFill()).padding(start = 31.dp, end = 12.dp, top = 2.dp, bottom = 10.dp).semantics { contentDescription = KEY_EDITOR + id }) {
+                    CompactField(key, { key = it.trim() }, Modifier.width(280.dp).semantics { contentDescription = KEY_FIELD }, singleLine = true,
+                        placeholder = { Text(if (id == "hugging-face") "hf_…" else "API-Key") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    if (custom) {
+                        CompactField(url, { url = it.trim() }, Modifier.width(220.dp).semantics { contentDescription = KEY_URL }, singleLine = true, placeholder = { Text("https://…/v1") })
+                        CompactField(model, { model = it.trim() }, Modifier.width(150.dp).semantics { contentDescription = KEY_MODEL }, singleLine = true, placeholder = { Text(tr("Modell")) })
                     }
-                } }
+                    CalmButton(tr("Speichern"), b.blue, Modifier.semantics { contentDescription = KEY_SEND }, strong = true,
+                        enabled = !busy && key.length >= 8 && (!custom || (url.isNotBlank() && model.isNotBlank()))) {
+                        busy = true
+                        scope.launch {
+                            val args = JSONObject().put("providerId", id).put("key", key).apply { if (custom) put("url", url).put("model", model) }
+                            msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_PROVIDER_KEY, args) }
+                                .fold({ tr("✓ Key gesetzt – {0} Modelle auf dem Klon", it.optInt("models")) to true }, { ("✕ " + it.message) to false })
+                            if (msg?.second == true) { key = ""; openId = null }
+                            changed(); busy = false
+                        }
+                    }
+                    if (set) CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = KEY_DELETE + ": " + id }, enabled = !busy) {
+                        busy = true
+                        scope.launch {
+                            msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", id)) }
+                                .fold({ (if (it.optBoolean("removed")) tr("✓ Key gelöscht") else tr("Kein Key gespeichert")) to true }, { ("✕ " + it.message) to false })
+                            openId = null; changed(); busy = false
+                        }
+                    }
+                }
             }
         }
-        status?.let { Text((if (it.optBoolean("online_sources")) tr("Freie Online-Quellen: an") else tr("Freie Online-Quellen: aus (nur lokal und eigene Keys)")) +
-            " · " + tr("{0} Modelle", it.optInt("models")), fontSize = 11.sp, color = b.muted) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-        CloneAdmin.KEY_PROVIDERS.forEach { (slug, label) -> TabChip(tr(label), provider == slug, KEY_PROVIDER + slug) { provider = slug; msg = null } }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-        CompactField(key, { key = it.trim() }, Modifier.width(300.dp).semantics { contentDescription = KEY_FIELD }, singleLine = true,
-            placeholder = { Text(if (provider == "hugging-face") "hf_…" else "API-Key") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-        if (custom) {
-            CompactField(url, { url = it.trim() }, Modifier.width(240.dp).semantics { contentDescription = KEY_URL }, singleLine = true, placeholder = { Text("https://…/v1") })
-            CompactField(model, { model = it.trim() }, Modifier.width(160.dp).semantics { contentDescription = KEY_MODEL }, singleLine = true, placeholder = { Text(tr("Modell")) })
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-        CalmButton(tr("An Klon senden"), b.blue, Modifier.semantics { contentDescription = KEY_SEND }, strong = true,
-            enabled = !busy && key.length >= 8 && (!custom || (url.isNotBlank() && model.isNotBlank()))) {
-            busy = true
-            scope.launch {
-                val args = JSONObject().put("providerId", provider).put("key", key).apply { if (custom) put("url", url).put("model", model) }
-                msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_PROVIDER_KEY, args) }
-                    .fold({ tr("✓ Key gesetzt – {0} Modelle auf dem Klon", it.optInt("models")) to true }, { ("✕ " + it.message) to false })
-                if (msg?.second == true) key = ""
-                changed(); busy = false
-            }
-        }
-        CalmButton(tr("Klon-Modelle neu laden"), null, Modifier.semantics { contentDescription = REFRESH_CLONE_MODELS }, enabled = !busy) {
-            busy = true
-            scope.launch {
-                msg = runCatching { app.cloneCall(p.id, CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000) }
-                    .fold({ tr("✓ {0} Modelle auf dem Klon geladen", it.optInt("count")) to true }, { ("✕ " + it.message) to false })
-                changed(); busy = false
-            }
+    status?.let { Text((if (it.optBoolean("online_sources")) tr("Freie Online-Quellen: an") else tr("Freie Online-Quellen: aus (nur lokal und eigene Keys)")) +
+        " · " + tr("{0} Modelle", it.optInt("models")), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp)) }
+    CalmButton(tr("Klon-Modelle neu laden"), null, Modifier.padding(top = 8.dp).semantics { contentDescription = REFRESH_CLONE_MODELS }, enabled = !busy) {
+        busy = true
+        scope.launch {
+            msg = runCatching { app.cloneCall(p.id, CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000) }
+                .fold({ tr("✓ {0} Modelle auf dem Klon geladen", it.optInt("count")) to true }, { ("✕ " + it.message) to false })
+            changed(); busy = false
         }
     }
     msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_MESSAGE }) }
 }
+const val KEY_EDITOR = "Key-Feld: "
 const val KEY_STATUS = "Anbieter-Status des Klons"
 const val KEY_STATUS_ROW = "Anbieter-Status: "
 const val KEY_EDIT = "Key eintragen: "
@@ -658,17 +667,20 @@ const val REFRESH_CLONE_MODELS = "Klon-Modelle neu laden"
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val MODEL_PICK = "Klon-Modell wählen"
-const val MODEL_SWITCH = "Modell wechseln"
 
-/** Aktives LLM des Klons prominent; Auswahl + „Modell wechseln“ (clone_get_models / clone_set_model). */
+/**
+ * Aktives LLM des Klons als eine kompakte 40-dp-Auswahlzeile wie oben im Hauptfenster (Modell · Anbieter ▾). Ein Klick
+ * öffnet direkt darunter die A–Z-Liste (steht beim Öffnen auf dem aktiven Modell); ein Eintrag wird sofort per
+ * `clone_set_model` auf dem Klon übernommen. Rechts nur dezent die Modellanzahl.
+ */
 @Composable
 private fun ModelSection(app: Claudia, p: Peer) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
     var data by remember(p.id) { mutableStateOf<JSONObject?>(null) }
     var err by remember(p.id) { mutableStateOf<String?>(null) }
-    var pick by remember(p.id) { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf<String?>(null) }
     var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(p.id, reload) {
@@ -678,42 +690,54 @@ private fun ModelSection(app: Claudia, p: Peer) {
         err?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = "Modell-Fehler" }); return@AdminBlock }
         val d = data ?: run { Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return@AdminBlock }
         val active = d.optJSONObject("active")
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.border(2.dp, b.accent).padding(horizontal = 12.dp, vertical = 8.dp)
-            .semantics { contentDescription = MODEL_ACTIVE }) {
-            Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(8.dp))
-            Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 16.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-            active?.let { Text("  " + it.optString("provider"), fontSize = 12.sp, color = b.muted) }
-        }
-        // alle geladenen Modelle des Klons, A–Z
+        val activeKey = active?.optString("key")
         val models = (d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()).sortedBy { it.optString("id").lowercase() }
-        val chosen = models.firstOrNull { it.optString("key") == pick }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            // Knopf + Menü in eigenem Anker-Container; Menühöhe auf den Platz unter dem Knopf begrenzt (scrollt), sonst schiebt
-            // Compose ein langes Menü (viele Klon-Modelle) an den oberen Fensterrand – links oben über die Seitenleiste
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            var below by remember { mutableStateOf(320.dp) }
-            Box(Modifier.wrapContentSize(Alignment.TopStart).onGloballyPositioned { c ->
-                val root = c.findRootCoordinates().size.height
-                val bottom = c.boundsInRoot().bottom
-                below = with(density) { (root - bottom).toDp() } - 64.dp          // Material3 hält 48 dp Abstand zum Fensterrand
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        var below by remember { mutableStateOf(320.dp) }
+        var fieldWidth by remember { mutableStateOf(420.dp) }
+        val menuScroll = rememberScrollState()
+        var activeY by remember { mutableStateOf<Int?>(null) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Auswahlzeile + Menü in eigenem Anker-Container (Menü klappt direkt darunter auf, Höhe = Platz bis zum Fensterrand)
+            Box(Modifier.wrapContentSize(Alignment.TopStart).semantics { contentDescription = MODEL_ACTIVE }.onGloballyPositioned { c ->
+                below = with(density) { (c.findRootCoordinates().size.height - c.boundsInRoot().bottom).toDp() } - 64.dp
+                fieldWidth = with(density) { c.size.width.toDp() }
             }) {
-                RowButton((chosen?.let { "${it.optString("id")} · ${it.optString("provider")}" } ?: tr("Modell wählen …")) + " ▾", MODEL_PICK, enabled = models.isNotEmpty()) { open = true }
-                androidx.compose.material3.DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = below.coerceAtLeast(160.dp))) {
+                Row(Modifier.widthIn(min = 340.dp, max = 520.dp).height(FIELD_HEIGHT).background(MaterialTheme.colorScheme.surface).border(1.dp, b.line, CALM_SHAPE)
+                    .semantics(mergeDescendants = true) { contentDescription = MODEL_PICK }
+                    .clickable(enabled = models.isNotEmpty() && switching == null) { open = true }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(10.dp))
+                    Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    active?.let { Text("  ·  " + tr(it.optString("provider")), fontSize = 12.sp, color = b.muted, maxLines = 1) }
+                    Spacer(Modifier.weight(1f))
+                    Text(if (switching != null) tr("wechsle …") else "▾", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
+                androidx.compose.material3.DropdownMenu(open, { open = false }, scrollState = menuScroll,
+                    modifier = Modifier.widthIn(min = fieldWidth, max = 640.dp).heightIn(max = below.coerceAtLeast(160.dp))) {
+                    // beim Öffnen auf das aktive Modell scrollen
+                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); activeY?.let { y -> menuScroll.scrollTo((y - 40).coerceIn(0, menuScroll.maxValue)) } }
                     models.forEach { m ->
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("${m.optString("id")} · ${m.optString("provider")}" + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 12.sp) },
-                            onClick = { pick = m.optString("key"); open = false }, modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + m.optString("key") })
+                        val k = m.optString("key"); val isActive = k == activeKey
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("${m.optString("id")} · ${tr(m.optString("provider"))}" + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 12.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal) },
+                            onClick = {
+                                open = false
+                                if (isActive) return@DropdownMenuItem
+                                switching = k
+                                scope.launch {
+                                    msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
+                                        .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
+                                    switching = null; reload++
+                                }
+                            },
+                            modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k }
+                                .let { mod -> if (isActive) mod.onGloballyPositioned { c -> activeY = c.positionInParent().y.toInt() } else mod })
                     }
                 }
             }
-            CalmButton(tr("Modell wechseln"), b.blue, Modifier.semantics { contentDescription = MODEL_SWITCH }, strong = true, enabled = pick != null && pick != active?.optString("key")) {
-                val k = pick ?: return@CalmButton
-                scope.launch {
-                    msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
-                        .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
-                    reload++
-                }
-            }
-            Text(tr("{0} Modelle auf dem Klon", models.size), fontSize = 11.sp, color = b.muted)
+            Text(tr("{0} Modelle", models.size), fontSize = 11.sp, color = b.muted)
         }
         msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Modell-Meldung" }) }
         ProviderKeyForm(app, p) { reload++ }

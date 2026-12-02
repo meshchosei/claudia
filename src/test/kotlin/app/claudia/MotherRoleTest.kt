@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.Claudia.SettingsPage
@@ -47,7 +49,12 @@ import app.claudia.ui.HANDOVER_TRANSFER
 import app.claudia.ui.HandoverDialog
 import app.claudia.ui.MODEL_ACTIVE
 import app.claudia.ui.MODEL_PICK
-import app.claudia.ui.MODEL_SWITCH
+import app.claudia.ui.KEY_STATUS_ROW
+import app.claudia.ui.KEY_EDITOR
+import app.claudia.ui.KEY_FIELD
+import app.claudia.ui.KEY_SEND
+import app.claudia.ui.KEY_DELETE
+import app.claudia.ui.REFRESH_CLONE_MODELS
 import app.claudia.ui.SISTER_NOTICE
 import app.claudia.ui.TAKE_MOTHER
 import kotlinx.coroutines.runBlocking
@@ -306,16 +313,58 @@ class MotherRoleTest {
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
         waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
-        val button = onNodeWithContentDescription(MODEL_PICK).fetchSemanticsNode().boundsInWindow
+        val field = onNodeWithContentDescription(MODEL_PICK).fetchSemanticsNode().boundsInWindow
+        assertEquals("kompakte 40-dp-Zeile", 40f, field.bottom - field.top, 1f)
+        onNodeWithText("120 Modelle", useUnmergedTree = true).assertExists()
         onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
-        val first = clone.models.value.minBy { it.id.lowercase() }
-        val item = onNodeWithContentDescription("$MODEL_PICK: ${first.key}").fetchSemanticsNode().boundsInWindow
-        // erster Eintrag (A–Z) direkt unter dem Knopf und bündig mit seiner linken Kante – nicht oben links im Fenster
-        assertTrue("Knopf $button, Eintrag $item", item.top >= button.bottom - 1 && item.top <= button.bottom + 24)
-        assertTrue("Knopf $button, Eintrag $item", kotlin.math.abs(item.left - button.left) <= 2)
-        // Auswahl übernimmt das Modell
-        onNodeWithContentDescription("$MODEL_PICK: ${first.key}").performClick(); waitForIdle()
-        onNodeWithText("${first.id} · ${first.provider.label} ▾", substring = true, useUnmergedTree = true).assertExists()
+        val active = clone.model.value!!
+        val item = onNodeWithContentDescription("$MODEL_PICK: ${active.key}").fetchSemanticsNode().boundsInWindow
+        // Menü direkt unter der Zeile, bündig, aktives Modell im Blick – nicht oben links im Fenster
+        assertTrue("Zeile $field, aktiv $item", item.top >= field.bottom - 1 && item.bottom <= 860)
+        assertTrue("Zeile $field, aktiv $item", kotlin.math.abs(item.left - field.left) <= 2)
+        // anderes Modell anklicken → sofort auf dem Klon aktiv
+        val other = clone.models.value.maxBy { it.id.lowercase() }
+        onNodeWithContentDescription("$MODEL_PICK: ${other.key}").performScrollTo().performClick(); waitForIdle()
+        waitUntil(10_000) { clone.model.value?.key == other.key }
+    }
+
+    /** Anbieter & Keys: nur die aufklappbare Liste – Zeile anklicken → 40-dp-Key-Feld mit Speichern/Löschen direkt darunter. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun providerListExpandsKeyFieldUnderTheRow() = runDesktopComposeUiTest(width = 1360, height = 1000) {
+        val clone = securedCloneWithModels()
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        runBlocking { ctrl.peers.refresh() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
+        waitUntil(5000) { runCatching { onNodeWithContentDescription(KEY_STATUS_ROW + "groq").assertExists(); true }.getOrDefault(false) }
+        // keine doppelte Knopfleiste und kein freistehendes Key-Feld
+        listOf("hugging-face", "openrouter", "groq", "mistral-ai", "custom").forEach {
+            onNodeWithContentDescription(KEY_STATUS_ROW + it).assertExists()
+            onNodeWithContentDescription("Klon-Anbieter: $it").assertDoesNotExist()
+        }
+        onNodeWithContentDescription(KEY_FIELD).assertDoesNotExist()
+        onNodeWithText("An Klon senden").assertDoesNotExist()
+        // aufklappen: Feld direkt unter der Zeile
+        val row = onNodeWithContentDescription(KEY_STATUS_ROW + "groq").performScrollTo().fetchSemanticsNode().boundsInWindow
+        assertEquals(40f, row.bottom - row.top, 1f)
+        onNodeWithContentDescription(KEY_STATUS_ROW + "groq").performClick(); waitForIdle()
+        val ed = onNodeWithContentDescription(KEY_EDITOR + "groq", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        assertTrue("$row / $ed", ed.top >= row.bottom - 1 && ed.top <= row.bottom + 4)
+        val f = onNodeWithContentDescription(KEY_FIELD).fetchSemanticsNode().boundsInWindow
+        assertEquals(40f, f.bottom - f.top, 1f)
+        onNodeWithContentDescription(KEY_DELETE + ": groq").assertDoesNotExist()       // noch kein Key → kein Löschen
+        onNodeWithContentDescription(KEY_FIELD).performTextInput("gsk_" + "t".repeat(40)); waitForIdle()
+        onNodeWithContentDescription(KEY_SEND).performClick()
+        // gesetzt → Zeile zeigt „✓ gesetzt“, erneut aufklappen bietet „Löschen“
+        waitUntil(10_000) { runCatching { onNodeWithText("✓ gesetzt", substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
+        onNodeWithContentDescription(KEY_STATUS_ROW + "groq").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(KEY_DELETE + ": groq").performClick()
+        waitUntil(10_000) { runCatching { onNodeWithText("✓ Key gelöscht", useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
+        onNodeWithText("✓ gesetzt", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(REFRESH_CLONE_MODELS).assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -334,7 +383,8 @@ class MotherRoleTest {
         val target = clone.models.value.first { it.id != active.id }
         onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
         onNodeWithContentDescription("$MODEL_PICK: ${target.key}").performClick(); waitForIdle()
-        onNodeWithContentDescription(MODEL_SWITCH).performClick()
+        // Klick übernimmt sofort – kein extra „Modell wechseln“
+        onNodeWithText("Modell wechseln").assertDoesNotExist()
         waitUntil(5000) { clone.model.value?.id == target.id }
         waitUntil(5000) { runCatching { onNodeWithText("✓ Aktives Modell: ${target.id}").assertExists(); true }.getOrDefault(false) }
     }

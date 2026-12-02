@@ -337,6 +337,7 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "wechsle …" to "switching …",
         "Datenschutz" to "Privacy",
         "Datenschutz: keine Telemetrie, alles lokal" to "Privacy: no telemetry, everything local",
         "Datenschutzerklärung nicht im Paket – siehe DATENSCHUTZ.md in den Quellen." to "Privacy policy not included – see PRIVACY.md in the sources.",
