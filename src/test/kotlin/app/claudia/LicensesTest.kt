@@ -4,6 +4,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -73,6 +76,7 @@ class LicensesTest {
             onNodeWithContentDescription(ABOUT_THIRD_PARTY).performClick(); waitForIdle()
             onNodeWithContentDescription(LICENSES_DIALOG).assertExists()
             onNodeWithText("Drittanbieter-Lizenzen / Third-party licenses", useUnmergedTree = true).assertExists()
+            checkDocScrollbar(LICENSES_DIALOG, "Drittanbieter-Lizenzen / Third-party licenses")
             assertFalse(onAllNodes(androidx.compose.ui.test.hasText("Skiko", substring = true)).fetchSemanticsNodes().isEmpty())
         } finally { c.shutdown() }
     }
@@ -123,6 +127,7 @@ class LicensesTest {
             onNodeWithContentDescription(ABOUT_PRIVACY).performClick(); waitForIdle()
             onNodeWithContentDescription(PRIVACY_DIALOG).assertExists()
             onNodeWithText("Was lokal gespeichert wird", useUnmergedTree = true).assertExists()
+            checkDocScrollbar(PRIVACY_DIALOG, "Was lokal gespeichert wird")
             onNodeWithText("Schließen", useUnmergedTree = true).performClick(); waitForIdle()
             onNodeWithContentDescription(PRIVACY_DIALOG).assertDoesNotExist()
             // Disclaimer beim Erststart verlinkt ebenfalls
@@ -130,5 +135,26 @@ class LicensesTest {
             onNodeWithContentDescription(DISCLAIMER_PRIVACY).performClick(); waitForIdle()
             onNodeWithContentDescription(PRIVACY_DIALOG).assertExists()
         } finally { c.shutdown() }
+    }
+
+    /** Sichtbarer, greifbarer Scrollbalken rechts neben dem Text; Ziehen nach unten scrollt den Inhalt. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun androidx.compose.ui.test.ComposeUiTest.checkDocScrollbar(dialog: String, anchorText: String) {
+        val bar = onNodeWithContentDescription(dialog + app.claudia.ui.DOC_SCROLLBAR, useUnmergedTree = true).assertExists()
+        val r = bar.fetchSemanticsNode().boundsInRoot
+        val anchor = onNodeWithText(anchorText, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val box = onNodeWithContentDescription(dialog).fetchSemanticsNode().boundsInRoot
+        assertTrue("gut greifbar (≥ 10 dp breit, hoch): $r", r.width >= 9.5f && r.height >= 200f)
+        assertTrue("rechts neben dem Text: $r / $anchor", r.left >= anchor.right - 1f && r.right <= box.right && box.right - r.right < 60f)
+        // Griff deutlich sichtbar: Pixel in der Balkenmitte oben unterscheidet sich vom Dialoghintergrund links daneben
+        val px = onNodeWithContentDescription(dialog).captureToImage().toPixelMap()
+        val gx = ((r.left + r.right) / 2 - box.left).toInt(); val gy = (r.top - box.top + 6).toInt()
+        assertTrue("Griff sichtbar", px[gx, gy] != px[(r.left - box.left - 14).toInt(), gy])
+        // Ziehen am Balken scrollt
+        val top0 = anchor.top
+        bar.performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(width / 2f, 8f)); press(); moveBy(androidx.compose.ui.geometry.Offset(0f, 150f)); release() }
+        waitForIdle()
+        val top1 = onNodeWithText(anchorText, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Ziehen scrollt: $top0 → $top1", top1 < top0 - 50f)
     }
 }

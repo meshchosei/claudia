@@ -2037,9 +2037,31 @@ private fun DocInfoDialog(title: String, desc: String, markdown: String, onClose
     BauhausDialog(onDismissRequest = onClose, color = b.muted, maxWidth = 740.dp, modifier = Modifier.width(720.dp).semantics { contentDescription = desc },
         title = { Text(title, fontSize = 15.sp) },
         text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) { Handbook(markdown, scroll) }
+            // Text links, rechts daneben ein gut sichtbarer, greifbarer Scrollbalken auf eigener Schiene
+            Box(Modifier.heightIn(max = 440.dp)) {
+                Column(Modifier.padding(end = DOC_SCROLLBAR_WIDTH + 10.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) { Handbook(markdown, scroll) }
+                NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                    Box(Modifier.fillMaxHeight().width(DOC_SCROLLBAR_WIDTH).background(b.line.copy(alpha = 0.25f), CALM_SHAPE)) {
+                        androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(scroll),
+                            Modifier.fillMaxHeight().width(DOC_SCROLLBAR_WIDTH).semantics { contentDescription = desc + DOC_SCROLLBAR },
+                            style = docScrollbarStyle())
+                    }
+                }
+            }
         },
         confirmButton = { NeutralButton(tr("Schließen")) { onClose() } })
+}
+
+/** Breite des Scrollbalkens in Lizenz- und Datenschutz-Fenster (gut greifbar). */
+val DOC_SCROLLBAR_WIDTH = 10.dp
+const val DOC_SCROLLBAR = " – Bildlaufleiste"
+
+/** Deutlich sichtbarer Scrollbalken für lange Dokumente: 10 dp, kräftiger Griff, beim Überfahren Akzentfarbe. */
+@Composable
+fun docScrollbarStyle(): androidx.compose.foundation.ScrollbarStyle {
+    val b = LocalBauhaus.current
+    return androidx.compose.foundation.ScrollbarStyle(minimalHeight = 32.dp, thickness = DOC_SCROLLBAR_WIDTH, shape = CALM_SHAPE, hoverDurationMillis = 200,
+        unhoverColor = b.muted.copy(alpha = 0.75f), hoverColor = b.accent)
 }
 
 /** Ruhige, anklickbare Info-Zeile im Sekundärgrau (ohne Link-Blau) mit kleinem ⓘ. */
