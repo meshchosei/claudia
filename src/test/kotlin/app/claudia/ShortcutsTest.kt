@@ -96,6 +96,12 @@ class ShortcutsTest {
         val t1 = System.currentTimeMillis(); while (c.busy.value && System.currentTimeMillis() - t1 < 5000) Thread.sleep(20)
         assertFalse(c.busy.value)
         assertTrue(c.history.events.value.any { it.text == "Abgebrochen." })
+        // Abbruch unmittelbar nach dem Senden (bevor die Aufgabe startet) darf CLAUDiA nicht „beschäftigt“ hängen lassen
+        repeat(20) {
+            assertTrue(c.send("Sofort abbrechen $it")); c.stop()
+            val t2 = System.currentTimeMillis(); while (c.busy.value && System.currentTimeMillis() - t2 < 3000) Thread.sleep(5)
+            assertFalse("hängt nach Sofort-Abbruch #$it", c.busy.value)
+        }
     }
 
     @OptIn(ExperimentalTestApi::class)

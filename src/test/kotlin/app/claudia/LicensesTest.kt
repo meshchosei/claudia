@@ -1,0 +1,64 @@
+package app.claudia
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.claudia.core.Config
+import app.claudia.llm.LlmDiscovery
+import app.claudia.ui.ABOUT_BUTTON
+import app.claudia.ui.ABOUT_THIRD_PARTY
+import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.ClaudiaTheme
+import app.claudia.ui.LICENSES_DIALOG
+import app.claudia.ui.bundledLicense
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Lizenz-Dokumentation für die Veröffentlichung: LICENSE (MIT), THIRD-PARTY-LICENSES.md, in App und allen Paketen. */
+class LicensesTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun licenseFilesAreCompleteAndShipped() {
+        val mit = File("LICENSE").readText()
+        assertTrue(mit.startsWith("MIT License")); assertTrue(mit.contains("Copyright (c) 2026 meshchosei (Andreas)"))
+        assertTrue(mit.contains("THE SOFTWARE IS PROVIDED \"AS IS\""))
+        val tp = File("THIRD-PARTY-LICENSES.md").readText()
+        listOf("Kotlin Standard Library", "Compose Multiplatform", "Skiko", "kotlinx.coroutines", "kotlinx-datetime", "atomicfu", "AndroidX",
+            "Material Design Icons", "org.json", "Apache License 2.0", "BSD-3-Clause", "Public Domain", "OpenJDK", "GPLv2+CE", "Classpath Exception",
+            "runtime/legal/", "21.0.13", "1.6.11", "0.8.4", "1.8.1", "1.9.24").forEach { assertTrue("fehlt: $it", tp.contains(it)) }
+        assertTrue("Serialization ehrlich als nicht verwendet markiert", tp.contains("Kotlinx Serialization wird **nicht** verwendet"))
+        // jede ausgelieferte Bibliothek ist aufgeführt
+        val shipped = listOf("kotlin-stdlib", "compose", "skiko", "kotlinx-coroutines", "kotlinx-datetime", "atomicfu", "annotations", "json")
+        shipped.forEach { assertTrue(it, tp.contains(it, ignoreCase = true)) }
+        // in der App eingebettet (Über-Dialog) und in allen Paketen
+        assertNotNull(bundledLicense("THIRD-PARTY-LICENSES.md")); assertNotNull(bundledLicense("LICENSE"))
+        val g = File("build.gradle.kts").readText()
+        assertTrue(g.contains("""file("THIRD-PARTY-LICENSES.md")""") && g.contains("usr/share/doc/\$pkgName/\$n") && g.contains("usr/share/doc/claudia-headless/\$n"))
+        assertTrue(Regex("""include\("LICENSE", "THIRD-PARTY-LICENSES.md"\)""").findAll(g).count() >= 2)
+        assertTrue(File("build-release.sh").readText().contains("LICENSE THIRD-PARTY-LICENSES.md"))
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun aboutDialogLinksThirdPartyLicenses() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) })
+        try {
+            setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+            waitForIdle()
+            onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
+            onNodeWithText("Lizenz: MIT (Open Source)").assertExists()
+            onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE").assertExists()
+            onNodeWithContentDescription(ABOUT_THIRD_PARTY).performClick(); waitForIdle()
+            onNodeWithContentDescription(LICENSES_DIALOG).assertExists()
+            onNodeWithText("Drittanbieter-Lizenzen / Third-party licenses").assertExists()
+            assertFalse(onAllNodes(androidx.compose.ui.test.hasText("Skiko", substring = true)).fetchSemanticsNodes().isEmpty())
+        } finally { c.shutdown() }
+    }
+}

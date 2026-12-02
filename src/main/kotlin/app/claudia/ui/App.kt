@@ -1823,6 +1823,31 @@ fun updateStatusText(s: UpdateCheck.Status): String = when (s) {
     UpdateCheck.Status.Disabled -> tr("Update-Prüfung ist abgeschaltet (update_url=off)")
 }
 
+const val ABOUT_THIRD_PARTY = "Drittanbieter-Lizenzen"
+const val LICENSES_DIALOG = "Lizenzen"
+
+/** Lizenztexte aus dem Paket: CLAUDiA (MIT) und Drittanbieter (THIRD-PARTY-LICENSES.md); null = nicht eingebettet. */
+fun bundledLicense(name: String): String? = Claudia::class.java.getResourceAsStream("/$name")?.use { it.readBytes().toString(Charsets.UTF_8) }
+
+/** „Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“ → Übersicht aller Komponenten und Lizenzen (THIRD-PARTY-LICENSES.md). */
+@Composable
+fun LicensesDialog(onClose: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scroll = rememberScrollState()
+    BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 820.dp, modifier = Modifier.width(800.dp).semantics { contentDescription = LICENSES_DIALOG },
+        title = { Text(tr("LIZENZEN")) },
+        text = {
+            Box(Modifier.heightIn(max = 520.dp).verticalScroll(scroll)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Handbook(bundledLicense("THIRD-PARTY-LICENSES.md") ?: tr("Lizenzübersicht nicht im Paket – siehe THIRD-PARTY-LICENSES.md in den Quellen."), scroll)
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(b.line))
+                    Text(bundledLicense("LICENSE") ?: "MIT License", fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
+                }
+            }
+        },
+        confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
+}
+
 /** „Über CLAUDiA“ im ruhigen Bauhaus-Stil: Version, Lizenz, Repository, Update-Prüfung, Disclaimer. */
 @Composable
 fun AboutDialog(app: Claudia, onClose: () -> Unit) {
@@ -1831,7 +1856,9 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
     var status by remember { mutableStateOf<UpdateCheck.Status?>(null) }
     var checking by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
     if (showDisclaimer) { DisclaimerDialog { showDisclaimer = false }; return }
+    if (showLicenses) { LicensesDialog { showLicenses = false }; return }
     BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 560.dp, modifier = Modifier.width(520.dp).semantics { contentDescription = ABOUT_DIALOG },
         title = { Text(tr("ÜBER CLAUDiA")) },
         text = {
@@ -1845,7 +1872,12 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 13.sp)
-                Text(tr("Lizenz: MIT (Open Source)"), fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Lizenz: MIT (Open Source)"), fontSize = 13.sp)
+                    Text("  ·  ", fontSize = 13.sp, color = b.muted)
+                    Text(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), fontSize = 12.sp, color = b.blue,
+                        modifier = Modifier.semantics { contentDescription = ABOUT_THIRD_PARTY }.clickable { showLicenses = true })
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(REPO_URL, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = b.blue,
                         modifier = Modifier.clickable { openLink(REPO_URL) }.semantics { contentDescription = ABOUT_REPO })

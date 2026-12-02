@@ -19,7 +19,7 @@ VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' build.gradle.kts)"
 mkdir -p "$OUT"
 cp "build/compose/binaries/main/deb/claudia_${VERSION}_amd64.deb" "$OUT/"
 cp "build/headless/claudia-headless_${VERSION}_amd64.deb" "build/headless/claudia-headless_${VERSION}_amd64.tar.gz" "$OUT/"
-cp claudia-starter-config.zip "$OUT/"
-FILES="claudia_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.tar.gz claudia-starter-config.zip"
+cp claudia-starter-config.zip LICENSE THIRD-PARTY-LICENSES.md "$OUT/"
+FILES="claudia_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.tar.gz claudia-starter-config.zip LICENSE THIRD-PARTY-LICENSES.md"
 (cd "$OUT" && sha256sum $FILES > SHA256SUMS)
 for f in $FILES SHA256SUMS; do echo "RELEASE: $OUT/$f"; done

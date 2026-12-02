@@ -811,7 +811,8 @@ class Claudia(
         cliNotice(m)
         _busy.value = true
         runningDelegated = delegated
-        job = scope.launch {
+        // ATOMIC: auch ein sofortiger Abbruch (Esc direkt nach dem Senden) läuft durch catch/finally – sonst bliebe busy hängen
+        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try { val a = agent.run(prompt.trim(), m, attachments = attachments); onResult?.invoke(a, null) }
             catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); onResult?.invoke(null, "abgebrochen") }
             catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); onResult?.invoke(null, e.message ?: e.javaClass.simpleName) }

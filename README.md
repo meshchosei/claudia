@@ -211,7 +211,11 @@ nur bei einer neueren Version einen ruhigen Hinweis mit Link zum Release über d
 GitHub-Abfragelimit …). Adresse in `config.properties`: `update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
 
 ## Lizenz
-MIT – siehe [`LICENSE`](LICENSE).
+CLAUDiA steht unter der **MIT-Lizenz** – siehe [`LICENSE`](LICENSE) (Copyright (c) 2026 meshchosei (Andreas)).
+Mitgelieferte Komponenten Dritter (Kotlin, Compose Multiplatform, Skiko, kotlinx.coroutines … unter Apache 2.0, Skia unter
+BSD-3-Clause, `org.json` gemeinfrei, OpenJDK-Laufzeit unter GPLv2 mit Classpath Exception – Texte in `runtime/legal/`) listet
+[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md). Beide Dateien liegen in jedem Paket (`/opt/<paket>/`,
+`/usr/share/doc/<paket>/`) und sind in der App unter **Über → Drittanbieter** einsehbar.
 
 ## Konfig-Editor
 Konfigurationsdateien öffnen sich aus der Seitenleiste nicht in kleinen Feldern, sondern als **großer Editor über dem

@@ -196,7 +196,7 @@ private fun SearchResults(sections: List<Help.Section>, handbook: String?, q: St
 
 /** HANDBUCH.md gesetzt: Überschriften, Absätze mit **fett** und `Code`, Tabellen als Spalten, Code-Blöcke in Festbreite. */
 @Composable
-private fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollState? = null) {
+internal fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollState? = null) {
     val b = LocalBauhaus.current
     if (text == null) { Text(tr("Handbuch nicht im Paket – siehe HANDBUCH.md in den Quellen."), fontSize = 12.sp, color = b.muted); return }
     val scope = rememberCoroutineScope()
