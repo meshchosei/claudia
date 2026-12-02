@@ -281,21 +281,42 @@ class FinishV05Test {
         assertTrue("alle Felder 38–40 dp: $fields", fields.isNotEmpty() && fields.all { it in 38f..40.5f })
     }
 
+    /** HANDBUCH.md: Kapitel lückenlos 1…N (keine „5a“), Inhaltsverzeichnis = Überschriften, Querverweise gültig. */
+    @Test fun handbookChaptersNumberedWithoutGaps() {
+        val md = java.io.File("HANDBUCH.md").readText()
+        val heads = md.lines().mapNotNull { app.claudia.ui.HANDBOOK_CHAPTER_RE.find(it)?.groupValues }
+        assertTrue("genug Kapitel: ${heads.size}", heads.size >= 20)
+        assertEquals((1..heads.size).map { it.toString() }, heads.map { it[1] })
+        assertFalse("keine Buchstaben-Nummern", Regex("""(?m)^(## )?\d+[a-z]\. """).containsMatchIn(md))
+        val toc = md.substringAfter("## Inhalt").substringBefore("---").lines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals(heads.map { "${it[1]}. ${it[2]}" }, toc)
+        Regex("""Kapitel (\d+)""").findAll(md).forEach { assertTrue("Verweis ${it.value}", it.groupValues[1].toInt() in 1..heads.size) }
+        // Code-Zäune paarweise (Inline-Code am Zeilenanfang zählt nicht) – sonst würde der Rest als Code gesetzt
+        assertTrue("Code-Blöcke geschlossen", md.lines().count { app.claudia.ui.HANDBOOK_FENCE_RE.matches(it.trim()) } % 2 == 0)
+        // ins Paket eingebettet ist genau diese Fassung
+        assertEquals(md.trim(), app.claudia.Help.handbook()?.trim())
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun handbookTocScrollsToChapter() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        c.openHelp(); waitForIdle()
-        onNodeWithContentDescription(HELP_NAV + "Handbuch").performClick(); waitForIdle()
-        (1..19).forEach { onNodeWithContentDescription(HANDBOOK_TOC + it).assertExists() }
-        val y = { onNodeWithContentDescription(HANDBOOK_CHAPTER + 15, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y / density.density }
-        val before = y()
-        assertTrue("Kapitel 15 anfangs weit unten: $before", before > 860f)
-        onNodeWithContentDescription(HANDBOOK_TOC + 15).performClick()
-        waitForIdle(); Thread.sleep(600); waitForIdle()
-        val after = y()
-        onNodeWithContentDescription(HANDBOOK_CHAPTER + 15).assertIsDisplayed()
-        assertTrue("gescrollt: $before → $after", after < 400f)
+        c.openHelp(handbook = true); waitForIdle()
+        val n = java.io.File("HANDBUCH.md").readLines().count { app.claudia.ui.HANDBOOK_CHAPTER_RE.matches(it) }
+        val layer = onNodeWithContentDescription(app.claudia.ui.HELP_LAYER).fetchSemanticsNode().boundsInRoot
+        val y = { k: Int -> onNodeWithContentDescription(HANDBOOK_CHAPTER + k, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y / density.density }
+        assertTrue("Kapitel 15 anfangs weit unten", y(15) > 860f)
+        // alle Kapitel werden als Überschrift gesetzt (nicht als Code) und Fließtext nach Kapitel 10 ist normaler Text
+        (1..n).forEach { onNodeWithContentDescription(HANDBOOK_CHAPTER + it, useUnmergedTree = true).assertExists() }
+        // jeder einzelne Eintrag (auch das frühere „5a“ = 6) springt exakt zu seinem Kapitel
+        (1..n).forEach { k ->
+            onNodeWithContentDescription(HANDBOOK_TOC + k).performScrollTo().performClick()
+            waitForIdle(); mainClock.advanceTimeBy(1000); waitForIdle()
+            onNodeWithContentDescription(HANDBOOK_CHAPTER + k, useUnmergedTree = true).assertIsDisplayed()
+            val top = y(k); val layerTop = layer.top / density.density
+            // oben im Inhalt; nur die letzten Kapitel dürfen tiefer stehen (Ende des Dokuments erreicht)
+            if (k <= n - 3) assertTrue("Kapitel $k oben: $top (Ebene ab $layerTop)", top - layerTop in 0f..160f)
+        }
     }
 }

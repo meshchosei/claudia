@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +76,10 @@ const val HELP_SEARCH = "Hilfe durchsuchen"
 const val HELP_ENTRY = "Hilfe-Eintrag "
 const val HELP_HANDBOOK = "Handbuch"
 const val SLASH_SUGGEST = "Befehl vorschlagen "
+/** Kapitel-Überschrift „## 6. Titel“ (auch „## 5a. …“) und Eintrag im Inhaltsverzeichnis „6. Titel“. */
+val HANDBOOK_CHAPTER_RE = Regex("""^## (\d+[a-z]?)\. (.+)$""")
+val HANDBOOK_FENCE_RE = Regex("""^```[A-Za-z0-9_+-]*$""")
+val HANDBOOK_TOC_RE = Regex("""^(\d+[a-z]?)\. (.+)$""")
 const val HANDBOOK_TOC = "Inhalt: Kapitel "
 const val HANDBOOK_CHAPTER = "Kapitel "
 
@@ -203,30 +208,36 @@ internal fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollS
     val b = LocalBauhaus.current
     if (text == null) { Text(tr("Handbuch nicht im Paket – siehe HANDBUCH.md in den Quellen."), fontSize = 12.sp, color = b.muted); return }
     val scope = rememberCoroutineScope()
-    // Position jedes Kapitels („## 7. …“) im Scroll-Inhalt – Ziel der anklickbaren Einträge im Inhaltsverzeichnis
-    val chapterY = remember { mutableMapOf<Int, Int>() }
+    // Position jedes Kapitels („## 7. …“) im Scroll-Inhalt – Ziel der anklickbaren Einträge im Inhaltsverzeichnis.
+    // Schlüssel ist die Kapitelnummer als Text (robust auch für „5a“), zusätzlich der Titel als Rückfallebene.
+    val chapterY = remember { mutableMapOf<String, Int>() }
     var code = false
     var inToc = false
     text.lines().forEach { l ->
-        val chapter = Regex("""^## (\d+)\. """).find(l)?.groupValues?.get(1)?.toIntOrNull()
-        val tocEntry = if (inToc) Regex("""^(\d+)\. (.+)$""").find(l.trim()) else null
+        // nur eine reine Zaun-Zeile („```“ bzw. „```bash“) öffnet/schließt Code – nicht Inline-Code am Zeilenanfang
+        val fence = HANDBOOK_FENCE_RE.matches(l.trim())
+        val chapter = if (code || fence) null else HANDBOOK_CHAPTER_RE.find(l)?.groupValues
+        val tocEntry = if (inToc && !code && !fence) HANDBOOK_TOC_RE.find(l.trim())?.groupValues else null
         when {
+            fence -> code = !code
+            code -> Text(l, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp, color = b.ink,
+                modifier = Modifier.fillMaxWidth().background(b.line.copy(alpha = 0.25f)).padding(horizontal = 8.dp))
             l.startsWith("## ") && l.removePrefix("## ").trim() == "Inhalt" -> { inToc = true
                 Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)) }
             tocEntry != null -> {
-                val n = tocEntry.groupValues[1].toInt()
-                Text("$n. " + tocEntry.groupValues[2], fontSize = 12.sp, lineHeight = 17.sp, color = b.blue,
-                    modifier = Modifier.semantics { contentDescription = HANDBOOK_TOC + n }.clickable {
-                        chapterY[n]?.let { y -> scope.launch { scroll?.animateScrollTo(y) } }
-                    })
+                val (n, title) = tocEntry[1] to tocEntry[2].trim()
+                // ganze Zeile klickbar (Hand-Zeiger), Ziel über Nummer, sonst über den Titel
+                Text("$n. $title", fontSize = 12.sp, lineHeight = 17.sp, color = b.blue,
+                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                        .semantics { contentDescription = HANDBOOK_TOC + n }.clickable {
+                            (chapterY[n] ?: chapterY["t:$title"])?.let { y -> scope.launch { scroll?.animateScrollTo(y) } }
+                        })
             }
             chapter != null -> { inToc = false
+                val (n, title) = chapter[1] to chapter[2].trim()
                 Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)
-                    .semantics { contentDescription = HANDBOOK_CHAPTER + chapter }
-                    .onGloballyPositioned { chapterY[chapter] = it.positionInParent().y.toInt() }) }
-            l.trimStart().startsWith("```") -> code = !code
-            code -> Text(l, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp, color = b.ink,
-                modifier = Modifier.fillMaxWidth().background(b.line.copy(alpha = 0.25f)).padding(horizontal = 8.dp))
+                    .semantics { contentDescription = HANDBOOK_CHAPTER + n }
+                    .onGloballyPositioned { val y = it.positionInParent().y.toInt(); chapterY[n] = y; chapterY["t:$title"] = y }) }
             l.startsWith("# ") -> Text(l.removePrefix("# "), fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
             l.startsWith("## ") -> Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp))
             l.startsWith("### ") -> Text(l.removePrefix("### "), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))

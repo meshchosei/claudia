@@ -11,21 +11,22 @@ eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit S
 3. Kommandozeile
 4. Die Oberfläche
 5. Tastenkürzel
-5a. Zeitplan (Automationen)
-6. Eigene /slash-Befehle
-7. Eingebaute Hilfe
-8. Modelle und Kataloge
-9. Werkzeuge der Schwester
-10. Web-Abruf mit fetch_url
-11. Gedächtnis (memory.md, Kontext, Archiv)
-12. Sicherheit und Freigaben
-13. MCP – eingehend und extern
-14. Mutter, Schwestern und Klone
-15. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
-16. Setup umziehen, Update-Hinweis, Sprache und Design
-17. Dateien und Orte
-18. Fehlerbehebung
-19. Bauen aus den Quellen
+6. Zeitplan (Automationen)
+7. Eigene /slash-Befehle
+8. Eingebaute Hilfe
+9. Modelle und Kataloge
+10. Werkzeuge der Schwester
+11. Web-Abruf mit fetch_url
+12. Gedächtnis (memory.md, Kontext, Archiv)
+13. Sicherheit und Freigaben
+14. MCP – eingehend und extern
+15. Mutter, Schwestern und Klone
+16. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
+17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
+18. Setup umziehen, Update-Hinweis, Sprache und Design
+19. Dateien und Orte
+20. Fehlerbehebung
+21. Bauen aus den Quellen
 
 ---
 
@@ -130,7 +131,7 @@ die alte wandert ins Sitzungsarchiv).
 **Eingabe:** startet einzeilig und wächst mit mehrzeiligem Text nach oben; `Strg+Enter` sendet, `Esc` bricht eine laufende
 Antwort ab. Während einer Antwort zeigt eine kompakte Zeile über der Eingabe den aktuellen Schritt (`▸ Denke nach … (Schritt
 3/80)`, `▸ Lese …`, `▸ Bearbeite …`, `▸ Führe aus …`, `▸ Delegiere an Klon …`). Alle Eingabefelder der App sind einheitlich
-38–40 dp hoch, alle Knöpfe ruhig mit hauchfeiner 1-dp-Kontur und einer Füllung eine Nuance neben der Kartenfläche. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
+38–40 dp hoch, alle Knöpfe ruhig mit hauchfeiner 1-dp-Kontur und einer Füllung eine Nuance neben der Kartenfläche. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 7); passende
 Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an:
 
 - Text, Code, Logs (bis 5 MB, ab 100 000 Zeichen gekürzt) gehen als markierte Blöcke mit.
@@ -209,7 +210,7 @@ Nachrichten hinweg markieren und kopieren; das Kopier-Icon neben dem Papierkorb 
 mit Scrollbalken; am unteren Rand ein 40-dp-Suchfeld **„Modell oder Anbieter suchen …“** (mehrere Wörter = alle müssen
 passen, `×` leert).
 
-## 5a. Zeitplan (Automationen)
+## 6. Zeitplan (Automationen)
 
 **Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Wecker-Icon rechts in der Kopfleiste zwischen ⚙ und **?**, `Strg+T`) – geplante Aufgaben anlegen, bearbeiten,
 aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
@@ -226,7 +227,7 @@ aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen
   `clone_list_schedules`, `clone_save_schedule` und `clone_delete_schedule` (auf Headless-Klonen ohne GUI-Rückfrage,
   abschaltbar mit `headless_admin=off`). Abgesicherte Klone haben keinen eigenen Zeitplan.
 
-## 6. Eigene /slash-Befehle
+## 7. Eigene /slash-Befehle
 
 Kurzbefehle (Makros) sind einfache Textdateien:
 
@@ -266,7 +267,7 @@ Baue mit ./gradlew packageDeb --offline das Paket neu, prüfe es mit dpkg-deb -I
 
 Aufruf: `/deb /mnt/bunker/`.
 
-## 7. Eingebaute Hilfe
+## 8. Eingebaute Hilfe
 
 **„?“** oben rechts (Tooltip „Handbuch (F1)“) oder **F1** öffnet die Hilfe direkt im Abschnitt **Handbuch** über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
 
@@ -280,7 +281,7 @@ Aufruf: `/deb /mnt/bunker/`.
 
 Das Suchfeld oben durchsucht alle Abschnitte und das Handbuch auf einmal.
 
-## 8. Modelle und Kataloge
+## 9. Modelle und Kataloge
 
 CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch nach Modellen:
 
@@ -328,22 +329,22 @@ ausgeschlossen“) mit Kennzeichen `Tools`, `Vision`, Kontext, `Anonym` bzw. `�
 Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": …, "arguments": …}` (auch in
 ```` ```json ```` oder `<tool_call>`) wird wie ein echter Aufruf ausgeführt – mit derselben Freigabe-Prüfung.
 
-## 9. Werkzeuge der Schwester
+## 10. Werkzeuge der Schwester
 
 | Werkzeug | Zweck |
 |---|---|
 | `list_dir`, `read_file`, `search_files` | Dateien ansehen und durchsuchen |
 | `write_file`, `edit_file` | Dateien anlegen bzw. gezielt ändern (mit Freigabe-Regeln) |
-| `run_shell` | lokale Befehle ausführen (lesende direkt, andere nach Regeln aus Kapitel 12) |
+| `run_shell` | lokale Befehle ausführen (lesende direkt, andere nach Regeln aus Kapitel 13) |
 | `git_status`, `git_diff`, `git_log` | Git lesen |
-| `fetch_url` | öffentliche Web-Seiten, Dokus und GitHub-Dateien als Lesetext (Kapitel 10) |
+| `fetch_url` | öffentliche Web-Seiten, Dokus und GitHub-Dateien als Lesetext (Kapitel 11) |
 | `mcp_list_tools`, `mcp_call` | Werkzeuge externer MCP-Server auflisten und aufrufen |
 | `mcp_add_server` | externen MCP-Server per URL + Token einbinden (nach Bestätigung) |
 | `mcp_watch` | lesendes MCP-Werkzeug über Zeit beobachten (Hintergrundjob, z. B. 15 Min alle 30 s) |
 | `analyze` | Python-Snippet zur Auswertung in einer Sandbox (bubblewrap: kein Netz, nur Scratch beschreibbar) |
 | `job_status`, `job_cancel` | Hintergrundjobs abfragen bzw. abbrechen |
 | `list_available_models`, `query_model` | eigene Modelle auflisten bzw. einem Modell direkt eine kurze Frage stellen |
-| `remember_fact`, `forget_fact` | Gedächtnis pflegen (Kapitel 11) |
+| `remember_fact`, `forget_fact` | Gedächtnis pflegen (Kapitel 12) |
 | `search_history` | im Sitzungsarchiv suchen |
 | `delegate_task`, `delegate_result` | Teilauftrag an einen freien Klon geben bzw. Ergebnis abholen |
 | `clone_admin` | Klon administrieren (Status, Befehl, Beenden – nach Freigabe; nur Mutter) |
@@ -351,7 +352,7 @@ Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": �
 Hilfsdateien legt die Schwester im Scratch-Ordner `~/.cache/claudia/scratch` ab (lesen und schreiben ohne Rückfrage),
 nie im Arbeitsordner.
 
-## 10. Web-Abruf mit fetch_url
+## 11. Web-Abruf mit fetch_url
 
 `fetch_url(url, maxChars?)` liest öffentliche HTTP/HTTPS-Seiten als reinen Text – Dokumentationen, Links aus dem
 Gespräch, GitHub-Seiten:
@@ -374,7 +375,7 @@ Gespräch, GitHub-Seiten:
 - **Freigabe:** einmal je Host („Web-Seite abrufen: …“), mit „Für diese Aufgabe erlauben“ für weitere Seiten desselben
   Hosts. Grund: Auch eine Lese-URL kann Daten nach außen tragen. Headless-Klone lehnen den Abruf ab (niemand kann freigeben).
 
-## 11. Gedächtnis (memory.md, Kontext, Archiv)
+## 12. Gedächtnis (memory.md, Kontext, Archiv)
 
 1. **Kurz-Gedächtnis:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt), je
    höchstens 40 kurze Stichpunkte (`- Fakt`); die ältesten fallen weg, Geheimnisse werden geschwärzt. Beide stehen
@@ -385,7 +386,7 @@ Gespräch, GitHub-Seiten:
 3. **Sitzungsarchiv:** abgeschlossene Sitzungen als JSON-Lines unter `~/.local/share/claudia/history/` (0600, geschwärzt,
    höchstens 500); `search_history(query)` sucht darin.
 
-## 12. Sicherheit und Freigaben
+## 13. Sicherheit und Freigaben
 
 CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester soll im Chat nicht um Erlaubnis bitten.
 
@@ -417,7 +418,7 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
 - Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an, weist fremde Origins ab und sperrt einen Absender
   nach 20 falschen Tokens in 10 Minuten vorübergehend.
 
-## 13. MCP – eingehend und extern
+## 14. MCP – eingehend und extern
 
 **Eingehend:** CLAUDiA ist MCP-Server unter `http://127.0.0.1:47920/mcp` (bzw. dem nächsten freien Port bis 47929) mit
 Bearer-Token – für Claude Code, Codex, Cursor, eigene Skripte oder andere CLAUDiAs. „Einstellungen → MCP & Vernetzung →
@@ -435,7 +436,7 @@ claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Aut
 | `claudia_hello` | Handshake zwischen CLAUDiA-Instanzen |
 | `delegate_task`, `delegate_result` | Teilauftrag annehmen bzw. Ergebnis liefern |
 | `claudia_take_mother` | Mutter-Rolle übergeben (nur Oberflächen) |
-| `clone_status`, `clone_exec`, `clone_shutdown`, `clone_services`, `clone_logs`, `clone_read_file`, `clone_write_file`, `clone_control`, `clone_get_models`, `clone_set_model` | Fern-Administration (Kapitel 15) |
+| `clone_status`, `clone_exec`, `clone_shutdown`, `clone_services`, `clone_logs`, `clone_read_file`, `clone_write_file`, `clone_control`, `clone_get_models`, `clone_set_model` | Fern-Administration (Kapitel 16) |
 
 **Extern:** Alle externen MCP-Server stehen in `config.properties` (`mcp.server.<name>.url`, `mcp.server.<name>.token`)
 und werden unter „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)“ verwaltet:
@@ -449,7 +450,7 @@ und werden unter „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)�
 - Die Schwester kann Server selbst einbinden (`mcp_add_server`, gespeichert nur bei erfolgreicher Verbindung, nach
   Bestätigung) und nutzt sie über `mcp_list_tools`, `mcp_call` und `mcp_watch`.
 
-## 14. Mutter, Schwestern und Klone
+## 15. Mutter, Schwestern und Klone
 
 **Rollen:** Die erste Oberfläche hält `~/.local/state/claudia/mother.lock` und ist **Mutter**. Jede weitere Oberfläche
 startet als **Schwester** (ohne Admin-Rechte, Hinweis „Nur die aktive Mutter-Instanz hat Admin-Rechte“), Headless-
@@ -506,7 +507,7 @@ noch für neue, nicht gekoppelte LAN-Instanzen.
 
 **Achtung:** Die Verbindungen sind einfaches HTTP. Über das Internet nur per SSH-Tunnel, VPN oder TLS-Proxy koppeln.
 
-## 15. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
+## 16. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
 
 **Bauen:** „Einstellungen → Klone & Gedächtnis → + Abgesicherten Headless-Klon bauen“: Name, Zeitlimit (Unbegrenzt,
 1 Stunde, 24 Stunden, 7 Tage, 30 Tage), Architektur (amd64 mit gebündelter Java-Laufzeit, arm64 mit System-Java ≥ 17),
@@ -587,7 +588,7 @@ FreeLLMAPI-Gateway; nie kostenpflichtige oder CLI-Modelle).
 Ältere Klon-Builds ohne ein Werkzeug melden „Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu
 bauen/aktualisieren“.
 
-## 15a. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
+## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
 `claudia-headless_0.9_amd64.deb` bzw. `claudia-headless_0.9_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
@@ -619,7 +620,7 @@ sudo systemctl enable --now claudia-headless
 - **„LAN-Klone suchen“** prüft das eigene Subnetz (`x.y.z.1–254`, Ports 47920–47935); Treffer lassen sich genauso
   verbinden. Unter *+ Remote-Klon hinzufügen* trägt ein leerer Token ebenfalls einen LAN-Klon ohne Token ein (nur private Adressen).
 
-## 16. Setup umziehen, Update-Hinweis, Sprache und Design
+## 18. Setup umziehen, Update-Hinweis, Sprache und Design
 
 - **Setup exportieren/importieren** („Klone & Gedächtnis → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
@@ -636,7 +637,7 @@ sudo systemctl enable --now claudia-headless
   warm statt reinweiß: Hintergrund Creme `#F4F1EA`, Karten Pergament `#ECE8DE`, Kopfleiste, Navigation und Eingabefelder
   `#E4DFD3`, Schrift `#1E1E1C`, Rahmen `#CFC9BA`.
 
-## 17. Dateien und Orte
+## 19. Dateien und Orte
 
 | Datei/Ordner | Inhalt |
 |---|---|
@@ -660,7 +661,7 @@ sudo systemctl enable --now claudia-headless
 | `~/claudia-clones/` | gebaute Klon-Pakete |
 | `~/.local/state/claudia/headless.log` | Log von `--daemon`-Starts (nicht bei abgesicherten Klonen) |
 
-## 18. Fehlerbehebung
+## 20. Fehlerbehebung
 
 | Problem | Lösung |
 |---|---|
@@ -674,7 +675,7 @@ sudo systemctl enable --now claudia-headless
 | Unbekannter /befehl | Datei in `~/.config/claudia/commands/` anlegen, `/help` zeigt die vorhandenen |
 | Startet nicht auf altem System | `/opt/claudia/bin/claudia --selftest`; Paket mit portablem JDK bauen (`claudia.jdk`) |
 
-## 19. Bauen aus den Quellen
+## 21. Bauen aus den Quellen
 
 ```bash
 ./gradlew test                    # Unit-Tests
