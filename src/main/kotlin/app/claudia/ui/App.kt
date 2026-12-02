@@ -270,15 +270,29 @@ private fun TopBar(app: Claudia) {
               ModelSearchField(query, { query = it }, MODEL_SEARCH)
             }
         }
+        // ↻ gehört zur LLM-Auswahl: direkt rechts daneben
+        Spacer(Modifier.width(6.dp))
+        Tip(tr("Modelle neu laden") + " (" + tr(Shortcut.RELOAD_MODELS.keys) + ")") {
+            Box(Modifier.size(38.dp).border(1.dp, b.line.copy(alpha = if (discovering) 0.4f else 1f), CALM_SHAPE).background(calmFill(), CALM_SHAPE)
+                .clickable(enabled = !discovering) { scope.launch { app.discoverModels() } }
+                .semantics { contentDescription = REFRESH_MODELS; role = androidx.compose.ui.semantics.Role.Button; if (discovering) disabled() },
+                contentAlignment = Alignment.Center) {
+                Text("↻", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (discovering) 0.4f else 1f))
+            }
+        }
+        // Mitte: ruhiger Zeitplan-Zugang zwischen Modell-Gruppe und System-Knöpfen
+        Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
+        val schedules by app.schedules.list.collectAsState()
+        val active = schedules.count { it.enabled }
+        QuietButton(if (active > 0) tr("⏰ Zeitplan ({0})", active) else tr("⏰ Zeitplan"), SCHEDULE_BUTTON) {
+            app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS)
+        }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
         // Rechts: unaufdringliche, neutrale Kontur-Knöpfe (Neues Gespräch: Papierkorb in der GESPRÄCH-Titelleiste)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            QuietButton(if (discovering) tr("Suche …") else tr("↻ Modelle"), REFRESH_MODELS, Shortcut.RELOAD_MODELS.keys, enabled = !discovering) { scope.launch { app.discoverModels() } }
             // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
             QuietButton(tr("? Hilfe"), HELP_BUTTON, Shortcut.HELP.keys) { app.openHelp() }
             QuietButton(tr("Über"), ABOUT_BUTTON) { about = true }
-            // Schnellzugriff Zeitplan (Einstellungen → Befehle & Zeitplan)
-            QuietButton("⏰", SCHEDULE_BUTTON) { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS) }
         }
         if (about) AboutDialog(app) { about = false }
     }
@@ -524,18 +538,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
           Row(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
-            // „Gesamten Chat kopieren“ – beschriftet, oben rechts
-            val canCopy = shown.isNotEmpty()
-            Row(Modifier.padding(end = 6.dp).border(1.dp, b.line.copy(alpha = if (canCopy) 1f else 0.4f), CALM_SHAPE).clip(CALM_SHAPE)
-                .clickable(enabled = canCopy) { copyAll() }.semantics(mergeDescendants = true) {
-                    contentDescription = COPY_ALL
-                    if (!canCopy) disabled()
-                    role = androidx.compose.ui.semantics.Role.Button
-                }.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, null, tint = fg.copy(alpha = if (canCopy) 1f else 0.4f), modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(tr(COPY_ALL), fontSize = 11.sp, color = fg.copy(alpha = if (canCopy) 1f else 0.4f), maxLines = 1)
-            }
+            // „Gesamten Chat kopieren“: dezentes Icon (Tooltip) direkt neben dem Chat-Leeren-Icon
+            SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
             SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { app.newChat() }
           }
         }
@@ -962,31 +966,17 @@ private fun ReviewsCard(app: Claudia) {
 
 @Composable
 internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
-    val b = LocalBauhaus.current
     val ws by app.workspace.collectAsState()
-    val git by app.git.collectAsState()
-    val scope = rememberCoroutineScope()
-    Card("ARBEITSORDNER & GIT", b.blue, initiallyOpen = true, trailing = {
-        Text("↻", modifier = Modifier.clickable { scope.launch { app.refreshWorkspace() } }.padding(horizontal = 6.dp))
-    }) {
-        Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+    // nur der gewählte Arbeitsordner – keine Auflistung von Git-Repositories der Festplatte
+    Card(WORKSPACE_CARD, LocalBauhaus.current.blue, initiallyOpen = true) {
+        Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = WORKSPACE_PATH })
         Tip(tr("Ordner wechseln …") + " (" + tr(Shortcut.OPEN_FOLDER.keys) + ")") {
             TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
         }
-        if (git.isEmpty()) Text(tr("Kein Git-Repository gefunden."), fontSize = 12.sp, color = b.muted)
-        git.forEach { g ->
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (g.dirty) b.yellow else b.green))
-                Spacer(Modifier.width(6.dp))
-                Text(g.root.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("  ⎇ ${g.branch}" + (g.ahead?.takeIf { it > 0 }?.let { " ↑$it" } ?: "") + (g.behind?.takeIf { it > 0 }?.let { " ↓$it" } ?: ""), fontSize = 12.sp, color = b.muted)
-            }
-            Text(if (g.dirty) tr("{0} geänderte Datei(en)", g.changed.size) else tr("sauber"), fontSize = 11.sp, color = b.muted)
-            g.commits.take(3).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
     }
 }
+const val WORKSPACE_CARD = "ARBEITSORDNER"
+const val WORKSPACE_PATH = "Gewählter Arbeitsordner"
 
 /** Kennungen der Zeilen-Buttons externer MCP-Server (für Tests). */
 const val MCP_EDIT = "MCP bearbeiten "

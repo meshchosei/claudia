@@ -103,7 +103,11 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9
 
 **Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) · **↻ Modelle** (neu suchen) · **? Hilfe** (auch F1) · **Über** (Version, Lizenz, Updates, Disclaimer).
+Anbieter · Zugang · alle Kennzeichen) mit **↻** direkt rechts daneben (Modelle neu suchen) · mittig **⏰ Zeitplan** bzw.
+**⏰ Zeitplan (n)** (n = aktive Aufgaben) · rechts **? Hilfe** (auch F1) und **Über** (Version, Lizenz, Updates, Disclaimer).
+
+**Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
+Git-Repositories der Festplatte werden nicht aufgelistet.
 
 **Karten:** Alle Karten und Abschnitte – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben denselben
 ruhigen Kartenkopf im Stil von meshchōsei: neutrale Fläche mit feinem Rahmen, links ein vertikaler 4-dp-Farbbalken in
@@ -187,7 +191,7 @@ Fest und nicht belegbar:
 | `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
 
 **Gespräch:** rechts an der Nachrichtenliste ein greifbarer Scrollbalken; Text lässt sich mit der Maus über mehrere
-Nachrichten hinweg markieren und kopieren; **„Gesamten Chat kopieren“** oben rechts kopiert das ganze Gespräch.
+Nachrichten hinweg markieren und kopieren; das Kopier-Icon neben dem Papierkorb in der GESPRÄCH-Leiste kopiert das ganze Gespräch (Tooltip „Gesamten Chat kopieren“).
 
 **Modell-Menüs** (oben im Hauptfenster und im Klon-Admin, Tab 4): nach Anbietern gruppiert, je Gruppe A–Z, begrenzte Höhe
 mit Scrollbalken; am unteren Rand ein 40-dp-Suchfeld **„Modell oder Anbieter suchen …“** (mehrere Wörter = alle müssen
@@ -195,7 +199,7 @@ passen, `×` leert).
 
 ## 5a. Zeitplan (Automationen)
 
-**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: `⏰` oben rechts) – geplante Aufgaben anlegen, bearbeiten,
+**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: **⏰ Zeitplan** mittig in der Kopfleiste) – geplante Aufgaben anlegen, bearbeiten,
 aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
 `~/.config/claudia/schedules.json` (0600, mit `last_run_date` und dem letzten Ergebnis).
 
@@ -266,7 +270,7 @@ Das Suchfeld oben durchsucht alle Abschnitte und das Handbuch auf einmal.
 
 ## 8. Modelle und Kataloge
 
-CLAUDiA sucht beim Start (und mit **↻ Modelle**) automatisch nach Modellen:
+CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch nach Modellen:
 
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt.
 2. **FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“, Standard aus): `http://127.0.0.1:3001/v1` oder eine
@@ -640,7 +644,7 @@ sudo systemctl enable --now claudia-headless
 
 | Problem | Lösung |
 |---|---|
-| „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻ Modelle** – anonyme Anbieter brauchen Netz |
+| „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻** neben der Modell-Auswahl – anonyme Anbieter brauchen Netz |
 | Modell antwortet mit 429 | CLAUDiA weicht selbst aus; sonst ein anderes Modell wählen oder kurz warten |
 | Modell mit ★ | 3 Fehlversuche in Folge – „Jetzt prüfen“ oder warten, bis es wieder antwortet |
 | MCP-Server „Token nötig“ | „Token eingeben“ bzw. bei meshchōsei „Token aus meshchōsei übernehmen“ |

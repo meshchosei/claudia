@@ -297,12 +297,33 @@ class Release09Test {
         c.history.add(HistoryEvent.Kind.PROMPT, "Frage")
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        // Chat: Scrollbalken, beschrifteter Kopier-Knopf oben rechts
+        // Chat: Scrollbalken; „Gesamten Chat kopieren“ als kleines Icon direkt neben dem Chat-Leeren-Icon (kein Text-Button)
         onNodeWithContentDescription(app.claudia.ui.CHAT_SCROLLBAR).assertExists()
-        onNodeWithText("Gesamten Chat kopieren", useUnmergedTree = true).assertExists()
+        onNodeWithText("Gesamten Chat kopieren", useUnmergedTree = true).assertDoesNotExist()
         val pane = onNodeWithContentDescription(app.claudia.ui.CHAT_PANE).fetchSemanticsNode().boundsInRoot
         val copyBtn = onNodeWithContentDescription(app.claudia.ui.COPY_ALL).fetchSemanticsNode().boundsInRoot
+        val clearBtn = onNodeWithContentDescription(app.claudia.ui.CLEAR_CHAT).fetchSemanticsNode().boundsInRoot
         assertTrue("oben rechts: $copyBtn / $pane", copyBtn.top - pane.top < 40 && pane.right - copyBtn.right < 80)
+        assertTrue("kompakt, direkt neben Leeren: $copyBtn / $clearBtn", copyBtn.width < 30 && clearBtn.left - copyBtn.right in 0f..6f)
+        // Seitenleiste: nur der Arbeitsordner, keine Git-Auflistung
+        onNodeWithText("ARBEITSORDNER", useUnmergedTree = true).assertExists()
+        onNodeWithText("ARBEITSORDNER & GIT", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(app.claudia.ui.WORKSPACE_PATH).assertExists()
+        onNodeWithText("Kein Git-Repository gefunden.", useUnmergedTree = true).assertDoesNotExist()
+        // Kopfleiste: ↻ direkt rechts an der LLM-Auswahl, „⏰ Zeitplan“ mittig zwischen Modell-Gruppe und Hilfe/Über, kein Wecker neben „Über“
+        val field = onNodeWithContentDescription(app.claudia.ui.MODEL_FIELD).fetchSemanticsNode().boundsInRoot
+        val refresh = onNodeWithContentDescription(app.claudia.ui.REFRESH_MODELS).fetchSemanticsNode().boundsInRoot
+        val sched = onNodeWithContentDescription(app.claudia.ui.SCHEDULE_BUTTON).fetchSemanticsNode().boundsInRoot
+        val help = onNodeWithContentDescription(app.claudia.ui.HELP_BUTTON).fetchSemanticsNode().boundsInRoot
+        val about = onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).fetchSemanticsNode().boundsInRoot
+        assertTrue("↻ neben der Auswahl: $refresh / $field", refresh.left - field.right in 0f..12f)
+        assertTrue("Zeitplan in der Mitte: $sched", sched.left > refresh.right + 12 && sched.right < help.left - 12)
+        assertTrue("ausgewogen", kotlin.math.abs((sched.left - refresh.right) - (help.left - sched.right)) < 8f)
+        assertTrue("Über ganz rechts, nichts dahinter", about.left > help.right)
+        onNodeWithText("⏰ Zeitplan", useUnmergedTree = true).assertExists()
+        c.schedules.save(Schedule("z1", "Wetter", "Wie ist das Wetter?")); waitForIdle()
+        onNodeWithText("⏰ Zeitplan (1)", useUnmergedTree = true).assertExists()
+        c.schedules.delete("z1"); waitForIdle()
         // Modell-Menü per Kürzel, Suchfeld unten, filtert, × leert
         uiShortcut(c, Key.M, ctrl = true); waitForIdle()
         val box = onNodeWithContentDescription(app.claudia.ui.MODEL_SEARCH_BOX + app.claudia.ui.MODEL_SEARCH).fetchSemanticsNode().boundsInRoot

@@ -79,7 +79,7 @@ class I18nNetTest {
         c.setLanguage(Lang.EN)
         assertEquals(Lang.EN, I18n.lang)
         assertEquals("en", Config(c.config.dir).language)                   // dauerhaft
-        assertEquals("Send", tr("Senden")); assertEquals("WORKSPACE & GIT", tr("ARBEITSORDNER & GIT"))
+        assertEquals("Send", tr("Senden")); assertEquals("WORKSPACE", tr("ARBEITSORDNER"))
         assertEquals("3 changed file(s)", tr("{0} geänderte Datei(en)", 3))
         c.setLanguage(Lang.DE)
         assertEquals("Senden", tr("Senden")); assertEquals("3 geänderte Datei(en)", tr("{0} geänderte Datei(en)", 3))
@@ -95,7 +95,7 @@ class I18nNetTest {
             }
         }
         assertTrue("zu wenige Schlüssel gefunden: ${keys.size}", keys.size > 120)
-        keys += listOf("EXTERNE HINWEISE", "ARBEITSORDNER & GIT", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
+        keys += listOf("EXTERNE HINWEISE", "ARBEITSORDNER", "MCP-SERVER (EXTERN)", "MCP-SERVER (EINGEHEND)", "MODELL-ERKENNUNG", "CLAUDiA-KLONE",
             app.claudia.ui.COPY_ALL, app.claudia.ui.CLEAR_CHAT, app.claudia.ui.COPY_ONE, app.claudia.ui.COPIED, app.claudia.ui.CHAT_SUBLINE, app.claudia.ui.INPUT_HINT,
             app.claudia.ui.DISCLAIMER_ACCEPT, Banner.DISCLAIMER, app.claudia.ui.CLONE_NAME, app.claudia.ui.CLONE_BUILD, app.claudia.ui.CLONE_DEB, "Baue …", app.claudia.ui.REMOTE_HOST, app.claudia.ui.REMOTE_PORT, app.claudia.ui.ADD_REMOTE_TOGGLE, app.claudia.ui.BUILD_CLONE_TOGGLE, "Klon beenden", "Wirklich beenden?", "Logs laden", app.claudia.ui.CONTROL_REVOKE, app.claudia.MOTHER_ONLY, app.claudia.OUTDATED_CLONE, "Schwester", "Prüfe …", "Server (SSH-Tunnel 47950+)", "Lokal (direkt 47930+)", "ABGESICHERTER HEADLESS-KLON", "System", "Hell", "Dunkel", "fertig", "abgebrochen", "fehlgeschlagen", "Konfiguration", Provider.OLLAMA.label, Provider.LMSTUDIO.label) +
             Tier.values().map { it.title } + app.claudia.peer.CloneBuild.Expiry.entries.map { it.label } + app.claudia.ui.AdminTab.entries.map { it.label }
@@ -115,7 +115,7 @@ class I18nNetTest {
         runBlocking { c.discoverModels() }                                   // MODELL-ERKENNUNG erscheint erst nach einer Suche
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithText("GESPRÄCH").assertExists(); onNodeWithText("Senden").assertExists(); onNodeWithText("ARBEITSORDNER & GIT").assertExists()
+        onNodeWithText("GESPRÄCH").assertExists(); onNodeWithText("Senden").assertExists(); onNodeWithText("ARBEITSORDNER").assertExists()
         onNodeWithContentDescription("Sprache: Deutsch").assertIsSelected()
         onNodeWithContentDescription("Sprache: English").assertIsNotSelected()
         val dark = onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot()
@@ -127,7 +127,7 @@ class I18nNetTest {
         assertTrue("Palettenbalken darunter", bar.top >= de.bottom - 1.dp)
         onNodeWithContentDescription("Sprache: English").performClick()
         waitForIdle()
-        listOf("CONVERSATION", "Send", "WORKSPACE & GIT", "MCP SERVERS", "CLAUDIA CLONES", "Settings", "↻ Models").forEach { onNodeWithText(it, substring = true).assertExists() }
+        listOf("CONVERSATION", "Send", "WORKSPACE", "MCP SERVERS", "CLAUDIA CLONES", "Settings", "⏰ Schedule").forEach { onNodeWithText(it, substring = true).assertExists() }
         onNodeWithText("GESPRÄCH").assertDoesNotExist()
         onNodeWithContentDescription("Theme: Dark").assertExists()
         onNodeWithContentDescription("Sprache: English").assertIsSelected()

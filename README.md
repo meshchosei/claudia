@@ -125,7 +125,7 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
 ## Oberfläche: Cockpit & Einstellungen
 Die **Kopfleiste** ist ruhig und neutral (Theme-Fläche) mit feiner 2-dp-Akzentlinie darunter; darin Signet, die
 kompakte Modell-Auswahl (340–500 dp; das ausgeklappte Menü ist 520–760 dp breit und zeigt jeden Eintrag zweizeilig: vollständiger
-Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), und rechts die neutralen Kontur-Knöpfe **↻ Modelle** und **? Hilfe** (neues Gespräch: Papierkorb in der GESPRÄCH-Leiste). Alle
+Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), direkt daneben **↻** (Modelle neu suchen), mittig **⏰ Zeitplan (n)** und rechts **? Hilfe** und **Über** (neues Gespräch: Papierkorb, ganzes Gespräch kopieren: Kopier-Icon in der GESPRÄCH-Leiste). Die Seitenleiste zeigt unter **ARBEITSORDNER** nur den gewählten Ordner, keine Git-Repositories der Festplatte. Alle
 Karten – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` im ruhigen
 meshchōsei-Stil: neutrale Fläche, feiner Rahmen, links ein vertikaler 4-dp-Bauhaus-Farbbalken, Titel in Textfarbe.
 
@@ -190,7 +190,7 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `Strg+Enter` | senden |
 | `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
 
-**Zeitplan (Automationen):** Einstellungen → **Befehle & Zeitplan** (oder `⏰` oben rechts): Aufgaben mit Name, Prompt,
+**Zeitplan (Automationen):** Einstellungen → **Befehle & Zeitplan** (oder **⏰ Zeitplan** mittig in der Kopfleiste): Aufgaben mit Name, Prompt,
 Ziel-Instanz (`Mutter (lokal)` oder Klon wie `bunker`/`vserver`), **Feste Uhrzeit** oder **Zeitbereich** und Tagen
 (`Täglich`, `Mo–Fr`, `Sa–So`) – einmal pro Tag, auch headless auf Klonen, **▶ Jetzt ausführen** zum Testen, Ergebnisse als
 `[Zeitplan · Name]` im Verlauf (`schedules.json`; für Klone `clone_list_schedules`/`clone_save_schedule`/`clone_delete_schedule`).

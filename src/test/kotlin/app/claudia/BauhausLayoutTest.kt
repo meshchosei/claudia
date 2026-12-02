@@ -101,7 +101,7 @@ class BauhausLayoutTest {
         bar("FREIGABEN")
         c.closeSettings(); waitForIdle()
         // Cockpit nutzt dieselbe Leiste
-        listOf("ARBEITSORDNER & GIT", "MCP-SERVER", "CLAUDiA-KLONE").forEach { onNodeWithContentDescription(CARD_BAR + it).assertExists() }
+        listOf("ARBEITSORDNER", "MCP-SERVER", "CLAUDiA-KLONE").forEach { onNodeWithContentDescription(CARD_BAR + it).assertExists() }
     }
     /** meshchōsei-Kartenkopf: neutrale Fläche, links 4-dp-Farbbalken; „Fertig“ bei kleinstem Fenster nie abgeschnitten; Icons; ruhiger Einstellungen-Knopf. */
     @OptIn(ExperimentalTestApi::class)
@@ -110,7 +110,7 @@ class BauhausLayoutTest {
         setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
         waitForIdle()
         // Kartenkopf: Balken 4 dp breit in Bauhaus-Farbe, Kopf daneben neutral (keine Vollfläche)
-        val bar = onNodeWithContentDescription(CARD_BAR + "ARBEITSORDNER & GIT").captureToImage().toPixelMap()
+        val bar = onNodeWithContentDescription(CARD_BAR + "ARBEITSORDNER").captureToImage().toPixelMap()
         val stripe = bar[1, bar.height / 2]
         val head = bar[bar.width / 2, 2]
         assertTrue("Balken farbig: $stripe", stripe.luminance() > 0.15f && kotlin.math.abs(stripe.red - stripe.blue) > 0.15f)

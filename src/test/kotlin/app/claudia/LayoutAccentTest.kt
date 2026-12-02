@@ -170,7 +170,7 @@ class LayoutAccentTest {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
         onNodeWithContentDescription(SETTINGS_BUTTON).assertIsDisplayed()
-        listOf("ARBEITSORDNER & GIT", "MCP-SERVER", "CLAUDiA-KLONE", "EXTERNE HINWEISE").forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
+        listOf("ARBEITSORDNER", "MCP-SERVER", "CLAUDiA-KLONE", "EXTERNE HINWEISE").forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
         onNodeWithText("Bitte Tests ergänzen.").assertExists()
         onNodeWithText("Eingehend").assertExists()                                    // Status-Punkt des eingehenden Servers
         onNodeWithText("Mutter").assertExists(); onNodeWithText("diese Instanz · Port ${c.server.actualPort}").assertExists()
