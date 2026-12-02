@@ -670,6 +670,11 @@ class Claudia(
 
     // ------------------------------------------------------------------ Hilfe & /slash-Befehle
 
+    private val _about = MutableStateFlow(false)
+    /** „Über“-Dialog offen (Kopfleiste oder Kürzel Strg+I / ⌘+I). */
+    val about: StateFlow<Boolean> = _about
+    fun openAbout() { _about.value = true }
+    fun closeAbout() { _about.value = false }
     private val _help = MutableStateFlow(false)
     /** Hilfe-Overlay („?“-Knopf, F1) offen? */
     val help: StateFlow<Boolean> = _help

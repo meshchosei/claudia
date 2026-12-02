@@ -121,24 +121,6 @@ fun settingsShortcut(app: Claudia, e: KeyEvent): Boolean = handleShortcut(app, e
 
 /** Deutlicher Knopf oben rechts: Zahnrad + „Einstellungen“ (F2). */
 @Composable
-fun SettingsButton(app: Claudia) {
-    val b = LocalBauhaus.current
-    Tip(tr("Einstellungen ({0})", Shortcut.SETTINGS.keys)) {
-        // Ruhig wie eine Karte (meshchōsei): Kartenfläche, feiner Rahmen, 4-dp-Akzentbalken links – kein heller Block
-        Row(Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).height(IntrinsicSize.Min).border(1.dp, b.line, CALM_SHAPE)
-            .background(calmFill(), CALM_SHAPE).clip(CALM_SHAPE).clickable { if (app.settings.value != null) app.closeSettings() else app.openSettings() }
-            .semantics { contentDescription = SETTINGS_BUTTON; role = androidx.compose.ui.semantics.Role.Button }, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
-            Row(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = b.accent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Einstellungen"), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = b.ink, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
 private fun Dot(c: Color) = Box(Modifier.padding(top = 1.dp).size(8.dp).background(c))
 
 /** MCP-Status: eingehender Server und externe Server mit Status-Punkten; Verwalten im Overlay. */
@@ -147,7 +129,7 @@ fun McpStatusCard(app: Claudia) {
     val b = LocalBauhaus.current
     val servers by app.mcp.servers.collectAsState()
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
-    Card("MCP-SERVER", b.red, initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken) {
+    Card("MCP-SERVER", b.red, initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.MCP) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(if (app.server.running) b.green else b.red); Spacer(Modifier.width(6.dp))
             Text(tr("Eingehend"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -209,7 +191,7 @@ fun ClonesStatusCard(app: Claudia) {
     val secure by app.secureClones.list.collectAsState()
     // gezählt werden nur andere Instanzen – nie die Mutter selbst
     val clones = CloneList.of(peers, remotes, secure)
-    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true) {
+    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.CLONES) }) {
         // Mutter zweizeilig wie die Klon-Einträge darunter
         val role by app.role.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = MOTHER_LINE }) {

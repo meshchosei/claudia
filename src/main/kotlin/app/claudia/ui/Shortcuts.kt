@@ -82,6 +82,7 @@ fun perform(app: Claudia, a: ShortcutAction): Boolean = when (a) {
     ShortcutAction.COPY_CHAT -> { copy(transcript(app.chatEvents())); true }
     ShortcutAction.FOCUS_INPUT -> { app.closeHelp(); app.closeSettings(); app.requestInputFocus(); true }
     ShortcutAction.SCHEDULE -> { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS); true }
+    ShortcutAction.ABOUT -> { if (app.about.value) app.closeAbout() else app.openAbout(); true }
 }
 
 /** Compose-Taste → feste Schreibweise des [KeyCombo] (null = nicht belegbar, z. B. reine Modifikatoren). */

@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import app.claudia.ShortcutAction
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -202,7 +204,6 @@ private fun TopBar(app: Claudia) {
     val excluded by app.excluded.collectAsState()
     val open by app.modelMenu.collectAsState()
     var query by remember { mutableStateOf("") }
-    var about by remember { mutableStateOf(false) }
     val menuScroll = rememberScrollState()
     // Koordinaten des aktiven Eintrags und des Menü-Sichtfensters → beim Öffnen dorthin scrollen
     var selectedCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -280,18 +281,25 @@ private fun TopBar(app: Claudia) {
             scope.launch { app.discoverModels() }
         }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        // Rechts: Zeitplan (einfarbiger Wecker) direkt vor „?“, dann „Über“ – alle ohne Rahmen
+        // Rechts vier rahmenlose Menüpunkte: ⚙ Einstellungen · Wecker Zeitplan · ? Handbuch · Über – Kürzel jeweils im Tooltip
         val schedules by app.schedules.list.collectAsState()
         val active = schedules.count { it.enabled }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButtonQuiet(Icons.Filled.Alarm, if (active > 0) tr("Zeitplan ({0} aktiv)", active) else tr("Zeitplan"), SCHEDULE_BUTTON) {
-                app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS)
+        val keys by app.shortcuts.state.collectAsState()
+        fun hint(label: String, a: ShortcutAction): String = keys.bindings[a]?.let { tr("{0} ({1})", label, it.display()) } ?: label
+        val settingsOpen by app.settings.collectAsState()
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.semantics { contentDescription = TOP_MENU }) {
+            IconButtonQuiet(Icons.Filled.Settings, hint(tr("Einstellungen"), ShortcutAction.SETTINGS), SETTINGS_BUTTON) {
+                if (settingsOpen != null) app.closeSettings() else { app.closeHelp(); app.openSettings() }
             }
+            IconButtonQuiet(Icons.Filled.Alarm, hint(tr("Zeitplan"), ShortcutAction.SCHEDULE) + (if (active > 0) " · " + tr("{0} aktiv", active) else ""),
+                SCHEDULE_BUTTON) { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS) }
             // „?“ öffnet wie F1 direkt das Handbuch
-            IconButtonQuiet("?", tr("Handbuch ({0})", Shortcut.HELP.keys), HELP_BUTTON) { app.openHelp(handbook = true) }
-            TextButtonQuiet(tr("Über"), tr("Über CLAUDiA"), ABOUT_BUTTON) { about = true }
+            IconButtonQuiet("?", hint(tr("Handbuch"), ShortcutAction.HELP), HELP_BUTTON) { app.openHelp(handbook = true) }
+            TextButtonQuiet(tr("Über"), hint(tr("Über"), ShortcutAction.ABOUT), ABOUT_BUTTON) { app.openAbout() }
         }
-        if (about) AboutDialog(app) { about = false }
+        val about by app.about.collectAsState()
+        if (about) AboutDialog(app) { app.closeAbout() }
     }
 }
 
@@ -772,8 +780,7 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
     val b = LocalBauhaus.current
     val scroll = rememberScrollState()
     Column(modifier) {
-        SettingsButton(app)
-        Spacer(Modifier.height(10.dp))
+        // Reine Status- und Schnellzugriffsleiste: Einstellungen öffnet das Zahnrad oben in der Kopfleiste
         // Nur der Kartenbereich scrollt (mit schmaler Bauhaus-Leiste rechts); der Fuß darunter bleibt fest unten mittig
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize().padding(end = SIDE_SCROLLBAR_GAP).verticalScroll(scroll).semantics { contentDescription = SIDE_CARDS },
@@ -940,7 +947,7 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
  */
 @Composable
 fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null, key: String = title, alert: Boolean = false, alertKey: Any? = null,
-         initiallyOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+         initiallyOpen: Boolean = false, onOpen: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val b = LocalBauhaus.current
     // Im Einstellungs-Overlay: großer, immer offener Abschnitt statt Karte
     if (LocalCardSection.current) { SectionBlock(title, color, trailing, key, content); return }
@@ -953,8 +960,13 @@ fun Card(title: String, color: Color, trailing: (@Composable () -> Unit)? = null
             modifier = Modifier.semantics { contentDescription = (if (open) tr("Einklappen: ") else tr("Ausklappen: ")) + tr(key) }
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { open = !open }
                 .padding(start = 6.dp))
-    }, content = if (open) content else null)
+    }, content = if (!open) null else if (onOpen == null) content else { {
+        // Klick in den Status-Abschnitt springt zum zugehörigen Reiter der Einstellungen
+        Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).semantics { contentDescription = CARD_OPEN + tr(key) }) { content() }
+    } })
 }
+/** Kennung des anklickbaren Status-Inhalts einer Karte (+ Kartentitel). */
+const val CARD_OPEN = "Zu den Einstellungen: "
 
 /** true = [Card] zeichnet sich als großer Abschnitt (Einstellungs-Overlay). */
 val LocalCardSection = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -1976,6 +1988,8 @@ fun DisclaimerDialog(onClose: () -> Unit) {
 
 const val ABOUT_BUTTON = "Über CLAUDiA"
 const val ABOUT_TITLE = "Über"
+/** Gruppe der vier Menüpunkte oben rechts (⚙ · Zeitplan · ? · Über). */
+const val TOP_MENU = "Menü der Kopfleiste"
 const val ABOUT_BUTTONS = "Über-Knöpfe"
 const val ABOUT_CLOSE = "Über schließen"
 const val ABOUT_DIALOG = "Über-Dialog"

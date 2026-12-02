@@ -123,8 +123,12 @@ class Release09Test {
         assertTrue(uiShortcut(c, Key.L, ctrl = true)); assertTrue(c.chatFrom.value > from)                     // Chat leeren
         assertTrue(c.history.events.value.any { it.text == "Chat geleert" })
         assertTrue(uiShortcut(c, Key.M, ctrl = true)); assertTrue(c.modelMenu.value)                           // Modell-Auswahl
-        val f0 = c.focusInput.value; assertTrue(uiShortcut(c, Key.I, ctrl = true)); assertEquals(f0 + 1, c.focusInput.value)
-        assertTrue(uiShortcut(c, Key.S, ctrl = true, shift = true)); assertEquals(Claudia.SettingsPage.COMMANDS, c.settings.value)
+        val f0 = c.focusInput.value; assertTrue(uiShortcut(c, Key.I, ctrl = true, shift = true)); assertEquals(f0 + 1, c.focusInput.value)
+        assertTrue(uiShortcut(c, Key.T, ctrl = true)); assertEquals(Claudia.SettingsPage.COMMANDS, c.settings.value)     // Zeitplan
+        assertTrue(uiShortcut(c, Key.Escape)); assertNull(c.settings.value)
+        assertTrue(uiShortcut(c, Key.I, ctrl = true)); assertTrue(c.about.value)                                         // Über auf/zu
+        assertTrue(uiShortcut(c, Key.I, ctrl = true)); assertFalse(c.about.value)
+        assertTrue(uiShortcut(c, Key.T, ctrl = true))
         assertTrue(uiShortcut(c, Key.Escape)); assertNull(c.settings.value)
         assertTrue(uiShortcut(c, Key.Comma, ctrl = true)); assertTrue(c.settings.value != null); c.closeSettings()
         // Umbelegen: Neuer Chat auf Strg+J – Strg+N ist danach frei
@@ -279,6 +283,72 @@ class Release09Test {
         assertTrue(uiShortcut(c, Key.F1)); waitForIdle()
         onNodeWithContentDescription(handbook).assert(selected)
         assertEquals("Manual (F1)", app.claudia.i18n.I18n.EN["Handbuch ({0})"]!!.replace("{0}", "F1"))
+    }
+
+    @Test fun scheduleAndAboutShortcutsInPresetsAndMigration() {
+        val lin = ShortcutManager(tmp.newFile("lin.json").also { it.delete() }, ShortcutPreset.LINUX)
+        assertEquals(KeyCombo("T", ctrl = true), lin.binding(ShortcutAction.SCHEDULE))
+        assertEquals(KeyCombo("I", ctrl = true), lin.binding(ShortcutAction.ABOUT))
+        assertEquals(KeyCombo("I", ctrl = true, shift = true), lin.binding(ShortcutAction.FOCUS_INPUT))
+        assertEquals(KeyCombo("Comma", ctrl = true), lin.binding(ShortcutAction.SETTINGS))
+        assertTrue("Linux-Vorgabe ohne Doppelbelegung", lin.conflicts().isEmpty())
+        assertEquals(listOf("Strg+T", "Strg+I", "Strg+,", "F1"), listOf(ShortcutAction.SCHEDULE, ShortcutAction.ABOUT, ShortcutAction.SETTINGS, ShortcutAction.HELP).map { lin.hint(it) })
+        lin.applyPreset(ShortcutPreset.MAC)
+        assertEquals(KeyCombo("T", meta = true), lin.binding(ShortcutAction.SCHEDULE)); assertEquals(KeyCombo("I", meta = true), lin.binding(ShortcutAction.ABOUT))
+        assertEquals("⌘+T", lin.hint(ShortcutAction.SCHEDULE)); assertTrue("macOS-Vorgabe ohne Doppelbelegung", lin.conflicts().isEmpty())
+        // ältere eigene Belegung (ohne ABOUT, Strg+I = Eingabefeld): neue Aktion bleibt unbelegt statt Doppelbelegung
+        val old = tmp.newFile("old.json").apply { writeText("""{"preset":"custom","bindings":{"FOCUS_INPUT":"Ctrl+I","SCHEDULE":"Ctrl+Shift+S"}}""") }
+        val m = ShortcutManager(old, ShortcutPreset.LINUX)
+        assertEquals(KeyCombo("I", ctrl = true), m.binding(ShortcutAction.FOCUS_INPUT)); assertNull(m.binding(ShortcutAction.ABOUT))
+        assertEquals(KeyCombo("S", ctrl = true, shift = true), m.binding(ShortcutAction.SCHEDULE))
+        assertEquals(KeyCombo("N", ctrl = true), m.binding(ShortcutAction.NEW_CHAT))           // fehlende, freie Vorgabe ergänzt
+        assertTrue(m.conflicts().isEmpty())
+        assertEquals("Open About dialog", app.claudia.i18n.I18n.EN[ShortcutAction.ABOUT.label])
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun topBarFourMenuItemsInOrderWithShortcutTooltipsAndCalmSidebar() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = instance(tmp.newFolder())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        val ids = listOf(app.claudia.ui.SETTINGS_BUTTON, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON, app.claudia.ui.ABOUT_BUTTON)
+        val r = ids.map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        val bar = onNodeWithContentDescription(app.claudia.ui.TOP_BAR).fetchSemanticsNode().boundsInRoot
+        r.zipWithNext().forEach { (a, b) -> assertTrue("Reihenfolge/Abstand: $a / $b", b.left - a.right in 0f..8f && kotlin.math.abs(a.center.y - b.center.y) < 1f) }
+        r.forEach { assertTrue("in der Kopfleiste: $it", it.top >= bar.top && it.bottom <= bar.bottom) }
+        assertTrue("⚙ gleich groß wie die anderen Icons", kotlin.math.abs(r[0].width - r[1].width) < 0.5f && kotlin.math.abs(r[0].height - r[1].height) < 0.5f)
+        // ⚙ ohne Rahmen
+        val barPx = onNodeWithContentDescription(app.claudia.ui.TOP_BAR).captureToImage().toPixelMap()[2, 2]
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).captureToImage().toPixelMap().let { px ->
+            listOf(0 to px.height / 2, px.width / 2 to 0, 3 to 3).forEach { (x, y) -> assertEquals("⚙ ohne Rahmen", barPx, px[x, y]) }
+        }
+        // Tooltips mit Kürzel
+        listOf(app.claudia.ui.SETTINGS_BUTTON to "Einstellungen (Strg+,)", app.claudia.ui.SCHEDULE_BUTTON to "Zeitplan (Strg+T)",
+            app.claudia.ui.HELP_BUTTON to "Handbuch (F1)", app.claudia.ui.ABOUT_BUTTON to "Über (Strg+I)").forEach { (id, tip) ->
+            onNodeWithContentDescription(id).performMouseInput { enter(center) }; mainClock.advanceTimeBy(1500); waitForIdle()
+            onNodeWithText(tip, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription(id).performMouseInput { exit() }; mainClock.advanceTimeBy(500); waitForIdle()
+        }
+        // Seitenleiste: kein Einstellungs-Kasten mehr – nur Status (Arbeitsordner, MCP, Klone)
+        val side = onNodeWithContentDescription(app.claudia.ui.SIDE_CARDS).fetchSemanticsNode().boundsInRoot
+        assertTrue("Zahnrad nicht in der Seitenleiste", r[0].right < side.left || r[0].bottom <= side.top)
+        onAllNodes(androidx.compose.ui.test.hasText("Einstellungen"), useUnmergedTree = true).fetchSemanticsNodes().forEach { n ->
+            assertFalse("kein Einstellungs-Text in der Seitenleiste", n.boundsInRoot.overlaps(side) && n.boundsInRoot.left >= side.left)
+        }
+        // ⚙ öffnet/schließt; Status-Abschnitte springen zum Reiter
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        assertTrue(c.settings.value != null)
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
+        assertNull(c.settings.value)
+        onNodeWithContentDescription(app.claudia.ui.CARD_OPEN + "MCP-SERVER").performClick(); waitForIdle()
+        assertEquals(Claudia.SettingsPage.MCP, c.settings.value); c.closeSettings(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.CARD_OPEN + "CLAUDiA-KLONE").performScrollTo().performClick(); waitForIdle()
+        assertEquals(Claudia.SettingsPage.CLONES, c.settings.value); c.closeSettings(); waitForIdle()
+        // Strg+I öffnet „Über“
+        assertTrue(uiShortcut(c, Key.I, ctrl = true)); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTONS).assertExists()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_CLOSE).performClick(); waitForIdle()
+        assertFalse(c.about.value)
     }
 
     @Test fun copyrightAhghAndNoOldPackageNames() {

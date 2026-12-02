@@ -14,8 +14,9 @@ enum class ShortcutAction(val label: String, val linux: String, val mac: String)
     SETTINGS("Einstellungen öffnen", "Ctrl+Comma", "Meta+Comma"),
     HELP("Handbuch öffnen", "F1", "F1"),
     COPY_CHAT("Gesamten Chat kopieren", "Ctrl+Shift+C", "Meta+Shift+C"),
-    FOCUS_INPUT("Eingabefeld fokussieren", "Ctrl+I", "Meta+I"),
-    SCHEDULE("Zeitplan öffnen", "Ctrl+Shift+S", "Meta+Shift+S");
+    FOCUS_INPUT("Eingabefeld fokussieren", "Ctrl+Shift+I", "Meta+Shift+I"),
+    SCHEDULE("Zeitplan öffnen", "Ctrl+T", "Meta+T"),
+    ABOUT("Über-Dialog öffnen", "Ctrl+I", "Meta+I");
 
     fun default(p: ShortcutPreset): String = if (p == ShortcutPreset.MAC) mac else linux
 }
@@ -106,11 +107,13 @@ class ShortcutManager(private val file: File, private val osDefault: ShortcutPre
         val p = runCatching { ShortcutPreset.valueOf(o.optString("preset").uppercase()) }.getOrDefault(osDefault)
         if (p != ShortcutPreset.CUSTOM) return@runCatching State(p, presetBindings(p))
         val b = o.optJSONObject("bindings") ?: JSONObject()
-        // fehlende Aktionen (ältere Datei) bekommen die Vorgabe des Betriebssystems; "" = bewusst unbelegt
-        State(p, ShortcutAction.entries.mapNotNull { a ->
-            val raw = if (b.has(a.name)) b.optString(a.name) else a.default(osDefault)
-            KeyCombo.parse(raw)?.let { a to it }
-        }.toMap())
+        // fehlende Aktionen (ältere Datei) bekommen die Vorgabe des Betriebssystems – aber nur, wenn diese Kombination dort
+        // noch frei ist (sonst bleibt die neue Aktion unbelegt, statt eine eigene Belegung zu überschreiben); "" = bewusst unbelegt
+        val own = ShortcutAction.entries.filter { b.has(it.name) }.mapNotNull { a -> KeyCombo.parse(b.optString(a.name))?.let { a to it } }.toMap()
+        val added = ShortcutAction.entries.filter { !b.has(it.name) }.mapNotNull { a ->
+            KeyCombo.parse(a.default(osDefault))?.takeIf { it !in own.values }?.let { a to it }
+        }.toMap()
+        State(p, ShortcutAction.entries.mapNotNull { a -> (own[a] ?: added[a])?.let { a to it } }.toMap())
     }.getOrElse { State(osDefault, presetBindings(osDefault)) }
 
     @Synchronized private fun write(s: State) {
@@ -145,6 +148,9 @@ class ShortcutManager(private val file: File, private val osDefault: ShortcutPre
     /** Alle Doppelbelegungen: Kombination → Aktionen (nur mit ≥ 2 Aktionen). */
     fun conflicts(): Map<KeyCombo, List<ShortcutAction>> =
         _state.value.bindings.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
+
+    /** Anzeige der Belegung für Tooltips (`Strg+T`, `⌘+T`); null = unbelegt. */
+    fun hint(a: ShortcutAction): String? = binding(a)?.display()
 
     /** Aktion zur gedrückten Kombination (bei Doppelbelegung die erste in Anzeige-Reihenfolge). */
     fun match(c: KeyCombo): ShortcutAction? = ShortcutAction.entries.firstOrNull { _state.value.bindings[it] == c }

@@ -103,9 +103,13 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9
 
 **Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · rechts das einfarbige Wecker-Icon (Zeitplan; Tooltip nennt
-die aktiven Aufgaben) direkt vor **?** (Tooltip „Handbuch (F1)“, öffnet wie F1 direkt das Handbuch) und **Über** (Version,
-Lizenz, Updates, Disclaimer). Die
+Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · rechts vier rahmenlose Menüpunkte in fester Reihenfolge:
+1. **⚙ Einstellungen** – Tooltip „Einstellungen (Strg+,)“ (macOS `⌘+,`), Klick öffnet bzw. schließt die Einstellungen;
+2. **Wecker (Zeitplan)** – Tooltip „Zeitplan (Strg+T)“ (macOS `⌘+T`), dahinter die Zahl aktiver Aufgaben;
+3. **? Handbuch** – Tooltip „Handbuch (F1)“, öffnet wie F1 direkt das Handbuch;
+4. **Über** – Tooltip „Über (Strg+I)“ (macOS `⌘+I`): Version, Lizenz, Updates, Disclaimer.
+
+Die Kürzel in den Tooltips folgen der eigenen Belegung (Einstellungen → Oberfläche & Darstellung → Tastenkürzel). Die
 Icons tragen keinen Text, ihre Bedeutung steht im Tooltip; sie haben keinen Rahmen, alle die gleiche 38-dp-Klickfläche und
 heben sich nur beim Überfahren mit der Maus ruhig ab; auch **Über** hat keinen Rahmen mehr (gleiche Klickfläche, Hover-Highlight).
 
@@ -134,7 +138,8 @@ Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & 
   Text-Modelle bekommen einen Hinweis.
 - Höchstens 10 Anhänge je Nachricht. **Stopp** bricht eine laufende Aufgabe ab.
 
-**Cockpit (rechte Spalte):** Arbeitsordner & Git (mit „Ordner wechseln“), MCP-Server (eingehend und extern), externe
+**Cockpit (rechte Spalte):** reine Status- & Schnellzugriffsleiste ohne Einstellungs-Kasten (Einstellungen über das Zahnrad
+oben). Ein Klick in den MCP- bzw. Klon-Abschnitt springt direkt zum Reiter **MCP** bzw. **Klone**. Inhalt: Arbeitsordner (mit „Ordner wechseln“), MCP-Server (eingehend und extern), externe
 Hinweise (`post_claudia_review`), CLAUDiA-Klone mit Mutter-Anzeige; unten Design (System/Hell/Dunkel), Paletten
 (Bauhaus, Tactical, Nordic, Stealth) und Sprache (DE/EN).
 
@@ -168,8 +173,12 @@ belegbar unter **Einstellungen → Oberfläche & Darstellung → Tastenkürzel**
 | Einstellungen öffnen | `Strg+,` | `⌘+,` |
 | Handbuch / Hilfe öffnen bzw. schließen | `F1` | `F1` |
 | Gesamten Chat kopieren | `Strg+Umschalt+C` | `⌘+Umschalt+C` |
-| Eingabefeld fokussieren | `Strg+I` | `⌘+I` |
-| Zeitplan öffnen | `Strg+Umschalt+S` | `⌘+Umschalt+S` |
+| Eingabefeld fokussieren | `Strg+Umschalt+I` | `⌘+Umschalt+I` |
+| Zeitplan öffnen | `Strg+T` | `⌘+T` |
+| „Über“-Dialog öffnen bzw. schließen | `Strg+I` | `⌘+I` |
+
+Ältere eigene Belegungen bleiben erhalten: Ist `Strg+I` dort schon vergeben (früher „Eingabefeld fokussieren“), bleibt
+„Über“ unbelegt, bis du es selbst belegst oder die Vorgabe zurücksetzt.
 
 Oben im Kürzel-Bereich schaltet ein Klick zwischen **Linux / Windows (Ctrl)**, **macOS (Meta/Cmd)** und **Individuell**;
 **Auf Standard zurücksetzen** stellt die Vorgabe des Betriebssystems wieder her. Eigene Kombination: auf das Tastenfeld der
@@ -202,7 +211,7 @@ passen, `×` leert).
 
 ## 5a. Zeitplan (Automationen)
 
-**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Wecker-Icon rechts in der Kopfleiste, direkt vor **?**) – geplante Aufgaben anlegen, bearbeiten,
+**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Wecker-Icon rechts in der Kopfleiste zwischen ⚙ und **?**, `Strg+T`) – geplante Aufgaben anlegen, bearbeiten,
 aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
 `~/.config/claudia/schedules.json` (0600, mit `last_run_date` und dem letzten Ergebnis).
 

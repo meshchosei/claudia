@@ -125,14 +125,15 @@ Claude CLI (Abo) | claude-sonnet=sonnet, claude-opus=opus, claude-haiku=haiku | 
 ## Oberfläche: Cockpit & Einstellungen
 Die **Kopfleiste** ist ruhig und neutral (Theme-Fläche) mit feiner 2-dp-Akzentlinie darunter; darin Signet, die
 kompakte Modell-Auswahl (340–500 dp; das ausgeklappte Menü ist 520–760 dp breit und zeigt jeden Eintrag zweizeilig: vollständiger
-Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), direkt daneben das Icon **↻** (Modelle neu suchen), rechts das Wecker-Icon (Zeitplan) direkt vor **?** (öffnet wie F1 direkt das Handbuch) und **Über** – Icons ohne Text, Bedeutung im Tooltip (neues Gespräch: Papierkorb, ganzes Gespräch kopieren: Kopier-Icon in der GESPRÄCH-Leiste). Die Seitenleiste zeigt unter **ARBEITSORDNER** nur den gewählten Ordner, keine Git-Repositories der Festplatte. Alle
+Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), direkt daneben das Icon **↻** (Modelle neu suchen), rechts vier rahmenlose Menüpunkte in fester Reihenfolge: Zahnrad **⚙ Einstellungen** (`Strg+,`), Wecker **Zeitplan** (`Strg+T`), **?** **Handbuch** (`F1`) und **Über** (`Strg+I`; macOS jeweils `⌘`) – Icons ohne Text, Bedeutung und Kürzel im Tooltip (neues Gespräch: Papierkorb, ganzes Gespräch kopieren: Kopier-Icon in der GESPRÄCH-Leiste). Die Seitenleiste zeigt unter **ARBEITSORDNER** nur den gewählten Ordner, keine Git-Repositories der Festplatte. Alle
 Karten – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` im ruhigen
 meshchōsei-Stil: neutrale Fläche, feiner Rahmen, links ein vertikaler 4-dp-Bauhaus-Farbbalken, Titel in Textfarbe.
 
-Die schmale rechte Spalte ist ein ruhiges **Live-Cockpit** mit kompakten Status-Karten: Arbeitsordner & Git-Branch (mit
+Die schmale rechte Spalte ist eine ruhige **Status- & Schnellzugriffsleiste** ohne eigenen Einstellungs-Kasten; ein Klick in
+den MCP- bzw. Klon-Abschnitt springt direkt zum passenden Reiter der Einstellungen. Status-Karten: Arbeitsordner & Git-Branch (mit
 „Ordner wechseln“), MCP-Server (eingehend + externe, mit Status-Punkten), externe Hinweise (nur wenn vorhanden) und
-CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 2026 AHGH`. Oben der Knopf **Einstellungen**
-(Zahnrad, auch `F2`) öffnet ein großes, zweispaltiges Overlay über dem Gespräch – links die Kategorien, rechts der Inhalt:
+CLAUDiA-Klone (Anzahl & Status); unten fest Design, Paletten, DE/EN und `🄯 2026 AHGH`. Das Zahnrad **⚙** oben in der
+Kopfleiste (auch `Strg+,` oder `F2`) öffnet ein großes, zweispaltiges Overlay über dem Gespräch – links die Kategorien, rechts der Inhalt:
 1. **Modelle & Katalog** – Anbieter-Keys, FreeLLMAPI (Schalter, URL, Token), Erreichbarkeits-Check (★), Katalog-Quellen und
    CLI-Backends im großen Editor, eigener Endpunkt.
 2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
@@ -181,8 +182,9 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `Strg+M` | Modell-Auswahl öffnen |
 | `Strg+,` | Einstellungen öffnen |
 | `Strg+Umschalt+C` | Gesamten Chat kopieren |
-| `Strg+I` | Eingabefeld fokussieren |
-| `Strg+Umschalt+S` | Zeitplan öffnen |
+| `Strg+Umschalt+I` | Eingabefeld fokussieren |
+| `Strg+T` | Zeitplan öffnen |
+| `Strg+I` | „Über“-Dialog öffnen bzw. schließen |
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
 | `Esc` | oberstes Overlay schließen – sonst laufende Generierung abbrechen |
@@ -190,7 +192,7 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `Strg+Enter` | senden |
 | `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
 
-**Zeitplan (Automationen):** Einstellungen → **Befehle & Zeitplan** (oder Wecker-Icon rechts in der Kopfleiste): Aufgaben mit Name, Prompt,
+**Zeitplan (Automationen):** Einstellungen → **Befehle & Zeitplan** (oder Wecker-Icon rechts in der Kopfleiste, `Strg+T`): Aufgaben mit Name, Prompt,
 Ziel-Instanz (`Mutter (lokal)` oder Klon wie `bunker`/`vserver`), **Feste Uhrzeit** oder **Zeitbereich** und Tagen
 (`Täglich`, `Mo–Fr`, `Sa–So`) – einmal pro Tag, auch headless auf Klonen, **▶ Jetzt ausführen** zum Testen, Ergebnisse als
 `[Zeitplan · Name]` im Verlauf (`schedules.json`; für Klone `clone_list_schedules`/`clone_save_schedule`/`clone_delete_schedule`).
