@@ -367,7 +367,7 @@ class Claudia(
         app.claudia.llm.CliChat({ _workspace.value }))
     /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
     val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
-        includeLocal = { !gui })
+        includeLocal = { !gui }, keyAvailable = { m -> llmKeys.isEmpty() || llmKeys[m.provider.name] != null })
     private val llm: ChatBackend = fallback
     private val _activity = MutableStateFlow<String?>(null)
     /** Live-Aktivität der laufenden Antwort (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
@@ -640,6 +640,7 @@ class Claudia(
     /** Key für einen Katalog-Anbieter speichern (`config.properties`, 0600) bzw. löschen (leer) und neu erkennen. */
     fun setProviderKey(slug: String, key: String) {
         config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
+        fallback.forgetDead()
         if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
         if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
         scope.launch { discoverModels() }
@@ -1582,6 +1583,45 @@ class Claudia(
     fun peerFor(url: String): Peer? = peers.peers.value.firstOrNull { it.url == url }
 
     /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
+    /**
+     * Anbieter-Keys dieser Mutter für die Übernahme auf einen Klon: Hugging Face, OpenRouter, Groq, Mistral (Konfiguration,
+     * sonst Umgebungsvariable) und eigene Endpunkte (mit URL und Modell). Nur für [pushKeysToClone] – nie angezeigt.
+     */
+    internal fun motherProviderKeys(env: (String) -> String? = System::getenv): List<JSONObject> {
+        fun key(slug: String): String? = (config["provider.$slug.key"] ?: (if (slug == "openrouter") config["openrouter_api_key"] else null)
+            ?: app.claudia.llm.FreeCatalog.envFor(slug).firstNotNullOfOrNull { env(it)?.trim()?.takeIf { v -> v.isNotEmpty() } })?.trim()?.takeIf { it.length >= 8 }
+        val fixed = app.claudia.peer.CloneAdmin.KEY_PROVIDERS.keys.filter { it != "custom" }.mapNotNull { slug ->
+            key(slug)?.let { JSONObject().put("providerId", slug).put("key", it) }
+        }
+        val custom = catalog.providers.value.filter { it.slug.startsWith("custom-") && it.models.isNotEmpty() }.mapNotNull { p ->
+            key(p.slug)?.let { JSONObject().put("providerId", "custom").put("key", it).put("url", p.baseUrl).put("model", p.models.first().id).put("name", p.name) }
+        }
+        return fixed + custom
+    }
+
+    /**
+     * 1-Klick „Keys & Modell von Mutter übernehmen“ (Admin-Tab 4): alle Keys per `clone_set_provider_key` auf den Klon,
+     * dann Klon-Modelle neu laden und optional das aktuelle Modell der Mutter dort setzen. Ergebnis ohne Keys.
+     */
+    suspend fun pushKeysToClone(peerId: String, setModel: Boolean = true): JSONObject {
+        requireMother()
+        val keys = motherProviderKeys()
+        val sent = JSONArray(); val failed = JSONArray()
+        for (k in keys) {
+            val label = k.optString("name").ifBlank { app.claudia.peer.CloneAdmin.KEY_PROVIDERS[k.optString("providerId")] ?: k.optString("providerId") }
+            runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, k, timeoutMs = 120_000) }
+                .onSuccess { sent.put(label) }.onFailure { failed.put("$label: ${it.message}") }
+        }
+        val count = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000).optInt("count", -1) }.getOrDefault(-1)
+        val out = JSONObject().put("sent", sent).put("failed", failed).put("models", count)
+        val m = _model.value
+        if (setModel && m != null) runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.key)) }
+            .recoverCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.id)) }
+            .onSuccess { out.put("model", m.id) }.onFailure { out.put("model_error", tr("Modell {0} auf dem Klon nicht verfügbar", m.id)) }
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Keys von Mutter an Klon {0} übertragen: {1}", peerId, (0 until sent.length()).joinToString { sent.getString(it) }.ifEmpty { "–" }))
+        return out
+    }
+
     suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject {
         requireMother()
         return try { peers.call(peerId, tool, args, timeoutMs) } catch (e: Exception) {
@@ -1645,6 +1685,7 @@ class Claudia(
     /** Key setzen bzw. (leer) löschen und den Modellkatalog sofort neu laden – blockierend, damit die Antwort die neue Modellzahl kennt. */
     private fun applyProviderKey(slug: String, key: String) {
         config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
+        fallback.forgetDead()
         if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
         if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
         runCatching { kotlinx.coroutines.runBlocking { discoverModels() } }

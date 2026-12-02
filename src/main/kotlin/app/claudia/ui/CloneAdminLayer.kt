@@ -567,6 +567,8 @@ const val KEY_MODEL = "Klon-Endpunkt-Modell"
 const val KEY_SEND = "Key an Klon senden"
 const val KEY_DELETE = "Key auf Klon löschen"
 const val KEY_MESSAGE = "Key-Meldung"
+const val KEYS_FROM_MOTHER = "Keys & Modell von Mutter übernehmen"
+const val KEYS_WITH_MODEL = "auch Modell der Mutter setzen"
 
 /**
  * Anbieter & Keys auf dem Klon als eine ruhige, aufklappbare Liste (Status direkt vom Klon): Klick auf eine Zeile klappt
@@ -655,6 +657,33 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
             msg = runCatching { app.cloneCall(p.id, CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000) }
                 .fold({ tr("✓ {0} Modelle auf dem Klon geladen", it.optInt("count")) to true }, { ("✕ " + it.message) to false })
             changed(); busy = false
+        }
+    }
+    // 1 Klick: alle Keys der Mutter (Groq, OpenRouter, Hugging Face, Mistral, eigene Endpunkte) + optional ihr Modell
+    var withModel by remember { mutableStateOf(true) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+        Tip(tr("Überträgt alle auf der Mutter hinterlegten Anbieter-Keys per clone_set_provider_key und lädt die Klon-Modelle neu")) {
+            PrimaryButton(tr(KEYS_FROM_MOTHER), Modifier.semantics { contentDescription = KEYS_FROM_MOTHER }, enabled = !busy) {
+                busy = true
+                scope.launch {
+                    msg = runCatching { app.pushKeysToClone(p.id, withModel) }.fold({ r ->
+                        val sent = r.getJSONArray("sent"); val failed = r.getJSONArray("failed")
+                        val parts = listOfNotNull(
+                            if (sent.length() == 0) tr("Auf der Mutter sind keine Anbieter-Keys hinterlegt") else tr("✓ Keys übertragen: {0}", (0 until sent.length()).joinToString { sent.getString(it) }),
+                            r.optInt("models", -1).takeIf { it >= 0 }?.let { tr("{0} Modelle auf dem Klon", it) },
+                            r.optString("model").takeIf { it.isNotBlank() }?.let { tr("Modell {0} gesetzt", it) },
+                            r.optString("model_error").takeIf { it.isNotBlank() },
+                            failed.takeIf { it.length() > 0 }?.let { f -> "✕ " + (0 until f.length()).joinToString("; ") { f.getString(it) } })
+                        parts.joinToString(" · ") to (failed.length() == 0 && sent.length() > 0)
+                    }, { ("✕ " + it.message) to false })
+                    changed(); busy = false
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = KEYS_WITH_MODEL; selected = withModel }
+            .clickable { withModel = !withModel }) {
+            Box(Modifier.padding(end = 6.dp).size(14.dp).border(1.5.dp, b.muted).background(if (withModel) b.blue else Color.Transparent))
+            Text(tr("auch Modell der Mutter setzen ({0})", app.model.value?.id ?: "–"), fontSize = 12.sp)
         }
     }
     msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_MESSAGE }) }

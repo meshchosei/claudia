@@ -483,6 +483,11 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
   3 Zeichen (`vserver`, `bunker`), jeweils ohne Groß-/Kleinschreibung; ein exakter Treffer geht immer vor. Passt ein
   Teil auf mehrere Klone, nennt CLAUDiA die Kandidaten statt zu raten. Gilt für `delegate_task` (`instance`, mehrere
   parallel mit `instances` oder „alle“) und `clone_admin` (auch `action=models` und `action=set_model`).
+- **Keys & Modell von Mutter übernehmen** (Admin-Tab 4, unter „Anbieter & Keys auf dem Klon“): ein Klick überträgt alle
+  auf der Mutter hinterlegten Anbieter-Keys (Hugging Face, OpenRouter, Groq, Mistral, eigene Endpunkte mit URL und Modell;
+  aus der Konfiguration, sonst aus Umgebungsvariablen) per `clone_set_provider_key`, lädt die Klon-Modelle neu und setzt –
+  wenn „auch Modell der Mutter setzen“ angehakt ist – das aktuelle Modell der Mutter auf dem Klon. Keys erscheinen dabei nie
+  im Klartext.
 - `delegate_task` wartet standardmäßig **60 s** (`wait_seconds`, höchstens 900); ist der Klon dann nicht fertig, kommt
   die task_id zurück (`delegate_result`). Auf dem Klon endet ein Teilauftrag bei einem Anbieterfehler (HTTP 401/403 =
   Key/Anmeldung, 5xx = Anbieter gestört) sofort mit klarer Meldung („Teilauftrag abgebrochen auf … Bitte anderes Modell
@@ -679,7 +684,7 @@ sudo systemctl enable --now claudia-headless
 |---|---|
 | „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻** neben der Modell-Auswahl – anonyme Anbieter brauchen Netz |
 | Anbieter hängt (HTTP 502, Timeout, keine Antwort) | **Abbrechen** bzw. `Esc` bricht hart ab: laufende HTTP-Anfrage wird verworfen (Verbindung gekappt), MCP-/Klon-Aufrufe unterbrochen, Shell- und CLI-Prozesse samt Kindprozessen beendet. Die Oberfläche ist sofort (< 0,1 s) wieder frei; reagiert ein Aufruf selbst darauf nicht, steht zusätzlich „Abgebrochen – der Anbieter reagiert nicht …“ im Verlauf |
-| Modell antwortet mit 429 | CLAUDiA weicht selbst aus; sonst ein anderes Modell wählen oder kurz warten |
+| Modell antwortet mit 429 oder 502 | CLAUDiA weicht selbst auf ein anderes kostenloses Modell aus – Anbieter ohne Key und solche, die in dieser Sitzung schon mit HTTP 401/402 abgelehnt haben, werden dabei sofort übersprungen (nach einer Key-Änderung wieder zugelassen); sonst ein anderes Modell wählen oder kurz warten |
 | Modell mit ★ | 3 Fehlversuche in Folge – „Jetzt prüfen“ oder warten, bis es wieder antwortet |
 | MCP-Server „Token nötig“ | „Token eingeben“ bzw. bei meshchōsei „Token aus meshchōsei übernehmen“ |
 | Klon „nicht erreichbar“ | „Prüfen“ (sucht lokale Klone auf neuem Port), Tunnel und Port prüfen, Zeitlimit abgelaufen? |

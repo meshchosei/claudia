@@ -375,8 +375,34 @@ class MotherRoleTest {
         onNodeWithContentDescription(KEY_STATUS_ROW + "groq").performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(KEY_DELETE + ": groq").performClick()
         waitUntil(10_000) { runCatching { onNodeWithText("✓ Key gelöscht", useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
-        onNodeWithText("✓ gesetzt", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        // die Statusliste lädt asynchron vom Klon nach
+        waitUntil(10_000) { runCatching { onNodeWithText("✓ gesetzt", substring = true, useUnmergedTree = true).assertDoesNotExist(); true }.getOrDefault(false) }
         onNodeWithContentDescription(REFRESH_CLONE_MODELS).assertExists()
+    }
+
+    /** „Keys & Modell von Mutter übernehmen“: alle Keys der Mutter per clone_set_provider_key auf den Klon, Modelle neu laden. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun copyKeysAndModelFromMotherInOneClick() = runDesktopComposeUiTest(width = 1360, height = 1000) {
+        val clone = securedCloneWithModels()
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.config["provider.groq.key"] = "gsk_" + "g".repeat(40)
+        ctrl.config["openrouter_api_key"] = "sk-or-v1-" + "o".repeat(40)
+        val sent = ctrl.motherProviderKeys { null }.map { it.getString("providerId") }
+        assertEquals(listOf("openrouter", "groq"), sent)
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        runBlocking { ctrl.peers.refresh() }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
+        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
+        waitUntil(5000) { runCatching { onNodeWithContentDescription(app.claudia.ui.KEYS_FROM_MOTHER).assertExists(); true }.getOrDefault(false) }
+        onNodeWithContentDescription(app.claudia.ui.KEYS_FROM_MOTHER).performScrollTo().performClick()
+        waitUntil(20_000) { clone.config["provider.groq.key"] != null && clone.config["provider.openrouter.key"] != null }
+        assertEquals("gsk_" + "g".repeat(40), clone.config["provider.groq.key"])
+        assertEquals("sk-or-v1-" + "o".repeat(40), clone.config["provider.openrouter.key"])
+        waitUntil(20_000) { runCatching { onNodeWithText("✓ Keys übertragen: OpenRouter, Groq", substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
+        // Keys erscheinen nie im Klartext in der Oberfläche
+        onNodeWithText("gsk_", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @OptIn(ExperimentalTestApi::class)
