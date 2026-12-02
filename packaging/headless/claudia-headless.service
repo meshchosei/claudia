@@ -1,0 +1,28 @@
+# CLAUDiA Headless (LAN) – installiert, aber nicht gestartet.
+# Starten: sudo systemctl enable --now claudia-headless   ·   Optionen: /etc/default/claudia-headless
+[Unit]
+Description=CLAUDiA Headless (LAN-Klon ohne Fenster)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=claudia-headless
+Group=claudia-headless
+EnvironmentFile=-/etc/default/claudia-headless
+ExecStart=/opt/claudia-headless/bin/claudia-headless $CLAUDIA_ARGS
+Environment=HOME=/var/lib/claudia-headless
+StateDirectory=claudia-headless
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/claudia-headless
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

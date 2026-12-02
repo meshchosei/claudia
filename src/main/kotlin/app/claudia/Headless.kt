@@ -21,7 +21,9 @@ object Headless {
      * [daemon]: `--daemon` → in den Hintergrund (setsid/nohup) und sofort zurück zum Shell-Prompt.
      */
     data class Options(val port: Int = McpServer.DEFAULT_PORT, val name: String? = null, val lan: Boolean = true, val bindAll: Boolean = false,
-                       val fixedPort: Boolean = false, val daemon: Boolean = false, val strictPort: Boolean = false)
+                       val fixedPort: Boolean = false, val daemon: Boolean = false, val strictPort: Boolean = false,
+                       /** `--no-auth`: im LAN ohne Bearer-Token (nur private Netze; öffentliche Absender strikt gesperrt). */
+                       val noAuth: Boolean = false)
 
     /** Optionen aus der Kommandozeile; null = kein `--headless`. Ungültige Werte → [IllegalArgumentException]. */
     fun parse(args: Array<String>, implicit: Boolean = false): Options? {
@@ -35,6 +37,7 @@ object Headless {
                 "--bind-all" -> o = o.copy(bindAll = true, lan = true)
                 "--daemon" -> o = o.copy(daemon = true)
                 "--strict-port" -> o = o.copy(strictPort = true)
+                "--no-auth" -> o = o.copy(noAuth = true)
                 "--port" -> o = o.copy(fixedPort = true, port = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
                 "--name" -> o = o.copy(name = instanceId(args.getOrNull(++i) ?: throw IllegalArgumentException("--name braucht einen Namen")))
                 else -> when {
@@ -63,7 +66,7 @@ object Headless {
 
     /** Klon erzeugen und starten (ohne Fenster). [factory] ist für Tests austauschbar. */
     fun start(o: Options, lock: SecureLock = EmbeddedSecurity.lock,
-              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort, strictPort = it.strictPort, gui = false) }): Claudia {
+              factory: (Options) -> Claudia = { Claudia(mcpPort = it.port, instanceId = it.name, forceLan = it.lan && !lock.active, lock = lock, bindAll = it.bindAll, fixedPort = it.fixedPort, strictPort = it.strictPort, noAuth = it.noAuth, gui = false) }): Claudia {
         val app = factory(o)
         app.gate = denyGate(app)
         app.start()
@@ -78,6 +81,7 @@ object Headless {
         append(if (app.team() != null) " · LAN-Team-Secret gesetzt (Team-Klone koppeln automatisch)\n" else "\n")
         append("Arbeitsordner: ${app.workspace.value.path}\n")
         append(if (o.lan) "LAN-Discovery: an\n" else "LAN-Discovery: aus (--local)\n")
+        if (app.lanNoAuth) append("Zugang: ohne Token aus privaten Netzen (127.0.0.1, 10/8, 172.16/12, 192.168/16) – andere Absender gesperrt\n")
         append("Beenden mit Strg+C.\n")
     }
 

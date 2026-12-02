@@ -61,7 +61,10 @@ exit
   `127.0.0.1:8080`, lokale CLI-Backends) und Anbieter, für die du selbst einen Key hinterlegt hast – anonyme Online-Anbieter
   (LLM7, OVHcloud, Kilo Code …) und der Live-Katalog werden gar nicht erst angefragt (`online_sources=off`). Einschalten:
   „Freie Quellen & Starter-Setup laden“ oder *Einstellungen → Modelle & Katalog* → „Freie Online-Quellen nutzen“ (bzw. einen
-  anonymen Anbieter gezielt aktivieren). Ältere Installationen ohne diesen Eintrag behalten ihr bisheriges Verhalten.
+  anonymen Anbieter gezielt aktivieren). Im nackten Zustand werden auch **Keys aus Umgebung und Shell-Dateien** (`~/.bashrc`,
+  `~/.profile`, z. B. `HF_TOKEN`) nicht gelesen – nur Keys, die du in CLAUDiA selbst einträgst. Der Einrichtungs-Dialog erscheint
+  beim frischen Erststart immer und ist jederzeit über *Einstellungen → Modelle & Katalog* → „⚙ Einrichten – Starter-Setup …“
+  erreichbar. Ältere Installationen ohne diesen Eintrag behalten ihr bisheriges Verhalten.
 - **Starter-Paket („Nicht nackt starten“):** Findet CLAUDiA danach noch keinen Online-Key, bietet ein Dialog einmalig
   (`starter_offered=true`) an: **„Freie Quellen & Starter-Setup laden“** aktiviert die freien Katalog-Quellen (anonyme Anbieter
   sofort nutzbar), schließt Platzhalter-, Test- und Nicht-Chat-Modelle per Muster aus (`re:`-Zeilen in
@@ -84,6 +87,7 @@ exit
 | `--local` | nur `127.0.0.1` statt LAN |
 | `--bind-all` | abgesicherter Klon: auf allen Schnittstellen statt nur `127.0.0.1` |
 | `--daemon` | im Hintergrund starten (`setsid`/`nohup`) und sofort zur Shell zurückkehren |
+| `--no-auth` | im LAN ohne Token: nur private Netze, alle anderen Absender gesperrt (auch `lan_no_auth=true`) |
 
 Beispiele:
 
@@ -464,7 +468,8 @@ ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 2. **Dienste & Prozesse** – systemd-Dienste mit Start/Stopp/Neustart nach Bestätigung, Top-Prozesse.
 3. **Logs & Remote-Dateien** – `journalctl` bzw. Log-Dateien; Dateien vom Server im Editor öffnen und atomar speichern.
 4. **Klon-Steuerung** – Port, Arbeitsordner, Restlaufzeit, aktives Modell wechseln (alle Modelle des Klons, A–Z),
-   **Anbieter-Key an den Klon senden oder dort löschen**, Neustart, sofort widerrufen & beenden, Experten-Terminal.
+   **Anbieter & Keys auf dem Klon** (Status je Anbieter direkt vom Klon: „✓ gesetzt (Herkunft)“ oder „—“, Modellzahl; per
+   Klick eintragen, ändern, löschen), **Klon-Modelle neu laden**, Neustart, sofort widerrufen & beenden, Experten-Terminal.
 
 Tab 1 zeigt neben der Systemlast die echte CPU-Auslastung des Containers/Prozesses (cgroup `cpu.stat`, sonst `ps -eo pcpu`) –
 wichtig in Proxmox-LXC-Containern, deren Lastanzeige sonst den Host zeigt. Liefert ein LLM auf einem Headless-Klon `HTTP 429`,
@@ -481,10 +486,34 @@ FreeLLMAPI-Gateway; nie kostenpflichtige oder CLI-Modelle).
 | `clone_read_file`, `clone_write_file` | Datei lesen bzw. atomar schreiben (≤ 1 MB, `expected_modified_ms`) |
 | `clone_control` | Arbeitsordner wechseln, Neustart (unter systemd per Exit 75) |
 | `clone_get_models`, `clone_set_model` | aktives LLM sehen (alle Modelle des Klons) bzw. live umschalten |
+| `clone_get_provider_status` | Status aller Anbieter-Keys des Klons (gesetzt, Herkunft – nie der Key), Modellzahl, freie Quellen an/aus |
+| `clone_refresh_models` | alle Modelle des Klons sofort neu laden (lokal inkl. llama.cpp, Anbieter mit Key, eigene Endpunkte), A–Z |
 | `clone_set_provider_key`, `clone_delete_provider_key` | Anbieter-Key (Hugging Face, OpenRouter, Groq, Mistral, eigener Endpunkt) im `config.properties` des Klons setzen bzw. löschen – der Klon lädt seine Modelle sofort neu |
 
 Ältere Klon-Builds ohne ein Werkzeug melden „Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu
 bauen/aktualisieren“.
+
+## 15a. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
+
+Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
+`claudia-headless_0.5_amd64.deb` bzw. `claudia-headless_0.5_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
+`/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
+
+```bash
+sudo dpkg -i claudia-headless_0.5_amd64.deb
+sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
+sudo systemctl enable --now claudia-headless
+```
+
+- **`--no-auth`** (oder `lan_no_auth=true` in `config.properties`): Anfragen aus privaten Netzen (`127.0.0.1`, `10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`) brauchen keinen Bearer-Token; **alle anderen Absender werden strikt abgewiesen (403)** –
+  auch mit gültigem Token. Abgesicherte Klone verlangen immer ihren Schlüssel. **Achtung:** Ohne Token darf jedes Gerät im
+  LAN dem Klon Aufgaben geben und lesend auf seine Dateien zugreifen – nur in vertrauenswürdigen Netzen nutzen.
+- Laufzeit unbegrenzt (kein Ablaufdatum), Port wie gewohnt 47920 (belegt → nächster freier).
+- **In der Mutter:** *Einstellungen → 3 Klone & Gedächtnis → + Remote-Klon hinzufügen*: Token leer lassen trägt einen
+  LAN-Klon ohne Token ein (nur private Adressen). **„LAN-Klone suchen“** prüft das eigene Subnetz (`x.y.z.1–254`, Ports
+  47920–47935) und listet gefundene CLAUDiAs („ohne Token“ → direkt eintragen, „Token nötig“ → Adresse übernehmen).
 
 ## 16. Setup umziehen, Update-Hinweis, Sprache und Design
 
@@ -544,7 +573,8 @@ bauen/aktualisieren“.
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.5_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./build-release.sh                # Tests + .deb + Starter-ZIP + SHA256SUMS nach build/release/
+./gradlew headlessDeb headlessDist   # claudia-headless_0.5_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
 Für ältere Zielsysteme die gebündelte Laufzeit aus einem portablen JDK nehmen: `claudia.jdk=/pfad/zum/jdk` in

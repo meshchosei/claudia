@@ -1093,6 +1093,7 @@ internal fun ModelNotesCard(app: Claudia) {
         FreeLlmApiRow(app)
         Spacer(Modifier.height(8.dp))
         OnlineSourcesRow(app)
+        EditLink(tr("⚙ Einrichten – Starter-Setup …")) { app.showStarter() }
         Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
         val shown = providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
@@ -1383,6 +1384,11 @@ const val CLONE_DELETE_QUESTION = "Lösch-Frage"
 const val CLONE_DELETE_CONFIRM = "Löschen bestätigen"
 const val CLONE_DELETE_CANCEL = "Löschen abbrechen"
 const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
+const val REMOTE_TEST = "Remote testen"
+const val REMOTE_ADD = "Remote hinzufügen"
+const val LAN_SCAN = "LAN-Klone suchen"
+const val LAN_FOUND = "LAN-Fund: "
+const val LAN_ADD = "LAN-Klon eintragen: "
 const val BUILD_CLONE_TOGGLE = "+ Abgesicherten Headless-Klon bauen"
 
 /**
@@ -1579,9 +1585,9 @@ private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
             field(host, { host = it }, tr("IP-Adresse oder Domain"), mod = Modifier.weight(1f))
             field(port, { port = it.filter(Char::isDigit).take(5) }, tr("Port"), mod = Modifier.width(72.dp))
         }
-        field(token, { token = it }, tr("Bearer-Token"), secret = true)
+        field(token, { token = it }, tr("Bearer-Token (leer = LAN-Klon ohne Token)"), secret = true)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = {
+            CalmButton(tr("Testen"), null, Modifier.semantics { contentDescription = REMOTE_TEST }, enabled = !busy && host.isNotBlank()) {
                 build().onFailure { msg = tr("Fehler: {0}", it.message) to false }.onSuccess { r ->
                     busy = true
                     scope.launch {
@@ -1590,11 +1596,36 @@ private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
                         busy = false
                     }
                 }
-            }, enabled = !busy && host.isNotBlank() && token.isNotBlank(), shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Testen"), fontSize = 12.sp) }
-            OutlinedButton(onClick = { build().onFailure { msg = tr("Fehler: {0}", it.message) to false }.onSuccess { app.addRemote(it); onDone() } },
-                enabled = !busy && host.isNotBlank() && token.isNotBlank(), shape = Square, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Hinzufügen"), fontSize = 12.sp) }
+            }
+            CalmButton(tr("Hinzufügen"), b.blue, Modifier.semantics { contentDescription = REMOTE_ADD }, strong = true, enabled = !busy && host.isNotBlank()) {
+                build().onFailure { msg = tr("Fehler: {0}", it.message) to false }.onSuccess { app.addRemote(it); onDone() }
+            }
         }
         msg?.let { (m, ok) -> Text(m, fontSize = 11.sp, color = if (ok) b.green else b.red) }
+        // „LAN-Klone suchen“: eigenes Subnetz, Ports 47920..47935 – gefundene Klone ohne Token direkt eintragen
+        var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var found by remember { mutableStateOf<List<app.claudia.peer.LanScan.Found>?>(null) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            CalmButton(tr("LAN-Klone suchen"), null, Modifier.semantics { contentDescription = LAN_SCAN }, enabled = scanning == null) {
+                scanning = 0 to 1; found = null
+                scope.launch { found = app.scanLan { d, t -> scanning = d to t }; scanning = null }
+            }
+            scanning?.let { (d, t) -> Text(tr("Suche im Subnetz … {0}/{1}", d, t), fontSize = 11.sp, color = b.muted) }
+        }
+        found?.let { list ->
+            if (list.isEmpty()) Text(tr("Keine CLAUDiA im Subnetz gefunden (Ports 47920–47935)."), fontSize = 11.sp, color = b.muted)
+            list.forEach { f ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = LAN_FOUND + "${f.host}:${f.port}" }) {
+                    Text("${f.host}:${f.port}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    Text(if (f.open) tr("ohne Token") else tr("Token nötig"), fontSize = 11.sp, color = if (f.open) b.green else b.yellow, modifier = Modifier.padding(end = 8.dp))
+                    RowButton(tr("Eintragen"), LAN_ADD + "${f.host}:${f.port}") {
+                        if (f.open) runCatching { app.addRemote(RemoteInstance.of(f.host, f.port, "", "LAN ${f.host}")) }.onSuccess { onDone() }
+                            .onFailure { msg = tr("Fehler: {0}", it.message) to false }
+                        else { host = f.host; port = f.port.toString(); msg = tr("Token für {0} eintragen", "${f.host}:${f.port}") to true }
+                    }
+                }
+            }
+        }
         if (!host.trim().startsWith("https://")) Text(tr("Unverschlüsselt (HTTP): übers Internet nur per VPN/SSH-Tunnel oder als https://-Adresse hinter einem TLS-Proxy."),
             fontSize = 10.sp, color = b.muted)
     }
@@ -1670,7 +1701,7 @@ fun StarterDialog(app: Claudia) {
         dismissButton = { CalmButton(tr(STARTER_SELF), null, Modifier.semantics { contentDescription = STARTER_SELF }) { app.declineStarter() } })
 }
 
-const val DISCLAIMER_ACCEPT = "Verstanden & starten"
+const val DISCLAIMER_ACCEPT = "Starten"
 const val DISCLAIMER_CARD = "Start-Hinweis"
 const val DISCLAIMER_CLOSE = "Hinweis schließen"
 
@@ -1690,51 +1721,65 @@ val DISCLAIMER_POINTS = listOf(
 @Composable
 fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (() -> Unit)? = null) {
     val b = LocalBauhaus.current
-    // Kopf wie alle Karten (4-dp-Balken, feine Linie darunter), Überschrift hier farbig in Bauhaus-Rot hervorgehoben
     BauhausCard(tr(DISCLAIMER_TITLE), b.red, Modifier.widthIn(max = 760.dp).semantics { contentDescription = DISCLAIMER_CARD }, barKey = DISCLAIMER_TITLE,
-        contentPadding = 20.dp, titleColor = b.red) {
-        // Zentriertes Branding wie im leeren Gespräch: Banner, darunter Signet, Name, Untertitel und die drei Bauhaus-Striche
-        Column(Modifier.fillMaxWidth().semantics { contentDescription = DISCLAIMER_BRAND }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp).horizontalScroll(rememberScrollState())) {
-                Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
-                    softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = DISCLAIMER_BANNER })
+        contentPadding = 0.dp, titleColor = b.red) {
+        // ASCII-Banner über die volle Dialogbreite auf einer einheitlichen dunklen Fläche, darunter ein feiner Trennstrich
+        Box(Modifier.fillMaxWidth().semantics { contentDescription = DISCLAIMER_BAND }.background(BANNER_BAND).padding(vertical = 12.dp)
+            .horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+            Text(app.claudia.Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 8.5.sp, lineHeight = 10.5.sp,
+                softWrap = false, maxLines = 8, color = BANNER_INK, modifier = Modifier.padding(horizontal = 16.dp).semantics { contentDescription = DISCLAIMER_BANNER })
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(b.line).semantics { contentDescription = DISCLAIMER_RULE })
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            // Signet, „CLAUDiA“ und – etwas kleiner – die Version nebeneinander, mittig
+            Column(Modifier.fillMaxWidth().semantics { contentDescription = DISCLAIMER_BRAND }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = false) { contentDescription = DISCLAIMER_BRAND_ROW }) {
+                    SignetMark(34.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("CLAUDiA", fontWeight = FontWeight.Black, fontSize = 24.sp, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("v${app.claudia.AppVersion.NAME}", fontSize = 13.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 12.sp, color = b.muted, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = DISCLAIMER_STRIPES }) {
+                    listOf(b.red, b.yellow, b.blue).forEach { c -> Box(Modifier.size(width = 22.dp, height = 4.dp).background(c)) }
+                }
             }
-            Spacer(Modifier.height(14.dp))
-            SignetMark(40.dp)
-            Spacer(Modifier.height(6.dp))
-            Text("CLAUDiA v${app.claudia.AppVersion.NAME}", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center)
-            Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 12.sp, color = b.muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = DISCLAIMER_STRIPES }) {
-                listOf(b.red, b.yellow, b.blue).forEach { c -> Box(Modifier.size(width = 22.dp, height = 4.dp).background(c)) }
+            DISCLAIMER_POINTS.forEach { p ->
+                Row(Modifier.padding(vertical = 3.dp)) {
+                    Box(Modifier.padding(top = 6.dp).size(6.dp).background(b.red)); Spacer(Modifier.width(10.dp))
+                    Text(tr(p), fontSize = 13.sp, lineHeight = 18.sp)
+                }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(tr(app.claudia.Banner.DISCLAIMER), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        DISCLAIMER_POINTS.forEach { p ->
-            Row(Modifier.padding(vertical = 3.dp)) {
-                Box(Modifier.padding(top = 6.dp).size(6.dp).background(b.red)); Spacer(Modifier.width(10.dp))
-                Text(tr(p), fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                onQuit?.let { DisclaimerButton(tr("Beenden"), b.red, DISCLAIMER_QUIT, strong = false, onClick = it) }
+                Spacer(Modifier.weight(1f))
+                onClose?.let { DisclaimerButton(tr("Schließen"), b.blue, DISCLAIMER_CLOSE, strong = true, onClick = it) }
+                onAccept?.let { DisclaimerButton(tr(DISCLAIMER_ACCEPT), b.blue, DISCLAIMER_ACCEPT_ID, strong = true, onClick = it) }
             }
-        }
-        Spacer(Modifier.height(18.dp))
-        // Kantige Kontur-Knöpfe (4 dp): links „Beenden“ ruhig in Warnfarbe, rechts „Verstanden & starten“ in Bauhaus-Blau
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            onQuit?.let { DisclaimerButton(tr("Beenden"), b.red, DISCLAIMER_QUIT, strong = false, onClick = it) }
-            Spacer(Modifier.weight(1f))
-            onClose?.let { DisclaimerButton(tr("Schließen"), b.blue, DISCLAIMER_CLOSE, strong = true, onClick = it) }
-            onAccept?.let { DisclaimerButton(tr(DISCLAIMER_ACCEPT), b.blue, DISCLAIMER_ACCEPT_ID, strong = true, onClick = it) }
         }
     }
 }
+
+/** Dunkles Band hinter dem ASCII-Banner (in beiden Designs gleich) und seine helle Schrift. */
+val BANNER_BAND = Color(0xFF1E1E1C)
+val BANNER_INK = Color(0xFFECE8DE)
+const val DISCLAIMER_BAND = "Banner-Band"
+const val DISCLAIMER_RULE = "Banner-Trennstrich"
+const val DISCLAIMER_BRAND_ROW = "Signet-Reihe"
 
 const val DISCLAIMER_TITLE = "HINWEIS & EIGENVERANTWORTUNG"
 const val DISCLAIMER_BRAND = "Start-Hinweis Branding"
 const val DISCLAIMER_BANNER = "Start-Hinweis Banner"
 const val DISCLAIMER_STRIPES = "Bauhaus-Striche"
 const val DISCLAIMER_QUIT = "Hinweis: Beenden"
-const val DISCLAIMER_ACCEPT_ID = "Hinweis: Verstanden & starten"
+const val DISCLAIMER_ACCEPT_ID = "Hinweis: Starten"
 val DISCLAIMER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
 /** Knopf des Start-Hinweises – der einheitliche [CalmButton]. */

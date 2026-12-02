@@ -151,7 +151,17 @@ eigenem Key – anonyme Online-Anbieter und der Live-Katalog werden nicht angefr
 Starter-Setup laden“** (freie Katalog-Quellen, Ausschluss von Platzhalter-/Test-/Nicht-Chat-Modellen per Muster, CLI-Vorlage,
 Befehle `/review`, `/status`, `/git-summary`, `/explain`, `/tests`, `/fix`) oder **„Selbst einrichten“**. Dieselbe
 Konfiguration liegt als [`claudia-starter-config.zip`](claudia-starter-config.zip) bei („Setup importieren“).
-`./build-release.sh` baut Tests, `.deb`, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
+Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` – nur selbst eingetragene; der Dialog ist über
+*Einstellungen → Modelle & Katalog* → „⚙ Einrichten – Starter-Setup …“ jederzeit erreichbar.
+`./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
+
+## Headless-Paket fürs LAN (`claudia-headless`)
+`claudia-headless_0.5_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
+in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
+(`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
+vertrauenswürdigen Netzen nutzen. In der Mutter lässt sich so ein LAN-Klon ohne Token eintragen oder per **„LAN-Klone
+suchen“** im eigenen Subnetz (Ports 47920–47935) finden.
 
 ## Hilfe, Tastenkürzel & eigene /slash-Befehle
 **„?“** oben rechts oder **F1** öffnet die eingebaute Hilfe über dem Gespräch: eigene /befehle, Tastenkürzel, alle Werkzeuge
@@ -355,7 +365,9 @@ ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 - **Paket & Befehle:** Unter jedem gebauten abgesicherten Klon stehen (aufklappbar) Paketpfad(e) `~/claudia-clones/claudia-clone-<name>.tar.gz` (und `.deb`), Start (lokal `~/claudia-clones/claudia-clone-<name>/start.sh`, Server `tar xzf … && ./claudia-clone-<name>/start.sh`), Stopp (`stop.sh`), SSH-Tunnel (nur Server), systemd-Dienst und „Token kopieren“ – jeweils mit Kopier-Button.
 - **Verbinden:** Abgesicherte Klone grüßen niemanden (kein `claudia_hello`, Tarnkappe). CLAUDiA verbindet sie – und manuelle Remote-Klone, die nicht grüßen – direkt per `POST /mcp` mit `Authorization: Bearer <schlüssel>` (`tools/list`, dann `clone_status`): HTTP 200 → verbunden (grün, auch im Cockpit), nutzbar für `delegate_task` und die Admin-Werkzeuge.
 - **Fern-Administration:** „Admin“ öffnet ein großes Admin-Overlay mit vier Tabs: **1 System & Ressourcen** (Hostname, OS/Kernel, Uptime, CPU-Last, RAM und Festplatte mit Balken, lauschende Ports aus `ss -tlnp`, live alle 5 s), **2 Dienste & Prozesse** (wichtige oder alle systemd-Dienste mit Status und **Start / Stopp / Neustart** nach Bestätigung, Top-Prozesse nach CPU und RAM), **3 Logs & Remote-Dateien** (`journalctl` je Dienst/Priorität/Filter oder Ende einer Log-Datei; Text-/Konfigurationsdateien vom Server im großen Editor-Layer öffnen und atomar zurückspeichern – abgelehnt, falls sie inzwischen geändert wurden), **4 Klon-Steuerung** (Port, Arbeitsordner, Restlaufzeit, Zugang & Token, Arbeitsordner wechseln, Klon neu starten, **sofort widerrufen & beenden** – optional mit Löschen von Schlüssel und Eintrag –, Experten-Terminal für Einzelbefehle).
-- **Anbieter-Keys & Modelle auf dem Klon:** Tab 4 sendet einen Key (Hugging Face, OpenRouter, Groq, Mistral, eigener Endpunkt)
+- **Anbieter-Keys & Modelle auf dem Klon:** Tab 4 zeigt den Status aller Anbieter direkt vom Klon (`clone_get_provider_status`:
+  „✓ gesetzt (Herkunft)“ / „—“, Modellzahl) mit Eintragen/Ändern/Löschen per Klick und **„Klon-Modelle neu laden“**
+  (`clone_refresh_models`); es sendet einen Key (Hugging Face, OpenRouter, Groq, Mistral, eigener Endpunkt)
   direkt an den Klon oder löscht ihn dort (`clone_set_provider_key` / `clone_delete_provider_key`); der Klon lädt seine Modelle
   sofort neu, die Modell-Auswahl zeigt alle (A–Z). Bei `HTTP 429` weicht ein Headless-Klon selbst auf die nächsten freien
   Modelle aus (auch lokale). Tab 1 zeigt die echte Container-CPU (cgroup bzw. `ps`), wichtig in Proxmox-LXC.

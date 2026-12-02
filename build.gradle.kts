@@ -1,6 +1,7 @@
 import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.nio.file.attribute.PosixFilePermissions
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 /*
@@ -353,4 +354,124 @@ tasks.register<JavaExec>("starterZip") {
     mainClass.set("app.claudia.StarterPackKt")
     args(layout.projectDirectory.file("claudia-starter-config.zip").asFile.path)
     jvmArgs("-Djava.awt.headless=true")
+}
+
+// ------------------------------------------------------------------ Headless-Paket für das LAN (ohne Desktop/X11)
+
+/** Starter `bin/claudia-headless`: gebündelte Laufzeit (Rückfall System-Java ≥ 17), immer `--headless`. */
+val headlessLauncher by tasks.registering {
+    val out = layout.buildDirectory.dir("headless-bin")
+    outputs.dir(out)
+    doLast {
+        val f = out.get().file("claudia-headless").asFile
+        f.parentFile.mkdirs()
+        f.writeText("""
+            |#!/bin/sh
+            |# CLAUDiA Headless (LAN-Klon ohne Fenster) – Optionen siehe: claudia-headless --help
+            |D=${'$'}(cd "${'$'}(dirname "${'$'}(readlink -f "${'$'}0")")/.." && pwd)
+            |J="${'$'}D/runtime/bin/java"
+            |if [ ! -x "${'$'}J" ] || ! "${'$'}J" -version >/dev/null 2>&1; then
+            |  J=java
+            |  command -v java >/dev/null 2>&1 || { echo "Java 17+ fehlt (z. B. apt install openjdk-17-jre-headless)" >&2; exit 1; }
+            |fi
+            |case " ${'$'}* " in *" --help "*|*" -h "*|*" --version "*) exec "${'$'}J" -Djava.awt.headless=true -Dfile.encoding=UTF-8 -cp "${'$'}D/lib/*" app.claudia.MainKt "${'$'}@" ;; esac
+            |exec "${'$'}J" -Djava.awt.headless=true -Dfile.encoding=UTF-8 -cp "${'$'}D/lib/*" app.claudia.MainKt --headless "${'$'}@"
+            |""".trimMargin())
+        f.setExecutable(true, false)
+    }
+}
+
+/** `claudia-headless_<version>_amd64.tar.gz`: bin/, lib/ (ohne Skia-Grafik), runtime/, systemd-Dienst, install-service.sh. */
+val headlessDist by tasks.registering(Tar::class) {
+    group = "distribution"
+    description = "CLAUDiA Headless für das LAN als .tar.gz (ohne Desktop-Abhängigkeiten)"
+    archiveFileName.set("claudia-headless_${appVersion}_amd64.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("headless"))
+    compression = Compression.GZIP
+    into("claudia-headless") {
+        into("lib") {
+            from(tasks.named("jar"))
+            from(configurations.runtimeClasspath.map { cp -> cp.filter { !it.name.startsWith("skiko-awt-runtime") } })
+        }
+        into("bin") { from(headlessLauncher); fileMode = "755".toInt(8) }
+        into("runtime") { from(cloneRuntime) }
+        from("packaging/headless") { include("claudia-headless.service", "claudia-headless.default") }
+        from("packaging/headless") { include("install-service.sh"); fileMode = "755".toInt(8) }
+    }
+}
+
+/**
+ * `claudia-headless_<version>_amd64.deb`: /opt/claudia-headless, Dienst unter /lib/systemd/system (installiert, nicht
+ * gestartet), Optionen in /etc/default/claudia-headless, Befehl `claudia-headless`. Depends nur libc6.
+ */
+val headlessDeb by tasks.registering {
+    group = "distribution"
+    description = "CLAUDiA Headless für das LAN als .deb (ohne Desktop-Abhängigkeiten)"
+    dependsOn("jar", cloneRuntime, headlessLauncher)
+    val outFile = layout.buildDirectory.file("headless/claudia-headless_${appVersion}_amd64.deb")
+    outputs.file(outFile)
+    doLast {
+        val root = layout.buildDirectory.dir("headless-deb/root").get().asFile.apply { deleteRecursively(); mkdirs() }
+        val opt = File(root, "opt/claudia-headless")
+        val lib = File(opt, "lib").apply { mkdirs() }
+        (tasks.named("jar").get().outputs.files.files + configurations.runtimeClasspath.get().files.filter { !it.name.startsWith("skiko-awt-runtime") })
+            .filter { it.isFile }.forEach { it.copyTo(File(lib, it.name), overwrite = true) }
+        layout.buildDirectory.dir("headless-bin").get().asFile.copyRecursively(File(opt, "bin"), overwrite = true)
+        File(opt, "bin/claudia-headless").setExecutable(true, false)
+        layout.buildDirectory.dir("clone-runtime").get().asFile.copyRecursively(File(opt, "runtime"), overwrite = true)
+        File(opt, "runtime").walkTopDown().filter { it.isFile && it.parentFile.name == "bin" }.forEach { it.setExecutable(true, false) }
+        File(opt, "runtime/lib/jspawnhelper").takeIf { it.isFile }?.setExecutable(true, false)
+        val sysd = File(root, "lib/systemd/system").apply { mkdirs() }
+        file("packaging/headless/claudia-headless.service").copyTo(File(sysd, "claudia-headless.service"), overwrite = true)
+        val etc = File(root, "etc/default").apply { mkdirs() }
+        file("packaging/headless/claudia-headless.default").copyTo(File(etc, "claudia-headless"), overwrite = true)
+        File(root, "usr/bin").mkdirs()
+        Files.createSymbolicLink(File(root, "usr/bin/claudia-headless").toPath(), Paths.get("/opt/claudia-headless/bin/claudia-headless"))
+        val deb = File(root, "DEBIAN").apply { mkdirs() }
+        val sizeKb = root.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1024
+        File(deb, "control").writeText("""
+            |Package: claudia-headless
+            |Version: $appVersion
+            |Section: utils
+            |Priority: optional
+            |Architecture: amd64
+            |Depends: libc6 (>= 2.31)
+            |Installed-Size: $sizeKb
+            |Maintainer: AHGH <noreply@localhost>
+            |Description: CLAUDiA Headless – KI-Schwester ohne Fenster für Mini-Server im LAN
+            | MCP-Server, LLM-Pool und delegate_task ohne Desktop-Oberfläche. Optional --no-auth
+            | (nur private Netze, ohne Token). Dienst claudia-headless wird installiert, aber nicht gestartet.
+            |""".trimMargin())
+        File(deb, "conffiles").writeText("/etc/default/claudia-headless\n")
+        File(deb, "postinst").apply {
+            writeText("""
+                |#!/bin/sh
+                |set -e
+                |if [ "${'$'}1" = configure ]; then
+                |  getent passwd claudia-headless >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/claudia-headless --shell /usr/sbin/nologin claudia-headless
+                |  command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload || true
+                |fi
+                |exit 0
+                |""".trimMargin()); setExecutable(true, false)
+        }
+        File(deb, "prerm").apply {
+            writeText("""
+                |#!/bin/sh
+                |set -e
+                |if [ "${'$'}1" = remove ] && command -v systemctl >/dev/null 2>&1; then systemctl stop claudia-headless 2>/dev/null || true; fi
+                |exit 0
+                |""".trimMargin()); setExecutable(true, false)
+        }
+        // saubere Rechte unabhängig von der umask: Ordner und Programme 755, Dateien 644
+        val rwx = PosixFilePermissions.fromString("rwxr-xr-x")
+        val rw = PosixFilePermissions.fromString("rw-r--r--")
+        root.walkTopDown().filter { !Files.isSymbolicLink(it.toPath()) }.forEach { f ->
+            Files.setPosixFilePermissions(f.toPath(), if (f.isDirectory || f.canExecute()) rwx else rw)
+        }
+        val target = outFile.get().asFile.apply { parentFile.mkdirs(); delete() }
+        val p = ProcessBuilder("dpkg-deb", "--root-owner-group", "-Zxz", "--build", root.path, target.path).redirectErrorStream(true).start()
+        val log = p.inputStream.bufferedReader().readText()
+        if (p.waitFor() != 0) throw GradleException("dpkg-deb fehlgeschlagen:\n$log")
+        println("Headless-Paket: ${target.path}")
+    }
 }

@@ -578,9 +578,43 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
     var model by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var status by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var statusErr by remember(p.id) { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(p.id, reload) {
+        runCatching { app.cloneCall(p.id, CloneAdmin.PROVIDER_STATUS) }.onSuccess { status = it; statusErr = null }.onFailure { statusErr = it.message }
+    }
     val custom = provider == "custom"
-    Text(tr("ANBIETER-KEY AUF DEM KLON"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+    fun changed() { reload++; onChanged() }
+    Text(tr("ANBIETER & KEYS AUF DEM KLON"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
+    statusErr?.let { Text("✕ $it", fontSize = 12.sp, color = b.red) }
+    // Status je Anbieter direkt vom Klon: ✓ gesetzt (Herkunft) · n Modelle – „Eintragen“/„Ändern“ und „Löschen“ per Klick
+    val rows = status?.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    Column(Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_STATUS }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        rows.forEach { r ->
+            val id = r.optString("id"); val set = r.optBoolean("set")
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = KEY_STATUS_ROW + id }) {
+                Box(Modifier.size(9.dp).background(if (set) b.green else b.line)); Spacer(Modifier.width(8.dp))
+                Text(tr(r.optString("name")), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp))
+                Text(if (set) "✓ " + tr("gesetzt") + (r.optString("source").takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") else "—",
+                    fontSize = 12.sp, color = if (set) b.green else b.muted, modifier = Modifier.width(240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("{0} Modelle", r.optInt("models")), fontSize = 11.sp, color = b.muted, modifier = Modifier.weight(1f))
+                val known = id in CloneAdmin.KEY_PROVIDERS.keys
+                if (known) RowButton(tr(if (set) "Ändern" else "Eintragen"), KEY_EDIT + id) { provider = id; key = ""; msg = null }
+                if (set) { Spacer(Modifier.width(6.dp)); RowButton(tr("Löschen"), KEY_DELETE + ": " + id, color = b.red, enabled = !busy) {
+                    busy = true
+                    scope.launch {
+                        msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", id)) }
+                            .fold({ (if (it.optBoolean("removed")) tr("✓ Key gelöscht") else tr("Kein Key gespeichert")) to true }, { ("✕ " + it.message) to false })
+                        changed(); busy = false
+                    }
+                } }
+            }
+        }
+        status?.let { Text((if (it.optBoolean("online_sources")) tr("Freie Online-Quellen: an") else tr("Freie Online-Quellen: aus (nur lokal und eigene Keys)")) +
+            " · " + tr("{0} Modelle", it.optInt("models")), fontSize = 11.sp, color = b.muted) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
         CloneAdmin.KEY_PROVIDERS.forEach { (slug, label) -> TabChip(tr(label), provider == slug, KEY_PROVIDER + slug) { provider = slug; msg = null } }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -599,21 +633,25 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
                 val args = JSONObject().put("providerId", provider).put("key", key).apply { if (custom) put("url", url).put("model", model) }
                 msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_PROVIDER_KEY, args) }
                     .fold({ tr("✓ Key gesetzt – {0} Modelle auf dem Klon", it.optInt("models")) to true }, { ("✕ " + it.message) to false })
-                if (msg?.second == true) { key = ""; onChanged() }
-                busy = false
+                if (msg?.second == true) key = ""
+                changed(); busy = false
             }
         }
-        CalmButton(tr("Key löschen"), b.red, Modifier.semantics { contentDescription = KEY_DELETE }, enabled = !busy && !custom) {
+        CalmButton(tr("Klon-Modelle neu laden"), null, Modifier.semantics { contentDescription = REFRESH_CLONE_MODELS }, enabled = !busy) {
             busy = true
             scope.launch {
-                msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", provider)) }
-                    .fold({ (if (it.optBoolean("removed")) tr("✓ Key gelöscht") else tr("Kein Key gespeichert")) to true }, { ("✕ " + it.message) to false })
-                onChanged(); busy = false
+                msg = runCatching { app.cloneCall(p.id, CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000) }
+                    .fold({ tr("✓ {0} Modelle auf dem Klon geladen", it.optInt("count")) to true }, { ("✕ " + it.message) to false })
+                changed(); busy = false
             }
         }
     }
     msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_MESSAGE }) }
 }
+const val KEY_STATUS = "Anbieter-Status des Klons"
+const val KEY_STATUS_ROW = "Anbieter-Status: "
+const val KEY_EDIT = "Key eintragen: "
+const val REFRESH_CLONE_MODELS = "Klon-Modelle neu laden"
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val MODEL_PICK = "Klon-Modell wählen"

@@ -34,7 +34,9 @@ data class RemoteInstance(val host: String, val port: Int, val token: String, va
             require(URL.matches(h) || HOSTNAME.matches(h) || (':' in h && IPV6.matches(h))) { "Ungültige Adresse: $h" }
             require(port in 1..65535) { "Ungültiger Port: $port" }
             val t = token.trim()
-            require(t.length >= 16 && t.none { it.isWhitespace() }) { "Token zu kurz (mindestens 16 Zeichen)" }
+            // Ohne Token nur für LAN-Klone mit --no-auth (private Adresse: 127.0.0.1, 10/8, 172.16/12, 192.168/16)
+            if (t.isEmpty()) require(app.claudia.mcp.LanGuard.isPrivate(h)) { "Ohne Token nur für private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, 127.0.0.1)" }
+            else require(t.length >= 16 && t.none { it.isWhitespace() }) { "Token zu kurz (mindestens 16 Zeichen)" }
             return RemoteInstance(h, port, t, name?.trim()?.takeIf { it.isNotEmpty() }?.take(64) ?: h)
         }
 

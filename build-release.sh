@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release bauen: Tests, Debian-Paket und Starter-Setup (für GitHub-Release).
+# Release bauen: Tests, Desktop-Paket, Headless-Pakete (LAN, ohne Desktop) und Starter-Setup (für GitHub-Release).
 # Aufruf: ./build-release.sh [--online] [--out <ordner>]   (Standard: build/release)
 set -euo pipefail
 OFFLINE="--offline"; OUT="build/release"
@@ -14,11 +14,12 @@ while [ $# -gt 0 ]; do
 done
 cd "$(dirname "${BASH_SOURCE[0]}")"
 ./gradlew $OFFLINE test
-./gradlew $OFFLINE packageDeb starterZip
+./gradlew $OFFLINE packageDeb headlessDeb headlessDist starterZip
 VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' build.gradle.kts)"
 mkdir -p "$OUT"
 cp "build/compose/binaries/main/deb/claudia_${VERSION}_amd64.deb" "$OUT/"
+cp "build/headless/claudia-headless_${VERSION}_amd64.deb" "build/headless/claudia-headless_${VERSION}_amd64.tar.gz" "$OUT/"
 cp claudia-starter-config.zip "$OUT/"
-(cd "$OUT" && sha256sum "claudia_${VERSION}_amd64.deb" claudia-starter-config.zip > SHA256SUMS)
-echo "RELEASE: $OUT/claudia_${VERSION}_amd64.deb"
-echo "RELEASE: $OUT/claudia-starter-config.zip"
+FILES="claudia_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.tar.gz claudia-starter-config.zip"
+(cd "$OUT" && sha256sum $FILES > SHA256SUMS)
+for f in $FILES SHA256SUMS; do echo "RELEASE: $OUT/$f"; done

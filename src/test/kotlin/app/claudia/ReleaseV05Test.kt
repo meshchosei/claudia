@@ -120,15 +120,15 @@ class ReleaseV05Test {
         setContent { ClaudiaTheme(false) { StartDisclaimer(onAccept = { accepted = true }, onQuit = { quit = true }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.Signet.CONTENT_DESCRIPTION).assertExists()
-        onNodeWithText("CLAUDiA v0.5").assertExists()
+        onNodeWithText("CLAUDiA").assertExists(); onNodeWithText("v0.5").assertExists()
         DISCLAIMER_POINTS.forEach { onNodeWithText(it).assertExists() }
         listOf("Shell-Befehle", "Backups", "Klon-Pakete", "Nutzungsbedingungen").forEach { k -> assertTrue(k, DISCLAIMER_POINTS.any { k in it }) }
-        onNodeWithText("Verstanden & starten").performClick(); waitForIdle()
+        onNodeWithText("Starten").performClick(); waitForIdle()
         assertTrue(accepted); assertFalse(quit)
-        assertEquals("Verstanden & starten", DISCLAIMER_ACCEPT)
+        assertEquals("Starten", DISCLAIMER_ACCEPT)
         // Englisch
         app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.EN
-        try { DISCLAIMER_POINTS.forEach { assertTrue(it, app.claudia.i18n.tr(it) != it) }; assertEquals("Understood & start", app.claudia.i18n.tr(DISCLAIMER_ACCEPT)) }
+        try { DISCLAIMER_POINTS.forEach { assertTrue(it, app.claudia.i18n.tr(it) != it) }; assertEquals("Start", app.claudia.i18n.tr(DISCLAIMER_ACCEPT)) }
         finally { app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.DE }
     }
 
@@ -164,7 +164,7 @@ class ReleaseV05Test {
         // Disclaimer erneut anzeigen und schließen
         onNodeWithContentDescription(ABOUT_DISCLAIMER).performClick(); waitForIdle()
         onNodeWithContentDescription(DISCLAIMER_CARD).assertExists()
-        onNodeWithText("Verstanden & starten").assertDoesNotExist()
+        onNodeWithText("Starten").assertDoesNotExist()
         onNodeWithContentDescription(DISCLAIMER_CLOSE).performClick(); waitForIdle()
         onNodeWithContentDescription(ABOUT_DIALOG).assertExists()
         assertEquals("Link im Dialog und Hinweis über dem Gespräch", 2,
@@ -181,20 +181,30 @@ class ReleaseV05Test {
         // Kopfzeile: Titel in Bauhaus-Rot, links 4-dp-Balken
         onNodeWithContentDescription(app.claudia.ui.CARD_BAR + app.claudia.ui.DISCLAIMER_TITLE).assertExists()
         onNodeWithText("HINWEIS & EIGENVERANTWORTUNG").assertExists()
-        // Banner, Signet, Name, Untertitel und Striche mittig
-        listOf(box(app.claudia.ui.DISCLAIMER_BANNER), box(app.claudia.ui.Signet.CONTENT_DESCRIPTION), box(app.claudia.ui.DISCLAIMER_STRIPES),
-            onNodeWithText("CLAUDiA v0.5").fetchSemanticsNode().boundsInRoot,
+        // Banner auf dunklem Band über die volle Dialogbreite, darunter ein feiner Trennstrich
+        val band = box(app.claudia.ui.DISCLAIMER_BAND); val rule = box(app.claudia.ui.DISCLAIMER_RULE)
+        assertTrue("volle Breite: $band / $card", band.left - card.left < 3f && card.right - band.right < 3f)
+        assertTrue("Strich direkt darunter", kotlin.math.abs(rule.top - band.bottom) < 2f && rule.height < 3f && rule.width > band.width - 3f)
+        val bandPx = onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_BAND, useUnmergedTree = true).captureToImage().toPixelMap()
+        assertEquals(app.claudia.ui.BANNER_BAND.value, bandPx[4, 4].copy(alpha = 1f).value)
+        // Signet, „CLAUDiA“ und kleiner „v0.5“ nebeneinander in einer Reihe, die Reihe mittig
+        val signet = box(app.claudia.ui.Signet.CONTENT_DESCRIPTION)
+        val name = onNodeWithText("CLAUDiA").fetchSemanticsNode().boundsInRoot
+        val ver = onNodeWithText("v0.5").fetchSemanticsNode().boundsInRoot
+        assertTrue("nebeneinander: $signet / $name / $ver", signet.right <= name.left && name.right <= ver.left)
+        assertTrue("eine Reihe", kotlin.math.abs(signet.center.y - name.center.y) < 8f && ver.height < name.height)
+        listOf(box(app.claudia.ui.DISCLAIMER_BRAND_ROW), box(app.claudia.ui.DISCLAIMER_BANNER), box(app.claudia.ui.DISCLAIMER_STRIPES),
             onNodeWithText("Persönliche KI-Coding- & System-Schwester für Linux").fetchSemanticsNode().boundsInRoot).forEach { r ->
             assertTrue("mittig: $r / $mid", kotlin.math.abs((r.left + r.right) / 2 - mid) < 3f)
         }
-        val banner = box(app.claudia.ui.DISCLAIMER_BANNER); val signet = box(app.claudia.ui.Signet.CONTENT_DESCRIPTION); val stripes = box(app.claudia.ui.DISCLAIMER_STRIPES)
-        assertTrue("Reihenfolge Banner → Signet → Striche", banner.bottom <= signet.top && signet.bottom <= stripes.top)
+        val stripes = box(app.claudia.ui.DISCLAIMER_STRIPES)
+        assertTrue("Reihenfolge Band → Signet-Reihe → Striche", band.bottom <= signet.top && signet.bottom <= stripes.top)
         // drei Striche Rot · Gelb · Blau
         val px = onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_STRIPES, useUnmergedTree = true).captureToImage().toPixelMap()
         val third = px.width / 3
         assertEquals(listOf(app.claudia.ui.BauhausLight.red, app.claudia.ui.BauhausLight.yellow, app.claudia.ui.BauhausLight.blue).map { it.value },
             listOf(third / 2, third + third / 2, 2 * third + third / 2).map { px[it, px.height / 2].copy(alpha = 1f).value })
-        // Knöpfe: Beenden links, Verstanden & starten rechts, gleich hoch
+        // Knöpfe: Beenden links, Starten rechts, gleich hoch
         val quit = box(app.claudia.ui.DISCLAIMER_QUIT); val ok = box(app.claudia.ui.DISCLAIMER_ACCEPT_ID)
         assertTrue(quit.right < ok.left); assertTrue(kotlin.math.abs(quit.height - ok.height) < 1f)
         assertTrue("rechtsbündig", card.right - ok.right < 40f)

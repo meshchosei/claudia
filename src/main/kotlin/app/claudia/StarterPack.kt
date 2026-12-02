@@ -56,9 +56,12 @@ object StarterPack {
     /** Starter-Einstellungen in `config.properties` (ohne Keys). */
     val SETTINGS = linkedMapOf("health_interval_days" to "7", OFFERED_KEY to "true", APPLIED_KEY to AppVersion.NAME)
 
-    /** Angebot zeigen? Noch nie angeboten und keine Online-Keys (Umgebung, Shell, Konfiguration) gefunden. */
-    fun needed(config: Config, keySources: Map<String, String>): Boolean =
-        config[OFFERED_KEY] != "true" && keySources.isEmpty() && config.all().keys.none { it.matches(Regex("""provider\..+\.key|openrouter_api_key""")) }
+    /**
+     * Angebot zeigen? Nie, wenn schon angeboten. Beim frischen (nackten) Erststart immer – auch wenn z. B. `HF_TOKEN` in
+     * `~/.bashrc` steht; bei älteren Installationen nur, wenn keinerlei Online-Key gefunden wurde.
+     */
+    fun needed(config: Config, keySources: Map<String, String>): Boolean = config[OFFERED_KEY] != "true" && (config["online_sources"] == "off" ||
+        keySources.isEmpty() && config.all().keys.none { it.matches(Regex("""provider\..+\.key|openrouter_api_key""")) })
 
     /** Starter-Konfiguration in [configDir] anlegen (vorhandene Dateien/Befehle bleiben, Muster werden ergänzt). */
     fun apply(config: Config): List<String> {

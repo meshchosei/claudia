@@ -55,12 +55,15 @@ class LlmDiscovery(
             val gateway = if (freeLlmApi()) pool.submit<Pair<List<LlmModel>?, Int?>> { freeLlmApiModels(gwKey, gwProvider) } else null
             // OpenRouter (eigene Logik: :free-Modelle + kleine Auswahl Standard-Modelle)
             val orEnabled = providers.firstOrNull { it.slug == "openrouter" }?.enabled ?: true
-            val orKey = if (orEnabled) openRouterKey(configKey ?: configKeys("openrouter")) else null
+            // Nackter Start: nur in CLAUDiA eingetragene Keys – Umgebung und Shell-Dateien (~/.bashrc …) werden nicht gelesen
+            val strict = !onlineFree()
+            val orKey = if (!orEnabled) null else if (strict) (configKey ?: configKeys("openrouter"))?.trim()?.takeIf { it.isNotEmpty() }
+                else openRouterKey(configKey ?: configKeys("openrouter"))
             val orJob = orKey?.let { k -> pool.submit<List<LlmModel>?> { openRouter(k) } }
             // weitere Katalog-Anbieter: mit Key, sonst anonym (wenn möglich)
             val free = onlineFree()
             val others = providers.filter { it.usable && it.slug != "openrouter" }.mapNotNull { p ->
-                val found = keyFor(p, configKeys)
+                val found = if (strict) configKeys(p.slug)?.trim()?.takeIf { it.isNotEmpty() }?.let { it to "Konfiguration" } else keyFor(p, configKeys)
                 if (found == null && (!p.anonymous || !free)) return@mapNotNull null      // nackter Start: anonyme Anbieter gar nicht ansprechen
                 Triple(p, found, pool.submit<List<LlmModel>?> { providerModels(p, found?.first) })
             }

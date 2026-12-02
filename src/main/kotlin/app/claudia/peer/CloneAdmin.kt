@@ -31,6 +31,8 @@ object CloneAdmin {
     const val SET_MODEL = "clone_set_model"
     const val SET_PROVIDER_KEY = "clone_set_provider_key"
     const val DELETE_PROVIDER_KEY = "clone_delete_provider_key"
+    const val PROVIDER_STATUS = "clone_get_provider_status"
+    const val REFRESH_MODELS = "clone_refresh_models"
     /** Anbieter, deren Key Mutter direkt im Admin-Overlay an einen Klon senden kann (Slug → Anzeigename); `custom` = eigener Endpunkt. */
     val KEY_PROVIDERS = linkedMapOf("hugging-face" to "Hugging Face", "openrouter" to "OpenRouter", "groq" to "Groq", "mistral-ai" to "Mistral", "custom" to "Eigener Endpunkt")
     val TOOLS = listOf(STATUS, EXEC, SHUTDOWN, SERVICES, LOGS, READ_FILE, WRITE_FILE, CONTROL, GET_MODELS, SET_MODEL)

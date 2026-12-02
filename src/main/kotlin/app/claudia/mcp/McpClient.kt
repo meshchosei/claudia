@@ -21,7 +21,7 @@ class McpClient(private val http: Http, val name: String, val url: String, priva
 
     private fun headers(): Map<String, String> = buildMap {
         put("Accept", "application/json, text/event-stream")
-        token()?.let { put("Authorization", "Bearer $it") }
+        token()?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer $it") }      // leer = LAN-Klon ohne Token (--no-auth)
         sessionId?.let { put("Mcp-Session-Id", it) }
         put("MCP-Protocol-Version", PROTOCOL)
     }

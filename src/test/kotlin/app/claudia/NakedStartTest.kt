@@ -46,9 +46,12 @@ class NakedStartTest {
         assertTrue("kein einziger Online-Abruf: ${http.requests.map { it.first }}", http.requests.none { it.first.startsWith("https://") })
         assertTrue(r.notes.any { it.startsWith("Freie Online-Quellen aus") })
         assertTrue(r.models.all { it.local })
-        // eigener Key = bewusst eingerichtet → dieser Anbieter lädt, anonyme weiterhin nicht
+        // Key aus der Umgebung zählt im nackten Zustand nicht – nur ein in CLAUDiA eingetragener Key lädt seinen Anbieter
+        val env = FakeHttp(routes)
+        val fromEnv = discovery(env, env = mapOf("GROQ_API_KEY" to "gsk_x")) { false }.discover()
+        assertTrue(fromEnv.models.none { it.id == "llama-3.3-70b-versatile" }); assertTrue(env.requests.none { it.first.startsWith("https://") })
         val k = FakeHttp(routes)
-        val keyed = discovery(k, env = mapOf("GROQ_API_KEY" to "gsk_x")) { false }.discover()
+        val keyed = discovery(k) { false }.discover { slug -> if (slug == "groq") "gsk_cfg" else null }
         assertTrue(keyed.models.any { it.id == "llama-3.3-70b-versatile" })
         assertTrue(keyed.models.none { it.id == "llm7-chat" }); assertTrue(k.requests.none { it.first.contains("llm7") })
         // freie Quellen an → anonyme Anbieter laden

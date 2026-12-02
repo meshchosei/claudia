@@ -1,0 +1,8 @@
+# Optionen für den Dienst claudia-headless (nach Änderung: sudo systemctl restart claudia-headless)
+#   --port <n>     MCP-Port (Standard 47920, belegt → nächster freier)
+#   --name <name>  Klon-Name, z. B. mini-server
+#   --no-auth      im LAN ohne Token: nur 127.0.0.1, 10/8, 172.16/12, 192.168/16 – alle anderen Absender gesperrt.
+#                  ACHTUNG: dann darf jedes Gerät im LAN diesem Klon Aufgaben geben und lesend auf seine Dateien zugreifen.
+# Ohne --no-auth gilt das Bearer-Token aus /var/lib/claudia-headless/.config/claudia/config.properties (mcp_token).
+# Unbegrenzte Laufzeit: der Headless-Klon hat kein Ablaufdatum.
+CLAUDIA_ARGS="--port 47920"

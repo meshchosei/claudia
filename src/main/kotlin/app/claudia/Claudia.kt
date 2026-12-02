@@ -104,6 +104,8 @@ class Claudia(
     fixedPort: Boolean = false,
     /** `--strict-port`: genau dieser Port, kein Ausweichen (belegt → Server startet nicht, Headless Exit-Code 1). */
     strictPort: Boolean = false,
+    /** `--no-auth`: im LAN ohne Token (nur private Absender); auch `lan_no_auth=true` in config.properties. Nie bei abgesicherten Klonen. */
+    private val noAuth: Boolean = false,
     /** Ports, die Mutter nach verschobenen lokalen Klonen absucht (Standard 47920..47949). */
     private val cloneScanPorts: IntRange = CLONE_SCAN_PORTS,
     /** Oberfläche (true) oder Headless-Klon (false). Nur eine Oberfläche kann Mutter sein. */
@@ -326,6 +328,14 @@ class Claudia(
         scope.launch { runCatching { peers.refresh() } }
     }
 
+    /** „LAN-Klone suchen“: eigenes /24-Subnetz auf 47920..47935 prüfen (ohne diese Instanz). [prefix] nur für Tests. */
+    suspend fun scanLan(prefix: String? = null, hosts: IntRange = 1..254, onProgress: (Int, Int) -> Unit = { _, _ -> }): List<app.claudia.peer.LanScan.Found> =
+        withContext(Dispatchers.IO) {
+            val p = prefix ?: app.claudia.peer.LanScan.ownPrefix() ?: return@withContext emptyList()
+            val own = setOfNotNull(app.claudia.peer.LanDiscovery.lanAddress()?.let { "$it:${server.actualPort}" })
+            app.claudia.peer.LanScan.scan(p, http, hosts = hosts, skip = own, onProgress = onProgress)
+        }
+
     /** Handshake mit einer (noch nicht gespeicherten) Remote-Klon → Peer oder Fehler. */
     suspend fun testRemote(r: app.claudia.peer.RemoteInstance): Result<Peer> = withContext(Dispatchers.IO) {
         runCatching { peers.hello(app.claudia.peer.PeerTarget(r.url, r.token, app.claudia.peer.PeerKind.REMOTE, label = r.name)) }
@@ -364,7 +374,10 @@ class Claudia(
         candidates = McpServer.candidates(mcpPort, explicit = fixedPort, strict = strictPort),
         lan = { if (lock.active) bindAll else forceLan || config.lanMode },
         extraTokens = { if (lock.active) emptyList() else listOfNotNull(team()?.token) },
-        lock = lock, onExpired = { onExpired() })
+        lock = lock, onExpired = { onExpired() }, noAuth = { lanNoAuth })
+
+    /** LAN-Betrieb ohne Token aktiv? (`--no-auth` oder `lan_no_auth=true`; nie bei abgesicherten Klonen) */
+    val lanNoAuth: Boolean get() = !lock.active && (noAuth || config["lan_no_auth"] == "true")
 
     // ------------------------------------------------------------------ Start & Erkennung
 
@@ -388,7 +401,7 @@ class Claudia(
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
             if (gui) checkStarter()                            // Erststart ohne Online-Keys → Starter-Paket anbieten
             // Live-Katalog im Hintergrund (nur mit freien Online-Quellen oder eigenem Key); neue/geänderte Anbieter → erneut erkennen
-            if ((config.onlineSources || _keySources.value.isNotEmpty()) && withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
+            if (config.onlineSources && withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter", catalog.list().count { it.usable }) +
                     (catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: ""))
                 discoverModels()
@@ -575,6 +588,9 @@ class Claudia(
         scope.launch { runCatching { catalog.refresh() }; discoverModels() }
         return done
     }
+
+    /** Einstellungen → Modelle & Katalog: den Einrichtungs-Dialog jederzeit wieder öffnen. */
+    fun showStarter() { _starterOffer.value = true }
 
     /** „Selbst einrichten“: nie wieder fragen. */
     fun declineStarter() { config[StarterPack.OFFERED_KEY] = "true"; _starterOffer.value = false }
@@ -1316,6 +1332,20 @@ class Claudia(
     }
 
     /** Modell-Werkzeuge jedes Klons: aktives LLM + verfügbare Modelle sehen und aus der Ferne umschalten. */
+    /** `clone_get_provider_status`: Anbieter → gesetzt?, Herkunft (ohne Key), Modellzahl; eigene Endpunkte einzeln. */
+    fun providerStatusJson(): JSONObject {
+        val src = _keySources.value
+        fun entry(slug: String, name: String): JSONObject {
+            val configured = config["provider.$slug.key"] != null || (slug == "openrouter" && config["openrouter_api_key"] != null)
+            val source = if (configured) "Konfiguration" else src[slug]
+            return JSONObject().put("id", slug).put("name", name).put("set", configured || source != null).putOpt("source", source)
+                .put("models", _models.value.count { it.provider.name.equals(slug, true) })
+        }
+        val fixed = app.claudia.peer.CloneAdmin.KEY_PROVIDERS.filterKeys { it != "custom" }.map { (slug, name) -> entry(slug, name) }
+        val custom = catalog.list().filter { it.source == app.claudia.llm.CatalogProvider.SOURCE_USER }.map { p -> entry(p.slug, p.name).put("custom", true).put("url", p.baseUrl) }
+        return JSONObject().put("providers", JSONArray(fixed + custom)).put("online_sources", config.onlineSources).put("models", _models.value.size)
+    }
+
     /** Anbieter-ID aus der Fernverwaltung prüfen: Kleinbuchstaben, Ziffern, `-` (z. B. `hugging-face`). */
     private fun providerSlug(id: String): String = id.trim().lowercase().also { require(Regex("^[a-z0-9][a-z0-9-]{0,63}$").matches(it)) { "providerId ungültig: $id" } }
 
@@ -1347,6 +1377,18 @@ class Claudia(
     }
 
     private fun modelTools(): List<ServedTool> = listOf(
+        ServedTool(app.claudia.peer.CloneAdmin.PROVIDER_STATUS, "Status aller Anbieter-Keys dieses Klons (Hugging Face, OpenRouter, Groq, Mistral, eigene Endpunkte): " +
+            "gesetzt ja/nein, Herkunft (Konfiguration/Umgebung/Shell – nie der Key selbst) und Zahl der geladenen Modelle; dazu freie Online-Quellen an/aus.",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { providerStatusJson() },
+        ServedTool(app.claudia.peer.CloneAdmin.REFRESH_MODELS, "Lädt sofort alle auf diesem Klon verfügbaren Modelle neu (lokal: Ollama, LM Studio, llama.cpp, CLI; " +
+            "online: Anbieter mit Key, eigene Endpunkte) und liefert sie alphabetisch samt aktivem Modell.",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
+            runCatching { kotlinx.coroutines.runBlocking { discoverModels() } }
+            val m = _model.value
+            JSONObject().put("active", m?.let { modelJson(it) } ?: JSONObject.NULL).put("count", _models.value.size)
+                .put("models", JSONArray(_models.value.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.id }).map { modelJson(it) }))
+                .put("providers", JSONObject().apply { _models.value.groupBy { it.provider.label }.forEach { (k, v) -> put(k, v.size) } })
+        },
         ServedTool(app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, "Speichert einen Anbieter-Key (providerId = Katalog-Slug wie hugging-face, openrouter, groq, mistral-ai; " +
             "custom = eigener Endpunkt mit url und model) in config.properties dieses Klons und lädt den Modellkatalog sofort neu. Der Key wird nie zurückgegeben.",
             JSONObject().put("type", "object").put("properties", JSONObject().put("providerId", JSONObject().put("type", "string")).put("key", JSONObject().put("type", "string"))

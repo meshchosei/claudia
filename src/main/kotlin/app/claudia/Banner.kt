@@ -40,6 +40,7 @@ object Banner {
         |    --local      nur 127.0.0.1 statt LAN
         |    --bind-all   abgesicherter Klon: auf allen Schnittstellen statt nur 127.0.0.1
         |    --daemon     im Hintergrund starten (setsid/nohup) und sofort zurückkehren
+        |    --no-auth    im LAN ohne Token (nur private Netze; auch lan_no_auth=true)
         |
         |MCP-Server für Claude Code: http://127.0.0.1:47920/mcp (Bearer-Token in der Seitenleiste)
         |Konfiguration: ~/.config/claudia/config.properties

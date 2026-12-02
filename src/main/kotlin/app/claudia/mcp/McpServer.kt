@@ -13,6 +13,23 @@ import java.util.concurrent.Executors
 /** Ein Werkzeug, das CLAUDiA über MCP anbietet. */
 class ServedTool(val name: String, val description: String, val inputSchema: JSONObject, val readOnly: Boolean, val handler: (JSONObject) -> JSONObject)
 
+/** Private bzw. lokale Absender für den LAN-Betrieb ohne Token (`--no-auth`). */
+object LanGuard {
+    /** 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 und IPv6 Unique-Local (fc00::/7); sonst false. */
+    fun isPrivate(a: java.net.InetAddress?): Boolean {
+        if (a == null) return false
+        if (a.isLoopbackAddress || a.isSiteLocalAddress) return true
+        val b = a.address
+        if (a is java.net.Inet6Address) {
+            if ((b[0].toInt() and 0xfe) == 0xfc) return true
+            if (b.take(10).all { it.toInt() == 0 } && (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff)
+                return isPrivate(java.net.InetAddress.getByAddress(b.copyOfRange(12, 16)))
+        }
+        return false
+    }
+    fun isPrivate(host: String): Boolean = runCatching { isPrivate(java.net.InetAddress.getByName(host)) }.getOrDefault(false)
+}
+
 /**
  * Streamable-HTTP-MCP-Server für Claude Code: `POST /mcp` mit JSON-RPC 2.0 (initialize, tools/list, tools/call, ping).
  * Nur 127.0.0.1, Bearer-Token Pflicht (Vergleich in konstanter Zeit), fremde `Origin`-Header werden abgewiesen
@@ -29,7 +46,12 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
                 /** Abgesicherter Klon: nur der eincompilierte Schlüssel, nach Ablauf 403 (expired). */
                 private val lock: SecureLock = SecureLock.NONE,
                 /** Wird einmal aufgerufen, sobald eine Anfrage nach Ablauf eintrifft (Klon beendet sich). */
-                private val onExpired: () -> Unit = {}) {
+                private val onExpired: () -> Unit = {},
+                /**
+                 * LAN ohne Token (`--no-auth` / `lan_no_auth=true`): Anfragen aus privaten Netzen brauchen keinen Bearer-Token,
+                 * alle übrigen Absender werden dann strikt abgewiesen (403) – auch mit gültigem Token. Nie bei abgesicherten Klonen.
+                 */
+                private val noAuth: () -> Boolean = { false }) {
     private val expiredSignalled = java.util.concurrent.atomic.AtomicBoolean(false)
     private var server: HttpServer? = null
     val actualPort: Int get() = server?.address?.port ?: port
@@ -81,7 +103,9 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         val from = ex.remoteAddress?.address?.hostAddress ?: "?"
         if (blocked(from)) return send(ex, 429, """{"error":"too many failed attempts"}""")
         val header = ex.requestHeaders.getFirst("Authorization")
-        val ok = if (lock.active) lock.check(header, now()) == SecureLock.Verdict.OK
+        val open = !lock.active && noAuth()
+        if (open && !LanGuard.isPrivate(ex.remoteAddress?.address)) return send(ex, 403, """{"error":"lan only"}""")
+        val ok = if (open) true else if (lock.active) lock.check(header, now()) == SecureLock.Verdict.OK
             else authorized(header, token()) || extraTokens().any { authorized(header, it) }
         if (!ok) {
             // Port-Suche der Mutter (lokal, markiert) zählt nicht als Token-Raten – sonst sperrte sie fremde Instanzen aus
