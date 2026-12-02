@@ -409,6 +409,12 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   (`fetch_url`, nur öffentliche Adressen – lokale/private bleiben gesperrt) ohne Dialog; System-Info wie `free`, `df`,
   `uname`, `uptime`, `ps`, `ss -tuln` ist rein lesend und läuft immer ohne Dialog (`ss -K` nicht). Die roten Regeln
   (sudo, Schreiben außerhalb von ~, `rm -rf`, Schlüsseldateien, ssh/scp, Dienste ändern) bleiben unverändert.
+- **Klon-Arbeitsordner unter `/var/lib`:** Läuft CLAUDiA als Dienst und liegt ihr eigener Arbeitsordner unter
+  `/var/lib/claudia-headless` oder `/var/lib/claudia-clone-<name>`, gilt genau dieser Ordner samt Unterordnern nicht als
+  Systemordner: `read_file`, `write_file` und Shell-Befehle laufen dort wie im Nutzer-Workspace. `/etc`, `/usr`, `/boot`,
+  `/root`, `/var/log`, andere Ordner unter `/var/lib` und die Klon-Konfiguration mit Keys (`.config/claudia/…`) bleiben geschützt.
+- **Schleifenbremse:** Wird derselbe Werkzeugaufruf zweimal mit derselben Meldung gesperrt oder abgelehnt, bricht der Agent
+  mit einer klaren Begründung ab, statt bis zum Schritt-Limit (80) weiterzuprobieren.
 - **Headless-Klone** lehnen alles mit Freigabepflicht ab (niemand am Gerät) – **außer den Admin-Werkzeugen der
   Admin-Tabs**: `clone_services` (Liste und start/stop/restart), `clone_logs`, `clone_read_file`, `clone_set_model`,
   `clone_set_provider_key`, `clone_delete_provider_key` laufen auf `--headless`-Instanzen ohne Rückfrage (im Verlauf

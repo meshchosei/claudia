@@ -22,7 +22,7 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
     fun insideScratch(f: File): Boolean = scratch.canonicalPath.let { s -> f.canonicalPath.let { it == s || it.startsWith(s + File.separator) } }
 
     /** Im Nutzerbereich (Arbeitsordner oder `~`), aber nie in Systemordnern. */
-    fun userArea(f: File): Boolean = !AutoAllow.systemPath(f.canonicalPath) && (insideWorkspace(f) || AutoAllow.under(f, home))
+    fun userArea(f: File): Boolean = !AutoAllow.systemPath(f.canonicalPath, workspace()) && (insideWorkspace(f) || AutoAllow.under(f, home))
 
     /**
      * Freigabe für schreibenden Zugriff: Scratch frei; mit Automatik ([autoAllow]) auch Arbeitsordner und `~` (außer Schlüssel-/
@@ -55,7 +55,7 @@ class FileGuard(private val workspace: () -> File, private val home: File = File
 
     companion object {
         val SENSITIVE = listOf(Regex("""/\.ssh(/|$)"""), Regex("""/\.gnupg(/|$)"""), Regex("""\.(jks|keystore|p12|pem|key)$"""),
-            Regex("""/\.env(\.|$)"""), Regex("""(?i)credentials|secret|token"""), Regex("""/\.config/claudia/config\.properties$"""),
+            Regex("""/\.env(\.|$)"""), Regex("""(?i)credentials|secret|token"""), Regex("""/\.config/claudia/(config\.properties|remotes\.json|secure_clones\.json)$"""),
             Regex("""/\.java/\.userPrefs/"""), Regex("""/\.netrc$"""), Regex("""/\.git-credentials$"""), Regex("""/(shadow|gshadow)$"""))
     }
 }

@@ -21,6 +21,23 @@ object AutoAllow {
 
     fun systemPath(path: String): Boolean = SYSTEM_DIRS.any { path == it || path.startsWith("$it/") }
 
+    /** Dienst-Datenordner von CLAUDiA: `/var/lib/claudia-headless`, `/var/lib/claudia-clone-<name>` (systemd-Dienst eines Klons). */
+    private val SERVICE_DIR = Regex("""^/var/lib/claudia-(headless|clone-[A-Za-z0-9._-]+)(/.*)?$""")
+
+    /**
+     * Eigener Arbeitsordner eines als Dienst laufenden Klons (unter `/var/lib/claudia-headless` bzw. `/var/lib/claudia-clone-*`):
+     * dieser Ordner samt Unterordnern gilt nicht als Systemordner. null = Arbeitsordner liegt nicht dort. Nur der Arbeitsordner
+     * selbst – nicht der übrige Dienstordner (Konfiguration) und keine anderen Ordner unter `/var`.
+     */
+    fun ownServiceWorkspace(workspace: File): String? = workspace.canonicalPath.takeIf { SERVICE_DIR.matches(it) }
+
+    /** Wie [systemPath], aber der eigene Dienst-Arbeitsordner ([ownServiceWorkspace]) samt Unterordnern ist ausgenommen. */
+    fun systemPath(path: String, workspace: File): Boolean {
+        val own = ownServiceWorkspace(workspace)
+        if (own != null && (path == own || path.startsWith("$own/"))) return false
+        return systemPath(path)
+    }
+
     fun under(f: File, dir: File): Boolean = f.canonicalPath.let { p -> dir.canonicalPath.let { d -> p == d || p.startsWith(d + File.separator) } }
 
     /**
@@ -52,6 +69,7 @@ object AutoAllow {
     )
     private val REMOTE = Regex("""(^|[\s;&|(])(ssh|scp|sftp|rsync\s+.*:|telnet|nc|ncat|socat)(\s|$)""")
     private val PIPE_TO_SHELL = Regex("""\|\s*(sudo\s+)?(ba|z|da|fi)?sh\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s+\S""")
+    private val KEY_FILES = Regex("""(^|[\s/'"=])(\.ssh|\.gnupg)(/|\s|$)|\.config/claudia/(config\.properties|remotes\.json|secure_clones\.json)|(^|[\s/'"=])\.(env|netrc|git-credentials)(\s|$|\.)|\.java/\.userPrefs""")
     private val PERSIST = Regex("""\bcrontab\b|\bsystemctl\s+(--user\s+)?(enable|disable|mask|stop|start|restart|daemon-reload)\b|\bat\s+now\b""")
 
     /**
@@ -64,11 +82,13 @@ object AutoAllow {
         val c = command.trim()
         if (PRIVILEGED.containsMatchIn(c)) return Reason("Root-Rechte (sudo/su/pkexec/doas)", true)
         DESTRUCTIVE.firstOrNull { it.first.containsMatchIn(c) }?.let { return Reason(it.second, true) }
-        if (systemPath(workspace.canonicalPath)) return Reason("Arbeitsordner ist ein Systemordner", true)
+        if (systemPath(workspace.canonicalPath, workspace)) return Reason("Arbeitsordner ist ein Systemordner", true)
         // absolute Pfade in Systemordnern (außer /dev/null & Co.) – auch als Ziel von Umleitungen oder cd
         Regex("""(?<![\w.~-])(/[\w.+@-]+(?:/[\w.+@-]*)*)""").findAll(c).map { it.groupValues[1] }
-            .firstOrNull { systemPath(it) && it !in setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty") }
+            .firstOrNull { systemPath(it, workspace) && it !in setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty") }
             ?.let { return Reason("Systempfad $it", true) }
+        // Schlüssel-, Token- und Zugangsdateien (auch relativ, z. B. im Dienst-Arbeitsordner eines Klons) nie ohne Dialog
+        if (KEY_FILES.containsMatchIn(c)) return Reason("Schlüssel-/Token-Datei", true)
         if (PIPE_TO_SHELL.containsMatchIn(c)) return Reason("führt erzeugten Code in einer Shell aus", false)
         if (REMOTE.containsMatchIn(c)) return Reason("Fernzugriff (ssh/scp …)", false)
         if (PERSIST.containsMatchIn(c)) return Reason("Dienste/Autostart ändern", false)

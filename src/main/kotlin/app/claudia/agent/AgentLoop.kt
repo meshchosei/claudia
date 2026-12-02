@@ -34,7 +34,15 @@ class AgentLoop(
     /** Zeitlimit je Modell-Anfrage (ms); null = das des Anbieters. Teilaufträge eines Klons setzen hier ein kurzes Limit. */
     private val requestTimeoutMs: () -> Long? = { null },
 ) {
+    /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
+    private val blockedCalls = HashMap<String, Int>()
+
     companion object {
+        /** Derselbe blockierte Aufruf höchstens so oft – dann bricht der Agent mit Begründung ab (statt bis zum Schritt-Limit). */
+        const val MAX_SAME_BLOCK = 2
+        /** Anfänge von Werkzeug-Ergebnissen, die eine Sperre/Ablehnung bedeuten (siehe [execute]). */
+        val BLOCKED = listOf("GESPERRT:", "Vom Nutzer abgelehnt:")
+
         /** Modell-Runden je Nutzerauftrag – genug auch für größere Umbauten mit vielen Lese-/Bau-/Testschritten. */
         const val DEFAULT_MAX_STEPS = 80
         /** Wählbare Schritt-Limits in den Einstellungen. */
@@ -91,7 +99,7 @@ class AgentLoop(
 
     suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList()): String {
         history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
-        taskGrants.clear()
+        taskGrants.clear(); blockedCalls.clear()
         conversation += Attachments.userMessage(prompt, attachments)
         attachments.filter { it.isImage }.takeIf { it.isNotEmpty() && !model.vision }?.let { imgs ->
             history.add(HistoryEvent.Kind.SYSTEM, tr("Bilder nicht übertragen: {0} kann keine Bilder verarbeiten – für Bilder ein Modell mit „Vision“ wählen ({1}).",
@@ -131,6 +139,25 @@ class AgentLoop(
                 onActivity(activityText(call.name, call.arguments))
                 onChange()
                 val out = execute(call.name, call.arguments)
+                // Schleifenbremse: derselbe Aufruf mit derselben Sperr-/Ablehnungsmeldung → nach 2 Versuchen klar abbrechen
+                if (out.isError && BLOCKED.any { out.text.startsWith(it) }) {
+                    val sig = call.name + "\u0000" + call.arguments.toString() + "\u0000" + out.text
+                    val n = (blockedCalls[sig] ?: 0) + 1; blockedCalls[sig] = n
+                    if (n >= MAX_SAME_BLOCK) {
+                        history.add(HistoryEvent.Kind.TOOL_RESULT, out.text.take(4000), tool = call.name)
+                        val msg = tr("Abgebrochen: „{0}“ wurde {1}× mit derselben Meldung blockiert – ohne andere Freigabe oder anderen Pfad kommt die Aufgabe nicht weiter. Meldung: {2}",
+                            call.name, n, out.text.take(300))
+                        // Verlauf gültig halten: jede offene tool_call-ID bekommt eine Antwort, dann die Begründung als Antwort
+                        reply.toolCalls.dropWhile { it !== call }.forEach { c ->
+                            conversation += JSONObject().put("role", "tool").put("tool_call_id", c.id).put("name", c.name)
+                                .put("content", if (c === call) "FEHLER: " + out.text else "übersprungen (Abbruch)")
+                        }
+                        conversation += JSONObject().put("role", "assistant").put("content", msg)
+                        history.add(HistoryEvent.Kind.ERROR, msg)
+                        onChange()
+                        return msg
+                    }
+                }
                 out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, tr("geändert: {0}", it), tool = call.name, file = it) }
                 history.add(HistoryEvent.Kind.TOOL_RESULT, out.text.take(4000), tool = call.name)
                 conversation += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("name", call.name)
