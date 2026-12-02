@@ -336,6 +336,9 @@ class Claudia(
             app.claudia.peer.LanScan.scan(p, http, hosts = hosts, skip = own, onProgress = onProgress)
         }
 
+    /** Einzelne LAN-Instanz ohne Token anfragen: open/no_auth (auch für ältere Builds ohne no_auth in der Ankündigung). */
+    suspend fun probeLan(host: String, port: Int): app.claudia.peer.LanScan.Found? = withContext(Dispatchers.IO) { app.claudia.peer.LanScan.probe(http, host, port) }
+
     /** Handshake mit einer (noch nicht gespeicherten) Remote-Klon → Peer oder Fehler. */
     suspend fun testRemote(r: app.claudia.peer.RemoteInstance): Result<Peer> = withContext(Dispatchers.IO) {
         runCatching { peers.hello(app.claudia.peer.PeerTarget(r.url, r.token, app.claudia.peer.PeerKind.REMOTE, label = r.name)) }

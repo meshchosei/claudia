@@ -198,7 +198,7 @@ class LanHeadlessTest {
         listOf("headlessDeb", "headlessDist", "claudia-headless_\${appVersion}_amd64.tar.gz", "Depends: libc6 (>= 2.31)", "lib/systemd/system", "etc/default")
             .forEach { assertTrue(it, g.contains(it)) }
         val unit = File("packaging/headless/claudia-headless.service").readText()
-        listOf("ExecStart=/opt/claudia-headless/bin/claudia-headless \$CLAUDIA_ARGS", "EnvironmentFile=-/etc/default/claudia-headless", "User=claudia-headless", "Restart=on-failure")
+        listOf("ExecStart=/opt/claudia-headless/bin/claudia-headless --headless \$CLAUDIA_ARGS", "EnvironmentFile=-/etc/default/claudia-headless", "User=claudia-headless", "Restart=on-failure")
             .forEach { assertTrue(it, unit.contains(it)) }
         assertFalse("nicht ungefragt gestartet", g.contains("systemctl enable --now claudia-headless\n") && g.contains("postinst") && g.contains("systemctl start"))
         assertTrue(File("packaging/headless/claudia-headless.default").readText().contains("--no-auth"))

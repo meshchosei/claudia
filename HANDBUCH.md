@@ -510,6 +510,10 @@ sudo systemctl enable --now claudia-headless
   `172.16.0.0/12`, `192.168.0.0/16`) brauchen keinen Bearer-Token; **alle anderen Absender werden strikt abgewiesen (403)** –
   auch mit gültigem Token. Abgesicherte Klone verlangen immer ihren Schlüssel. **Achtung:** Ohne Token darf jedes Gerät im
   LAN dem Klon Aufgaben geben und lesend auf seine Dateien zugreifen – nur in vertrauenswürdigen Netzen nutzen.
+- **Ab Werk startet der Dienst mit `--headless --no-auth --port 47920`** (in `claudia-headless.service` und
+  `/etc/default/claudia-headless`), damit die Mutter ihn per „Verbinden“ ohne Token koppeln kann. Mit Token stattdessen:
+  `CLAUDIA_ARGS="--port 47920"` in `/etc/default/claudia-headless` (bzw. `install-service.sh --with-token`), dann
+  `systemctl restart claudia-headless`. Der Handshake (`initialize`) meldet `serverInfo.no_auth=true`.
 - Laufzeit unbegrenzt (kein Ablaufdatum), Port wie gewohnt 47920 (belegt → nächster freier).
 - **In der Mutter:** Die Karte *Einstellungen → 3 Klone & Gedächtnis → CLAUDiA-KLONE* hat drei Blöcke:
   **Diese Instanz (Mutter)**, **Lokales Netzwerk** (LAN-Modus, Team-Secret, „Im LAN gefunden“, „LAN-Klone suchen“) und

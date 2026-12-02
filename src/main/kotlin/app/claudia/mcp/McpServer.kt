@@ -135,7 +135,8 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
             val result = when (method) {
                 "initialize" -> JSONObject().put("protocolVersion", params.optString("protocolVersion").takeIf { it in SUPPORTED } ?: SUPPORTED.first())
                     .put("capabilities", JSONObject().put("tools", JSONObject()))
-                    .put("serverInfo", JSONObject().put("name", "claudia").put("version", app.claudia.AppVersion.NAME))
+                    .put("serverInfo", JSONObject().put("name", "claudia").put("version", app.claudia.AppVersion.NAME)
+                        .apply { if (!lock.active && noAuth()) put("no_auth", true) })
                     .put("instructions", INSTRUCTIONS)
                 "ping" -> JSONObject()
                 "tools/list" -> JSONObject().put("tools", JSONArray(tools().map { t ->

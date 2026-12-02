@@ -12,6 +12,8 @@ import app.claudia.core.JdkHttp
 import app.claudia.llm.LlmDiscovery
 import app.claudia.peer.LanAnnounce
 import app.claudia.peer.LanPacket
+import app.claudia.peer.LanScan
+import java.io.File
 import app.claudia.ui.ADMIN_LAYER
 import app.claudia.ui.CLONE_ADMIN
 import app.claudia.ui.CLONE_BLOCK_CLONES
@@ -43,6 +45,47 @@ class LanConnectTest {
         assertTrue(LanPacket.decode(bytes, bytes.size)!!.noAuth)
         val b = LanPacket.encode(a.copy(noAuth = false), null)
         assertTrue(!LanPacket.decode(b, b.size)!!.noAuth)
+    }
+
+    @Test fun headlessServiceStartsKeylessByDefaultAndHandshakeSaysNoAuth() {
+        val svc = File("packaging/headless/claudia-headless.service").readText()
+        assertTrue(svc.contains("ExecStart=/opt/claudia-headless/bin/claudia-headless --headless \$CLAUDIA_ARGS"))
+        assertTrue(svc.contains("Environment=\"CLAUDIA_ARGS=--no-auth --port 47920\""))
+        assertTrue(File("packaging/headless/claudia-headless.default").readText().contains("CLAUDIA_ARGS=\"--no-auth --port 47920\""))
+        assertTrue(File("packaging/headless/install-service.sh").readText().contains("ARGS=\"--no-auth --port 47920\""))
+        assertTrue(app.claudia.Headless.parse(arrayOf("--headless", "--headless", "--no-auth", "--port", "47920"))!!.noAuth)
+        // Handshake meldet no_auth=true nur mit --no-auth
+        val open = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), gui = false, noAuth = true)
+            .also { apps += it; assertTrue(it.startServer()) }
+        val f = LanScan.probe(JdkHttp(), "127.0.0.1", open.server.actualPort)!!
+        assertTrue(f.open && f.noAuth)
+        val closed = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), gui = false)
+            .also { apps += it; assertTrue(it.startServer()) }
+        val g = LanScan.probe(JdkHttp(), "127.0.0.1", closed.server.actualPort)!!
+        assertTrue(!g.open && !g.noAuth)
+    }
+
+    /** Älterer Build kündigt no_auth nicht an, nimmt aber ohne Token an → Mutter erkennt das selbst und bietet „Verbinden“. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun announceWithoutFlagButOpenCloneStillOffersConnect() = runDesktopComposeUiTest(width = 1360, height = 1000) {
+        val clone = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), gui = false, noAuth = true)
+            .also { apps += it; assertTrue(it.startServer()) }
+        val port = clone.server.actualPort
+        val home = tmp.newFolder()
+        val mother = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder()) }
+        val pkt = LanPacket.encode(LanAnnounce("calt0001", "bunker", port, null, "ready", System.currentTimeMillis(), role = "clone"), null)
+        assertTrue(mother.lan.receive(pkt, pkt.size, InetAddress.getLoopbackAddress()))
+        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, { null }) } }
+        mother.openSettings(SettingsPage.CLONES); waitForIdle()
+        waitUntil(5_000) { onAllNodes(androidx.compose.ui.test.hasContentDescription(LAN_PAIR_TOKEN + "calt0001")).fetchSemanticsNodes().isEmpty() }
+        onNodeWithText("Dieser Klon verlangt einen Token", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(LAN_CONNECT + "calt0001").performScrollTo().performClick()
+        waitUntil(10_000) { mother.remotes.list.value.isNotEmpty() }
+        waitForIdle()
+        onNodeWithText("Dieser Klon verlangt einen Token", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(CLONE_ADMIN + "bunker").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(ADMIN_LAYER).assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)

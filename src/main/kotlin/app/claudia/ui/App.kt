@@ -1576,6 +1576,10 @@ private fun LanPairRow(app: Claudia, id: String, name: String, address: String, 
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // Ankündigung ohne no_auth (z. B. älterer Build)? Kurz ohne Token anfragen – nimmt der Klon an, gilt er als schlüssellos
+    var probedOpen by remember(address, port) { mutableStateOf(false) }
+    if (!noAuth && !sameTeam) LaunchedEffect(address, port) { probedOpen = app.probeLan(address, port)?.open == true }
+    val keyless = noAuth || probedOpen
     fun connect(t: String) {
         val r = runCatching { RemoteInstance.of(address, port, t, name) }
         r.onFailure { msg = tr("Fehler: {0}", it.message) to false }
@@ -1590,11 +1594,11 @@ private fun LanPairRow(app: Claudia, id: String, name: String, address: String, 
             Box(Modifier.size(8.dp).background(if (ready) b.green else b.yellow))
             Spacer(Modifier.width(6.dp))
             Text("$name · $address:$port", fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (noAuth) Text("  " + tr("ohne Token"), fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
+            if (keyless) Text("  " + tr("ohne Token"), fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
         }
         Text((model ?: tr("kein Modell")) + if (sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
         if (!sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
-            if (noAuth) {
+            if (keyless) {
                 CalmButton(tr("Verbinden"), b.blue, Modifier.semantics { contentDescription = LAN_CONNECT + id }, strong = true, enabled = enabled && !busy) { connect("") }
             } else {
                 CompactField(token, { token = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = LAN_PAIR_TOKEN + id },

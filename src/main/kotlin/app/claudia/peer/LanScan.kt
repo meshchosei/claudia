@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
 object LanScan {
     val PORTS = 47920..47935
 
-    data class Found(val host: String, val port: Int, val open: Boolean, val name: String?) {
+    /** [open] = Anfrage ohne Token angenommen; [noAuth] = Server meldet ausdrücklich `no_auth=true` (`--no-auth`). */
+    data class Found(val host: String, val port: Int, val open: Boolean, val name: String?, val noAuth: Boolean = false) {
         val url: String get() = "http://$host:$port/mcp"
     }
 
@@ -33,8 +34,9 @@ object LanScan {
             .put("protocolVersion", "2025-03-26").put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "claudia-lan-scan").put("version", app.claudia.AppVersion.NAME)))
         val r = runCatching { http.post("http://$host:$port/mcp", body.toString(), mapOf("Accept" to "application/json, text/event-stream"), 1500) }.getOrNull() ?: return null
         return when (r.status) {
-            200 -> runCatching { JSONObject(r.body).optJSONObject("result")?.optJSONObject("serverInfo")?.optString("name") }.getOrNull()
-                .takeIf { it?.contains("claudia", ignoreCase = true) == true }?.let { Found(host, port, open = true, name = it) }
+            200 -> runCatching { JSONObject(r.body).optJSONObject("result")?.optJSONObject("serverInfo") }.getOrNull()
+                ?.takeIf { it.optString("name").contains("claudia", ignoreCase = true) }
+                ?.let { Found(host, port, open = true, name = it.optString("name"), noAuth = it.optBoolean("no_auth", false)) }
             401 -> if (r.headers["www-authenticate"]?.contains("claudia") == true) Found(host, port, open = false, name = null) else null
             else -> null
         }

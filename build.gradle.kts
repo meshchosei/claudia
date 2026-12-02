@@ -416,6 +416,10 @@ val headlessDeb by tasks.registering {
     description = "CLAUDiA Headless für das LAN als .deb (ohne Desktop-Abhängigkeiten)"
     dependsOn("jar", cloneRuntime, headlessLauncher)
     val outFile = layout.buildDirectory.file("headless/claudia-headless_${appVersion}_amd64.deb")
+    // Eingaben deklarieren – sonst gilt das Paket nach Änderungen an Jar, Dienst oder /etc/default als „aktuell“
+    inputs.files(tasks.named("jar"), cloneRuntime, headlessLauncher)
+    inputs.dir("packaging/headless")
+    inputs.files("LICENSE", "THIRD-PARTY-LICENSES.md")
     outputs.file(outFile)
     doLast {
         val root = layout.buildDirectory.dir("headless-deb/root").get().asFile.apply { deleteRecursively(); mkdirs() }

@@ -3,6 +3,7 @@
 #   --name <name>  Klon-Name, z. B. mini-server
 #   --no-auth      im LAN ohne Token: nur 127.0.0.1, 10/8, 172.16/12, 192.168/16 – alle anderen Absender gesperrt.
 #                  ACHTUNG: dann darf jedes Gerät im LAN diesem Klon Aufgaben geben und lesend auf seine Dateien zugreifen.
+# Ab Werk mit --no-auth (schlüsselloser LAN-Klon, Mutter verbindet per „Verbinden“ ohne Token).
 # Ohne --no-auth gilt das Bearer-Token aus /var/lib/claudia-headless/.config/claudia/config.properties (mcp_token).
 # Unbegrenzte Laufzeit: der Headless-Klon hat kein Ablaufdatum.
-CLAUDIA_ARGS="--port 47920"
+CLAUDIA_ARGS="--no-auth --port 47920"

@@ -1,11 +1,12 @@
 #!/bin/sh
 # Installiert CLAUDiA Headless aus dem entpackten .tar.gz als systemd-Dienst (startet ihn nicht).
-# Aufruf: sudo ./install-service.sh [--no-auth] [--port <n>]
+# Aufruf: sudo ./install-service.sh [--with-token] [--port <n>]   (Standard: --no-auth, im privaten LAN ohne Token)
 set -eu
-ARGS="--port 47920"
+ARGS="--no-auth --port 47920"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --no-auth) ARGS="$ARGS --no-auth" ;;
+    --no-auth) ;;
+    --with-token) ARGS="$(echo "$ARGS" | sed "s/--no-auth //")" ;;
     --port) ARGS="$(echo "$ARGS" | sed "s/--port [0-9]*/--port ${2:-47920}/")"; shift ;;
     -h|--help) sed -n 2,3p "$0"; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
