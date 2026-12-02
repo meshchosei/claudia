@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.Claudia.SettingsPage
@@ -322,7 +323,18 @@ class MotherRoleTest {
         // Menü direkt unter der Zeile, bündig, aktives Modell im Blick – nicht oben links im Fenster
         assertTrue("Zeile $field, aktiv $item", item.top >= field.bottom - 1 && item.bottom <= 860)
         assertTrue("Zeile $field, aktiv $item", kotlin.math.abs(item.left - field.left) <= 2)
-        // anderes Modell anklicken → sofort auf dem Klon aktiv
+        // wie oben: Suchfeld, Gruppenkopf mit Anzahl, begrenzte Höhe mit sichtbarem Scrollbalken – nichts abgeschnitten
+        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).assertExists()
+        onNodeWithText("Ollama (lokal)  ·  120", substring = true, useUnmergedTree = true).assertExists()
+        onNodeWithContentDescription(app.claudia.ui.CLONE_MODEL_SCROLLBAR).assertExists()
+        val box = onNodeWithContentDescription(app.claudia.ui.MODEL_MENU_BOX).fetchSemanticsNode().boundsInWindow
+        assertTrue("Menü passt ins Fenster: $box", box.bottom <= 860 && box.bottom - box.top <= 420)
+        assertEquals(120, onAllNodes(androidx.compose.ui.test.hasContentDescription("$MODEL_PICK: ", substring = true)).fetchSemanticsNodes().size)
+        // Filter grenzt ein
+        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).performTextInput("modell-11"); waitForIdle()
+        assertEquals(10, onAllNodes(androidx.compose.ui.test.hasContentDescription("$MODEL_PICK: ", substring = true)).fetchSemanticsNodes().size)   // 110–119
+        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).performTextClearance(); waitForIdle()
+        // anderes Modell (ganz unten) anklicken → sofort auf dem Klon aktiv
         val other = clone.models.value.maxBy { it.id.lowercase() }
         onNodeWithContentDescription("$MODEL_PICK: ${other.key}").performScrollTo().performClick(); waitForIdle()
         waitUntil(10_000) { clone.model.value?.key == other.key }

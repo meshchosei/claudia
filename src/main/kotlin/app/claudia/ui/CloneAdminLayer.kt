@@ -667,6 +667,28 @@ const val REFRESH_CLONE_MODELS = "Klon-Modelle neu laden"
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val MODEL_PICK = "Klon-Modell wählen"
+const val MODEL_FILTER = "Klon-Modelle filtern"
+const val CLONE_MODEL_MENU = "Klon-Modell-Liste"
+const val MODEL_MENU_BOX = "Klon-Modell-Menü"
+const val CLONE_MODEL_SCROLLBAR = "Klon-Modell-Scrollbalken"
+
+/** Lokale Anbieter (auch für ältere Klone ohne `local`-Feld am Namen erkannt). */
+private fun isLocalModel(m: JSONObject): Boolean = if (m.has("local")) m.optBoolean("local") else
+    m.optString("provider").let { p -> listOf("Ollama", "LM Studio", "llama.cpp", "lokal", "CLI").any { p.contains(it, ignoreCase = true) } }
+
+/**
+ * Klon-Modelle wie oben im Hauptfenster: nach Anbieter gruppiert (lokale Anbieter zuerst, sonst Anbieter A–Z), innerhalb
+ * jeder Gruppe A–Z; [query] filtert nach Modell- oder Anbietername. Nichts geht verloren: ohne Filter enthalten die Gruppen
+ * zusammen genau alle Modelle.
+ */
+fun cloneModelGroups(models: List<JSONObject>, query: String = ""): List<Pair<String, List<JSONObject>>> {
+    val q = query.trim().lowercase()
+    return models.filter { q.isEmpty() || it.optString("id").lowercase().contains(q) || it.optString("provider").lowercase().contains(q) }
+        .groupBy { it.optString("provider").ifBlank { "?" } }
+        .toList()
+        .sortedWith(compareBy<Pair<String, List<JSONObject>>>({ (_, l) -> if (l.any(::isLocalModel)) 0 else 1 }, { it.first.lowercase() }))
+        .map { (p, l) -> p to l.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.optString("id") }) }
+}
 
 /**
  * Aktives LLM des Klons als eine kompakte 40-dp-Auswahlzeile wie oben im Hauptfenster (Modell · Anbieter ▾). Ein Klick
@@ -681,6 +703,7 @@ private fun ModelSection(app: Claudia, p: Peer) {
     var err by remember(p.id) { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
     var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(p.id, reload) {
@@ -713,27 +736,46 @@ private fun ModelSection(app: Claudia, p: Peer) {
                     Spacer(Modifier.weight(1f))
                     Text(if (switching != null) tr("wechsle …") else "▾", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
-                androidx.compose.material3.DropdownMenu(open, { open = false }, scrollState = menuScroll,
-                    modifier = Modifier.widthIn(min = fieldWidth, max = 640.dp).heightIn(max = below.coerceAtLeast(160.dp))) {
-                    // beim Öffnen auf das aktive Modell scrollen
-                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); activeY?.let { y -> menuScroll.scrollTo((y - 40).coerceIn(0, menuScroll.maxValue)) } }
-                    models.forEach { m ->
-                        val k = m.optString("key"); val isActive = k == activeKey
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("${m.optString("id")} · ${tr(m.optString("provider"))}" + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 12.sp,
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal) },
-                            onClick = {
-                                open = false
-                                if (isActive) return@DropdownMenuItem
-                                switching = k
-                                scope.launch {
-                                    msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
-                                        .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
-                                    switching = null; reload++
+                androidx.compose.material3.DropdownMenu(open, { open = false; query = "" },
+                    modifier = Modifier.widthIn(min = fieldWidth, max = 640.dp)) {
+                    // wie oben im Hauptfenster: Suchfeld, nach Anbietern gruppiert (lokal zuerst), je Gruppe A–Z,
+                    // begrenzte Höhe mit sichtbarem Scrollbalken – alle Modelle erreichbar; beim Öffnen steht das aktive im Blick
+                    CompactField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).semantics { contentDescription = MODEL_FILTER },
+                        singleLine = true, placeholder = { Text(tr("Modell suchen …"), fontSize = 12.sp) })
+                    val groups = cloneModelGroups(models, query)
+                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); activeY?.let { y -> menuScroll.scrollTo((y - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue)) } }
+                    val maxH = minOf(MODEL_MENU_MAX_HEIGHT, (below - 56.dp).coerceAtLeast(140.dp))
+                    Box(Modifier.heightIn(max = maxH).semantics { contentDescription = MODEL_MENU_BOX }) {
+                        Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = CLONE_MODEL_MENU }) {
+                            groups.forEachIndexed { gi, (title, list) ->
+                                GroupHeader(tr(title) + "  ·  " + list.size, groupAccent(gi, b))
+                                list.forEach { m ->
+                                    val k = m.optString("key"); val isActive = k == activeKey
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(m.optString("id") + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 13.sp,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal, softWrap = true) },
+                                        onClick = {
+                                            open = false; query = ""
+                                            if (isActive) return@DropdownMenuItem
+                                            switching = k
+                                            scope.launch {
+                                                msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
+                                                    .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
+                                                switching = null; reload++
+                                            }
+                                        },
+                                        modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k }
+                                            .let { mod -> if (isActive) mod.onGloballyPositioned { c -> activeY = c.positionInParent().y.toInt() } else mod })
                                 }
-                            },
-                            modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k }
-                                .let { mod -> if (isActive) mod.onGloballyPositioned { c -> activeY = c.positionInParent().y.toInt() } else mod })
+                            }
+                            if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
+                        }
+                        Box(Modifier.matchParentSize()) {
+                            NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                                androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(menuScroll),
+                                    Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = CLONE_MODEL_SCROLLBAR }, style = bauhausScrollbarStyle())
+                            }
+                        }
                     }
                 }
             }

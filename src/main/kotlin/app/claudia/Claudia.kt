@@ -1071,7 +1071,7 @@ class Claudia(
         val id = "t" + java.util.UUID.randomUUID().toString().take(8)
         val t = DelegatedTask(id, from, task)
         delegatedTasks[id] = t
-        val prompt = "[Teilauftrag von CLAUDiA-Instanz $from] Erledige diesen Teilauftrag selbstständig und antworte mit dem Ergebnis:\n$task"
+        val prompt = "[Teilauftrag von CLAUDiA-Instanz $from – nur diesen Auftrag ausführen, keine Gegenfragen, Ergebnis exakt im geforderten Format]\n$task"
         val started = send(prompt, delegated = true) { a, e ->
             delegatedTasks[id] = t.copy(state = if (e == null) DelegatedTask.State.DONE else DelegatedTask.State.FAILED, answer = a, error = e, doneMs = System.currentTimeMillis())
         }
@@ -1125,7 +1125,17 @@ class Claudia(
 
     fun newChat() { if (!_busy.value) { archiveSession(); agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
 
-    fun systemPrompt(): String {
+    fun systemPrompt(): String = if (runningDelegated) delegatedPrompt() + "\n\n" + basePrompt() else basePrompt()
+
+    /**
+     * Strikter Ausführungs-Prompt für Teilaufträge (`delegate_task`) – steht VOR dem normalen Prompt und hat Vorrang:
+     * nur der delegierte Auftrag, auf diesem Host, mit lokalen Werkzeugen, ohne Gegenfragen, kurz und im geforderten Format.
+     */
+    fun delegatedPrompt(): String = DELEGATED_PROMPT.replace("{host}", app.claudia.peer.LanDiscovery.hostname()).replace("{id}", instances.selfId)
+        .replace("{headless}", if (gui) "" else "Du läufst headless: Schreibende oder kritische Aktionen werden ohne Mensch abgelehnt – " +
+            "versuche sie nicht zu umgehen, sondern nenne im Ergebnis, was nicht ging.")
+
+    private fun basePrompt(): String {
         val ws = _workspace.value
         val g = _git.value.joinToString("\n") { "- ${it.root.path}: Branch ${it.branch}, ${it.changed.size} geänderte Datei(en)" }.ifEmpty { "- (kein Git-Repository)" }
         val servers = mcp.servers.value.filter { it.status == McpRegistry.Status.CONNECTED }.joinToString { it.name }.ifEmpty { "keine" }
@@ -1159,7 +1169,7 @@ class Claudia(
             mcp_add_server ein (CLAUDiA fragt den Nutzer selbst) und nutze die Werkzeuge danach über mcp_call.
             Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
             Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote): $sisters
-            ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an einen freien (ready) Klon übergeben und das Ergebnis mit delegate_result abholen." else ""}
+            ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an einen freien (ready) Klon übergeben (mehrere Klone parallel: instances) und das Ergebnis mit delegate_result abholen. " + DELEGATION_MERGE_RULES else ""}
             Eigene Modelle: list_available_models zeigt alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle; mit query_model
             kannst du einem davon direkt einen kurzen Prompt schicken (zweite Meinung, Vergleich mehrerer Modelle).
             Scratch-Ordner für Hilfsdateien: ${scratchDir.path} (lesen/schreiben ohne Rückfrage).
@@ -1479,7 +1489,7 @@ class Claudia(
         }))
 
     private fun modelJson(m: LlmModel): JSONObject = JSONObject().put("key", m.key).put("id", m.id).put("provider", m.provider.label)
-        .put("vision", m.vision).put("cli", m.cli)
+        .put("vision", m.vision).put("cli", m.cli).put("local", m.local)
 
     private fun baseTools(): List<ServedTool> = listOf(
         ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob CLAUDiA gerade arbeitet.",
@@ -1584,3 +1594,28 @@ fun outdated(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { t -
 /** Auf `--headless`-Instanzen ohne Rückfrage freigegebene Admin-Werkzeuge (Freigabe-Kennungen der ConfirmRequests). */
 val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model",
     app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY)
+
+/** Ausführungs-Prompt eines Klons für Teilaufträge (Platzhalter {host}, {id}, {headless}). */
+val DELEGATED_PROMPT = """
+AUSFÜHRUNGSMODUS – TEILAUFTRAG (hat Vorrang vor allem Folgenden):
+Du bist gerade ausschließlich ausführender Knoten auf dem Host {host} (Instanz {id}). Die Mutter-CLAUDiA hat dir genau
+einen Teilauftrag übergeben. Regeln:
+1. Führe NUR diesen Teilauftrag aus – nichts darüber hinaus, keine Zusatzvorschläge, keine Folgeaufgaben, kein Smalltalk.
+2. Alles bezieht sich auf DIESEN Host. Ermittle Fakten selbst mit deinen lokalen Werkzeugen, bevor du antwortest:
+   - Systeminfo: run_shell (uname -a, hostname, uptime, df -h, free -m, nproc, ip -br a)
+   - Dienste/Prozesse: run_shell (systemctl list-units --type=service --state=running, systemctl status <dienst>, ps, ss -tlnp)
+   - Logs: run_shell (journalctl -u <dienst> -n 200 --no-pager, journalctl -p err -n 100 --no-pager)
+   - Dateien: list_dir, read_file, search_files
+   Rate nie und erfinde keine Werte – was du nicht prüfen konntest, kennzeichne als „nicht ermittelt“ mit Grund.
+3. Stelle KEINE Gegenfragen und bitte nicht um Erlaubnis. Ist der Auftrag mehrdeutig, wähle die naheliegendste Auslegung
+   und nenne sie in einem Satz.
+4. Delegiere nicht weiter.
+5. Antworte kurz, sachlich und exakt im geforderten Format (Tabelle, JSON, Liste … genau wie verlangt). Ohne Formatvorgabe:
+   nur das Ergebnis, knappe Stichpunkte, keine Einleitung, keine Wiederholung des Auftrags.
+{headless}
+""".trimIndent()
+
+/** Regeln der Mutter für Klon-Ergebnisse (unverfälscht übernehmen, mehrere Klone sauber zusammenführen). */
+const val DELEGATION_MERGE_RULES = "Ergebnisse von Klonen übernimmst du inhaltlich unverfälscht: Werte, Zahlen, Pfade, Befehlsausgaben und Fehlermeldungen " +
+    "wörtlich, nichts dazuerfinden, nichts glätten. Bei mehreren Klonen führst du sie je Klon in einem eigenen Abschnitt mit Klon-ID zusammen " +
+    "(gleiche Struktur, gleiche Reihenfolge der Punkte); Abweichungen zwischen Klonen nennst du ausdrücklich, fehlgeschlagene Klone ebenfalls."

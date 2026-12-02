@@ -337,6 +337,8 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "Modell suchen …" to "Search model …",
+        "Kein Modell passt zu „{0}“" to "No model matches “{0}”",
         "SSH-Ziel (optional, z. B. root@server)" to "SSH target (optional, e.g. root@server)",
         "Nach dem Bau direkt hochladen, installieren & Tunnel starten" to "Upload, install & start tunnel right after the build",
         "Per SSH-Schlüssel ohne Passwort (BatchMode); auf dem Ziel root oder sudo ohne Passwort. Tunnel: 127.0.0.1 → Ziel:47920." to "Uses an SSH key without password (BatchMode); root or passwordless sudo on the target. Tunnel: 127.0.0.1 → target:47920.",

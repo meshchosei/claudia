@@ -172,7 +172,7 @@ class InstancesTest {
         assertTrue(out.text, out.text.contains("Ergebnis: 42 Dateien") && out.text.contains(worker.instances.selfId))
         // Teilauftrag lief sichtbar im Gespräch der Schwester
         val prompt = worker.history.events.value.first { it.kind == HistoryEvent.Kind.PROMPT }
-        assertTrue(prompt.text.startsWith("[Teilauftrag von CLAUDiA-Instanz ${boss.instances.selfId}]") && prompt.text.contains("Zähle die Kotlin-Dateien"))
+        assertTrue(prompt.text.startsWith("[Teilauftrag von CLAUDiA-Instanz ${boss.instances.selfId} ") && prompt.text.contains("Zähle die Kotlin-Dateien"))
         assertTrue(worker.history.events.value.any { it.kind == HistoryEvent.Kind.SYSTEM && it.text.contains("von Klon ${boss.instances.selfId} übernommen") })
         // Kein Werkzeug fragt beim Auftraggeber nach
         assertNull(boss.tools["delegate_task"]!!.confirmation(JSONObject().put("task", "x")))

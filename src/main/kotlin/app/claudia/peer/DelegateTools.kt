@@ -7,6 +7,8 @@ import app.claudia.tools.clip
 import app.claudia.tools.int
 import app.claudia.tools.params
 import app.claudia.tools.str
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,11 +18,18 @@ private const val SLICE_S = 45L
 private fun result(peer: String, o: JSONObject): ToolOutput {
     val status = o.optString("status")
     return when (status) {
-        "done" -> ToolOutput(clip("Ergebnis von Klon $peer (Teilauftrag ${o.optString("task_id")}):\n${o.optString("answer")}"))
+        "done" -> ToolOutput(verbatim(peer, o.optString("task_id"), o.optString("answer")))
         "failed" -> ToolOutput("Teilauftrag ${o.optString("task_id")} auf $peer fehlgeschlagen: ${o.optString("error")}", isError = true)
         else -> ToolOutput("Teilauftrag ${o.optString("task_id")} läuft noch auf $peer. Später mit delegate_result (instance=$peer, task_id=${o.optString("task_id")}) abholen.")
     }
 }
+
+/**
+ * Klon-Ergebnis unverfälscht und klar abgegrenzt an die Mutter: Kopf mit Klon und task_id, dann die Antwort wörtlich
+ * (bis 60 000 Zeichen), dann ein Endmarker – damit das Modell sie nicht mit eigenem Text vermischt.
+ */
+internal fun verbatim(peer: String, taskId: String, answer: String): String =
+    "=== Ergebnis von Klon $peer (Teilauftrag $taskId) – unverändert übernehmen ===\n" + clip(answer, 60_000) + "\n=== Ende Klon $peer ==="
 
 /** Ergebnis abholen, solange es läuft und Zeit bleibt (in Scheiben von ≤ 45 s). */
 private suspend fun follow(net: PeerNetwork, peer: String, first: JSONObject, waitS: Long): JSONObject {
@@ -45,7 +54,9 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         "Arbeitsordner, läuft parallel) und wartet auf ihr Ergebnis. Ohne instance wird die erste freie (ready) Instanz gewählt. " +
         "Ist sie nach wait_seconds nicht fertig, kommt die task_id zurück – dann delegate_result."
     override val parameters = params("task" to str("Teilauftrag, ohne Vorwissen verständlich (Ziel, Ordner, gewünschtes Ergebnis)"),
-        "instance" to str("Klon-ID der Schwester (optional)"), "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
+        "instance" to str("Klon-ID der Schwester (optional)"),
+        "instances" to str("Mehrere Klone parallel: kommagetrennte Klon-IDs oder „alle“ (alle freien Klone) – Ergebnisse je Klon zusammengeführt"),
+        "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
         required = listOf("task"))
     override fun confirmation(args: JSONObject): ConfirmRequest? = null
 
@@ -55,6 +66,7 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         if (task.isEmpty()) return ToolOutput("task fehlt", isError = true)
         val wait = args.optLong("wait_seconds", 300).coerceIn(0, 900)
         if (net.peers.value.isEmpty()) runCatching { net.refresh() }
+        args.optString("instances").trim().takeIf { it.isNotEmpty() }?.let { return fanOut(task, it, wait) }
         val want = args.optString("instance").takeIf { it.isNotBlank() }
         val candidates = net.peers.value.filter { if (want != null) it.id == want else it.ready }
         if (candidates.isEmpty()) return ToolOutput(
@@ -70,6 +82,28 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
             return result(p.id, follow(net, p.id, first, (wait - SLICE_S).coerceAtLeast(0)))
         }
         return ToolOutput("Kein Klon hat übernommen – ${errors.joinToString("; ")}", isError = true)
+    }
+
+    /** Denselben Teilauftrag parallel an mehrere Klone; Ergebnisse je Klon in fester Reihenfolge, Fehler je Klon sichtbar. */
+    private suspend fun fanOut(task: String, which: String, wait: Long): ToolOutput {
+        val all = net.peers.value
+        val targets: List<Pair<String, Peer?>> = if (which.equals("alle", true) || which.equals("all", true)) all.filter { it.ready }.map { it.id to it }
+            else which.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { id -> id to all.firstOrNull { it.id == id } }
+        if (targets.isEmpty()) return ToolOutput("Kein freier Klon. Bekannt: ${all.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine" }}", isError = true)
+        val parts = kotlinx.coroutines.coroutineScope {
+            targets.map { (id, p) -> async {
+                if (p == null) return@async id to ToolOutput("Klon „$id“ nicht verbunden", isError = true)
+                id to runCatching {
+                    val first = net.call(p.id, "delegate_task", JSONObject().put("task", task).put("from_instance", selfId())
+                        .put("from_chain", JSONArray(listOf(selfId()))).put("wait_seconds", minOf(wait, SLICE_S)))
+                    result(p.id, follow(net, p.id, first, (wait - SLICE_S).coerceAtLeast(0)))
+                }.getOrElse { ToolOutput("${p.id}: ${it.message}", isError = true) }
+            } }.awaitAll()
+        }
+        val ok = parts.count { !it.second.isError }
+        val text = "Teilauftrag an ${parts.size} Klone (${ok} erfolgreich). Ergebnisse je Klon unverfälscht zusammenführen, Abweichungen nennen:\n\n" +
+            parts.joinToString("\n\n") { (id, out) -> "## Klon $id" + (if (out.isError) " – FEHLGESCHLAGEN" else "") + "\n" + out.text }
+        return ToolOutput(text, isError = ok == 0)
     }
 }
 
