@@ -56,7 +56,7 @@ fun main(args: Array<String>) {
                 icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
                 state = rememberWindowState(size = DpSize(860.dp, 720.dp), position = WindowPosition(Alignment.Center))) {
                 ClaudiaTheme(systemDark, Palette.of(app.config.palette)) {
-                    StartDisclaimer(onAccept = { app.config.disclaimerAccepted = true; finishStart(); ready = true },
+                    StartDisclaimer(onAccept = { acceptFirstStart(app.config); finishStart(); ready = true },
                         onQuit = { app.shutdown(); exitApplication() })
                 }
             }
@@ -86,6 +86,15 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+/**
+ * „Verstanden & starten“ beim Erststart: Hinweis merken und – bei einer frischen Installation – nackt starten
+ * (`online_sources=off`: nur lokale LLMs, bis Starter-Setup oder Einstellungen freie Online-Quellen einschalten).
+ */
+fun acceptFirstStart(config: app.claudia.core.Config) {
+    config.disclaimerAccepted = true
+    if (!config.onlineSourcesDecided) config.onlineSources = false
 }
 
 /** Erststart-Splash nötig? (solange `disclaimer_accepted_version` nicht gespeichert ist) */

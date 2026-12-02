@@ -57,6 +57,11 @@ exit
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → „Disclaimer erneut anzeigen“.
+- **Nackter Erststart:** Eine frische Installation lädt zunächst **nur lokale LLMs** (Ollama, LM Studio, llama.cpp auf
+  `127.0.0.1:8080`, lokale CLI-Backends) und Anbieter, für die du selbst einen Key hinterlegt hast – anonyme Online-Anbieter
+  (LLM7, OVHcloud, Kilo Code …) und der Live-Katalog werden gar nicht erst angefragt (`online_sources=off`). Einschalten:
+  „Freie Quellen & Starter-Setup laden“ oder *Einstellungen → Modelle & Katalog* → „Freie Online-Quellen nutzen“ (bzw. einen
+  anonymen Anbieter gezielt aktivieren). Ältere Installationen ohne diesen Eintrag behalten ihr bisheriges Verhalten.
 - **Starter-Paket („Nicht nackt starten“):** Findet CLAUDiA danach noch keinen Online-Key, bietet ein Dialog einmalig
   (`starter_offered=true`) an: **„Freie Quellen & Starter-Setup laden“** aktiviert die freien Katalog-Quellen (anonyme Anbieter
   sofort nutzbar), schließt Platzhalter-, Test- und Nicht-Chat-Modelle per Muster aus (`re:`-Zeilen in

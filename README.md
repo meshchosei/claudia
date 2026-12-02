@@ -144,8 +144,10 @@ Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereic
 Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
 springen direkt in die passende Kategorie.
 
-## Erststart: Starter-Paket
-Findet CLAUDiA nach dem Start-Hinweis noch keinen Online-Key, bietet ein Dialog einmalig an: **„Freie Quellen &
+## Erststart: nackt oder Starter-Paket
+Eine frische Installation startet **nackt**: nur lokale LLMs (Ollama, LM Studio, llama.cpp, CLI-Backends) und Anbieter mit
+eigenem Key – anonyme Online-Anbieter und der Live-Katalog werden nicht angefragt (`online_sources=off`; Schalter
+„Freie Online-Quellen nutzen“ unter Einstellungen → Modelle & Katalog). Findet CLAUDiA keinen Online-Key, bietet ein Dialog einmalig an: **„Freie Quellen &
 Starter-Setup laden“** (freie Katalog-Quellen, Ausschluss von Platzhalter-/Test-/Nicht-Chat-Modellen per Muster, CLI-Vorlage,
 Befehle `/review`, `/status`, `/git-summary`, `/explain`, `/tests`, `/fix`) oder **„Selbst einrichten“**. Dieselbe
 Konfiguration liegt als [`claudia-starter-config.zip`](claudia-starter-config.zip) bei („Setup importieren“).

@@ -137,7 +137,7 @@ class Claudia(
     /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
-        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }) }
+        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -387,8 +387,8 @@ class Claudia(
         scope.launch {
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
             if (gui) checkStarter()                            // Erststart ohne Online-Keys → Starter-Paket anbieten
-            // Live-Katalog im Hintergrund; neue/geänderte Anbieter → erneut erkennen
-            if (withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
+            // Live-Katalog im Hintergrund (nur mit freien Online-Quellen oder eigenem Key); neue/geänderte Anbieter → erneut erkennen
+            if ((config.onlineSources || _keySources.value.isNotEmpty()) && withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter", catalog.list().count { it.usable }) +
                     (catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: ""))
                 discoverModels()
@@ -465,11 +465,13 @@ class Claudia(
             // Für Anbieter mit (neuem) Key zählen frühere „Anmeldung nötig“-Ausfälle nicht mehr
             if (r.models.filter { !it.anonymous && it.provider.name in r.keys }.map { it.provider.name }.distinct()
                     .map { health.resetAuthFailures(it) }.any { it }) _down.value = health.downKeys()
-            refreshExcluded(r.models)
-            _models.value = r.models
+            // Nackter Start: anonyme Online-Modelle nie übernehmen (auch wenn eine Erkennung sie liefert) – lokal, CLI und mit Key bleiben
+            val ms = if (config.onlineSources) r.models else r.models.filter { it.local || it.cli || !it.anonymous }
+            refreshExcluded(ms)
+            _models.value = ms
             _llmNotes.value = r.notes
-            val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
-            _model.value = keep ?: LlmDiscovery.pickDefault(r.models.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
+            val keep = _model.value?.takeIf { m -> ms.any { it.key == m.key } }
+            _model.value = keep ?: LlmDiscovery.pickDefault(ms.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
@@ -564,6 +566,7 @@ class Claudia(
     /** „Freie Quellen & Starter-Setup laden“: Starter-Konfiguration anlegen, Modelle neu erkennen. */
     fun applyStarter(): List<String> {
         val done = StarterPack.apply(config)
+        config.onlineSources = true                                    // freie Online-Quellen ab jetzt laden
         excludedModels.reload()
         refreshExcluded()
         _starterOffer.value = false
@@ -742,7 +745,19 @@ class Claudia(
         return emptyList()
     }
 
-    fun setProviderEnabled(slug: String, enabled: Boolean) { catalog.setEnabled(slug, enabled); scope.launch { discoverModels() } }
+    fun setProviderEnabled(slug: String, enabled: Boolean) {
+        catalog.setEnabled(slug, enabled)
+        // gezieltes Einschalten eines anonymen Anbieters im nackten Start = freie Online-Quellen erlaubt
+        if (enabled && !config.onlineSources && catalog.list().any { it.slug == slug && it.anonymous }) setOnlineSources(true) else scope.launch { discoverModels() }
+    }
+
+    /** Freie Online-Quellen (anonyme Anbieter, Live-Katalog) ein-/ausschalten – dauerhaft, Modelle sofort neu erkennen. */
+    fun setOnlineSources(on: Boolean) {
+        config.onlineSources = on
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("Freie Online-Quellen an – anonyme Anbieter und Live-Katalog werden geladen")
+            else tr("Freie Online-Quellen aus – nur lokale LLMs und Anbieter mit eigenem Key"))
+        scope.launch { if (on) runCatching { withContext(Dispatchers.IO) { catalog.refresh() } }; discoverModels() }
+    }
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell). */
     fun addCustomEndpoint(name: String, url: String, key: String, model: String) {

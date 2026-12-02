@@ -65,6 +65,18 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         set(v) { this["health_interval_days"] = v.toString() }
 
     /** „Im Nutzerverzeichnis automatisch erlauben“ (Standard an): Schreiben/Befehle im Arbeitsordner und unter ~ ohne Dialog. */
+    /**
+     * Freie Online-Quellen (anonyme Anbieter wie LLM7, OVHcloud, Kilo Code und der Live-Katalog) nutzen? `off` = nackter
+     * Start: nur lokale LLMs und Anbieter mit eigenem Key. Ein frischer Erststart setzt `off`; „Freie Quellen & Starter-Setup
+     * laden“ oder der Schalter in Einstellungen → Modelle & Katalog setzt `on`. Fehlt der Eintrag (ältere Installationen),
+     * bleibt das bisherige Verhalten (an).
+     */
+    var onlineSources: Boolean
+        get() = this["online_sources"] != "off"
+        set(v) { this["online_sources"] = if (v) "on" else "off" }
+    /** Wurde `online_sources` je festgelegt? (Erststart setzt ihn einmalig auf `off`.) */
+    val onlineSourcesDecided: Boolean get() = this["online_sources"] != null
+
     /** Höchstzahl der Werkzeug-Schritte je Auftrag (Einstellungen → Sicherheit), Standard 80. */
     var maxToolSteps: Int
         get() = this["max_tool_steps"]?.toIntOrNull()?.coerceIn(5, 500) ?: app.claudia.agent.AgentLoop.DEFAULT_MAX_STEPS

@@ -11,6 +11,7 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
     companion object {
         val OLLAMA = Provider("OLLAMA", "Ollama (lokal)", "http://127.0.0.1:11434/v1", local = true)
         val LMSTUDIO = Provider("LMSTUDIO", "LM Studio (lokal)", "http://127.0.0.1:1234/v1", local = true)
+        val LLAMACPP = Provider("LLAMACPP", "llama.cpp (lokal)", "http://127.0.0.1:8080/v1", local = true)
         val OPENROUTER = Provider("OPENROUTER", "OpenRouter", "https://openrouter.ai/api/v1")
         /** freellmapi-Gateway (Router über viele kostenlose Anbieter) – nur bei eingeschaltetem Schalter abgefragt. */
         const val FREELLMAPI_NAME = "FREELLMAPI"

@@ -1092,6 +1092,8 @@ internal fun ModelNotesCard(app: Claudia) {
         Spacer(Modifier.height(8.dp))
         FreeLlmApiRow(app)
         Spacer(Modifier.height(8.dp))
+        OnlineSourcesRow(app)
+        Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
         val shown = providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
             .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() })
@@ -1257,6 +1259,21 @@ const val AUTO_ALLOW_SWITCH = "Automatisch erlauben"
 /** Kennungen für Tests. */
 const val HEALTH_CHECK_NOW = "Erreichbarkeit jetzt prüfen"
 const val HEALTH_PROGRESS = "Erreichbarkeits-Fortschritt"
+
+/** Schalter „Freie Online-Quellen nutzen“ – aus = nackter Start (nur lokale LLMs und Anbieter mit eigenem Key). */
+@Composable
+private fun OnlineSourcesRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    var on by remember { mutableStateOf(app.config.onlineSources) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = ONLINE_SOURCES_SWITCH; selected = on }
+        .clickable { on = !on; app.setOnlineSources(on) }) {
+        Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
+        Text(tr("Freie Online-Quellen nutzen (anonyme Anbieter & Live-Katalog)"), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+    }
+    if (!on) Text(tr("Aus: nur lokale LLMs (Ollama, LM Studio, llama.cpp, CLI) und Anbieter mit eigenem Key."), fontSize = 10.sp, color = b.muted,
+        modifier = Modifier.padding(start = 16.dp, top = 2.dp))
+}
+const val ONLINE_SOURCES_SWITCH = "Freie Online-Quellen"
 
 /** Schalter „Lokales FreeLLMAPI erkennen“ mit editierbarer Gateway-URL und kompaktem, optionalem Token-Feld. */
 @Composable

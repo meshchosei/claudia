@@ -29,6 +29,8 @@ class LlmDiscovery(
     private val freeLlmApiKey: () -> String? = { null },
     /** Adresse des Gateways (Standard `http://127.0.0.1:3001/v1`, z. B. auch ein Mini-Server im LAN). */
     private val freeLlmApiUrl: () -> String = { Provider.FREELLMAPI_DEFAULT_URL },
+    /** Freie Online-Quellen (anonyme Anbieter) abfragen? false = nackter Start: nur lokal und Anbieter mit eigenem Key. */
+    private val onlineFree: () -> Boolean = { true },
 ) {
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
@@ -46,7 +48,7 @@ class LlmDiscovery(
         val providers = catalog()
         val pool = java.util.concurrent.Executors.newFixedThreadPool(8) { r -> Thread(r, "claudia-llm-discovery").apply { isDaemon = true } }
         try {
-            val local = listOf(pool.submit<List<LlmModel>?> { ollama() }, pool.submit<List<LlmModel>?> { lmStudio() })
+            val local = listOf(pool.submit<List<LlmModel>?> { ollama() }, pool.submit<List<LlmModel>?> { lmStudio() }, pool.submit<List<LlmModel>?> { llamaCpp() })
             val gwKey = freeLlmApiKey()?.trim()?.takeIf { it.isNotEmpty() }
             val gwProvider = Provider.freeLlmApi(Provider.normalizeGatewayUrl(freeLlmApiUrl()).first ?: Provider.FREELLMAPI_DEFAULT_URL)
             val gwHost = Provider.hostPort(gwProvider.baseUrl)
@@ -56,13 +58,16 @@ class LlmDiscovery(
             val orKey = if (orEnabled) openRouterKey(configKey ?: configKeys("openrouter")) else null
             val orJob = orKey?.let { k -> pool.submit<List<LlmModel>?> { openRouter(k) } }
             // weitere Katalog-Anbieter: mit Key, sonst anonym (wenn möglich)
+            val free = onlineFree()
             val others = providers.filter { it.usable && it.slug != "openrouter" }.mapNotNull { p ->
                 val found = keyFor(p, configKeys)
-                if (found == null && !p.anonymous) return@mapNotNull null
+                if (found == null && (!p.anonymous || !free)) return@mapNotNull null      // nackter Start: anonyme Anbieter gar nicht ansprechen
                 Triple(p, found, pool.submit<List<LlmModel>?> { providerModels(p, found?.first) })
             }
             local[0].get()?.let { models += it; notes += tr("Ollama: {0} Modell(e)", it.size) } ?: notes.add(tr("Ollama nicht erreichbar"))
             local[1].get()?.let { models += it; notes += tr("LM Studio: {0} Modell(e)", it.size) } ?: notes.add(tr("LM Studio nicht erreichbar"))
+            local[2].get()?.let { models += it; notes += tr("llama.cpp: {0} Modell(e)", it.size) }        // nur melden, wenn er läuft
+            if (!free) notes += tr("Freie Online-Quellen aus (nackter Start) – nur lokale LLMs und Anbieter mit eigenem Key. Einschalten: Starter-Setup oder Einstellungen → Modelle & Katalog")
             gateway?.get()?.let { (list, status) ->
                 when {
                     list != null -> { models += list; notes += tr("FreeLLMAPI ({0}): {1} Modell(e)", gwHost, list.size); gwKey?.let { keys[Provider.FREELLMAPI_NAME] = it } }
@@ -129,6 +134,16 @@ class LlmDiscovery(
             val a = JSONObject(r.body).optJSONArray("models") ?: return null
             (0 until a.length()).map { a.getJSONObject(it).getString("name") }.map { LlmModel(Provider.OLLAMA, it) }
         }.getOrNull()
+    }
+
+    /** llama.cpp-Server (`llama-server`, OpenAI-kompatibel) auf 127.0.0.1:8080. */
+    fun llamaCpp(): List<LlmModel>? {
+        val r = http.get("${Provider.LLAMACPP.baseUrl}/models")?.takeIf { it.status == 200 } ?: return null
+        return runCatching {
+            val a = JSONObject(r.body).optJSONArray("data") ?: return null
+            (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }
+                .filterNot { it.contains("embed", true) }.map { LlmModel(Provider.LLAMACPP, it) }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     fun lmStudio(): List<LlmModel>? {
