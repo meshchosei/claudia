@@ -85,7 +85,9 @@ data class Peer(val id: String, val port: Int, val model: String?, val workspace
                 /** Ablauf des Klon-Schlüssels (Epoch-ms, 0 = unbegrenzt/unbekannt) – aus clone_status. */
                 val expiresAt: Long = 0, val hostname: String? = null,
                 /** mother / sister / clone (aus claudia_hello); null = ältere Version oder abgesicherter Klon. */
-                val role: String? = null) {
+                val role: String? = null,
+                /** Modell-IDs aus dem Katalog des Klons (aus claudia_hello bzw. clone_status; leer = unbekannt). */
+                val models: List<String> = emptyList()) {
     val ready: Boolean get() = status == STATUS_READY
     /** Host aus der URL (für Anzeige). */
     val host: String get() = runCatching { java.net.URI(url).host?.removeSurrounding("[", "]") }.getOrNull() ?: "?"
@@ -143,7 +145,8 @@ class PeerNetwork(
         clients[t.url] = c
         return Peer(id, port, s?.optString("model")?.ifBlank { null }, s?.optString("workspace")?.ifBlank { null },
             s?.optString("status")?.takeIf { it == STATUS_READY || it == STATUS_BUSY } ?: STATUS_READY, s?.optString("version")?.ifBlank { null }, now(),
-            url = t.url, kind = t.kind, label = t.label, expiresAt = s?.optLong("expires_at_ms") ?: 0, hostname = s?.optString("hostname")?.ifBlank { null })
+            url = t.url, kind = t.kind, label = t.label, expiresAt = s?.optLong("expires_at_ms") ?: 0, hostname = s?.optString("hostname")?.ifBlank { null },
+            models = modelList(s))
     }
 
     /** Ein Ziel sofort prüfen („Prüfen“): erreichbar → in der Liste eintragen/aktualisieren, sonst daraus entfernen. */
@@ -166,6 +169,9 @@ class PeerNetwork(
         clients[t.url] = c
         return p.copy(url = t.url, kind = t.kind, label = t.label)
     }
+
+    /** Klon über ID, Anzeigename oder Hostname (siehe [Companion.resolve]). */
+    fun resolve(name: String): Peer? = PeerNetwork.resolve(_peers.value, name)
 
     /** Alle bekannten Instanzen begrüßen → neue Peer-Liste (je Instanz-ID ein Eintrag; lokal vor LAN vor Remote). */
     suspend fun refresh(): List<Peer> = withContext(Dispatchers.IO) {
@@ -191,11 +197,16 @@ class PeerNetwork(
     }
 
     /** Ein Werkzeug einer Schwester-Instanz aufrufen → JSON-Ergebnis; Fehler als Exception mit Klartext. */
-    suspend fun call(id: String, tool: String, args: JSONObject, timeoutMs: Long = 60_000): JSONObject = withContext(Dispatchers.IO) {
-        val url = _peers.value.firstOrNull { it.id == id }?.url
-        val c = url?.let { clients[it] }
-            ?: targets().firstOrNull { it.expectedId == id }?.let { client(it) }
-            ?: error("Instanz „$id“ nicht (mehr) erreichbar")
+    suspend fun call(name: String, tool: String, args: JSONObject, timeoutMs: Long = 60_000): JSONObject = withContext(Dispatchers.IO) {
+        // ID, Anzeigename oder Hostname; unbekannt/offline → einmal live neu begrüßen (Reconnect), dann erneut auflösen
+        fun find(): McpClient? {
+            val p = resolve(name)
+            val id = p?.id ?: name
+            return p?.url?.let { clients[it] } ?: targets().firstOrNull { it.expectedId == id || (it.label != null && it.label.equals(name, true)) }?.let { client(it) }
+        }
+        val c = find() ?: run { runCatching { refresh() }; find() }
+            ?: error("Instanz „$name“ nicht (mehr) erreichbar – Live-Ping/Reconnect erfolglos. Bekannt: " +
+                _peers.value.joinToString { listOfNotNull(it.id, it.label, it.hostname).distinct().joinToString("/") }.ifEmpty { "keine" })
         val (text, err) = c.callTool(tool, args, timeoutMs)
         val o = runCatching { JSONObject(text) }.getOrElse { JSONObject().put("text", text) }
         if (err) error(o.optString("error", text))
@@ -208,7 +219,25 @@ class PeerNetwork(
             val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
             val status = o.optString("status").takeIf { it == STATUS_READY || it == STATUS_BUSY } ?: STATUS_BUSY
             return Peer(id, port, o.optString("model").takeIf { it.isNotBlank() && it != "null" }, o.optString("workspace").takeIf { it.isNotBlank() }, status,
-                o.optString("version").takeIf { it.isNotBlank() }, nowMs, role = o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE) })
+                o.optString("version").takeIf { it.isNotBlank() }, nowMs, role = o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE) },
+                hostname = o.optString("hostname").takeIf { it.isNotBlank() && it != "null" }, models = modelList(o))
+        }
+
+        /** `models` aus Hello/Status: Liste von IDs (höchstens 200). */
+        fun modelList(o: JSONObject?): List<String> = o?.optJSONArray("models")?.let { a ->
+            (0 until a.length()).mapNotNull { i -> (a.opt(i) as? JSONObject)?.optString("id") ?: a.optString(i) }.filter { it.isNotBlank() }.take(200)
+        } ?: emptyList()
+
+        /**
+         * Klon über Instanz-ID, Anzeigename (z. B. `bunker`, `vserver`) oder Hostname finden – ohne Groß-/Kleinschreibung,
+         * Hostname auch ohne Domain (`vserver` passt auf `vserver.example.org`). Exakte ID hat Vorrang.
+         */
+        fun resolve(peers: List<Peer>, name: String): Peer? {
+            val n = name.trim().takeIf { it.isNotEmpty() } ?: return null
+            peers.firstOrNull { it.id == n }?.let { return it }
+            fun eq(s: String?) = s != null && s.equals(n, ignoreCase = true)
+            return peers.firstOrNull { eq(it.id) } ?: peers.firstOrNull { eq(it.label) } ?: peers.firstOrNull { eq(it.hostname) }
+                ?: peers.firstOrNull { eq(it.hostname?.substringBefore('.')) } ?: peers.firstOrNull { eq(it.label?.substringBefore('.')) }
         }
     }
 }

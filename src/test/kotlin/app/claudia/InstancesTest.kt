@@ -139,7 +139,8 @@ class InstancesTest {
         assertEquals(a.instances.selfId, found.id); assertTrue(found.ready); assertEquals(a.server.actualPort, found.port)
         assertEquals(b.instances.selfId, a.peers.peers.value.single().id)
         // in System-Prompt und Status sichtbar, Verbindung als Systemzeile im Gespräch
-        assertTrue(b.systemPrompt().contains("Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote): ${a.instances.selfId} (Port ${a.server.actualPort}, ready"))
+        assertTrue(b.systemPrompt().contains("Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote):"))
+        assertTrue(b.systemPrompt(), b.systemPrompt().contains("- instance_id ${a.instances.selfId} · Name – · Host ${app.claudia.peer.LanDiscovery.hostname()} · ready · Standard-Modell qwen2.5-coder:7b"))
         assertTrue(b.systemPrompt().contains("delegate_task"))
         assertEquals(a.instances.selfId, b.statusJson().getJSONArray("sister_instances").getJSONObject(0).getString("id"))
         repeat(50) { if (b.history.events.value.none { it.text.startsWith("Klon ${a.instances.selfId} verbunden") }) delay(20) }

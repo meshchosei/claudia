@@ -1,0 +1,275 @@
+package app.claudia.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.claudia.Claudia
+import app.claudia.KeyCombo
+import app.claudia.Schedule
+import app.claudia.ShortcutAction
+import app.claudia.ShortcutPreset
+import app.claudia.i18n.tr
+
+/** Kennungen (Tests, Barrierefreiheit). */
+const val SCHED_ADD = "+ Neue geplante Aufgabe"
+const val SCHED_NAME = "Name der Aufgabe"
+const val SCHED_PROMPT = "Prompt der Aufgabe"
+const val SCHED_TARGET = "Ziel-Instanz"
+const val SCHED_TARGET_ITEM = "Ziel: "
+const val SCHED_TIME = "Uhrzeit (HH:MM)"
+const val SCHED_END = "Ende (HH:MM)"
+const val SCHED_MODE = "Zeitmodus: "
+const val SCHED_DAYS = "Tage: "
+const val SCHED_SAVE_BTN = "Aufgabe speichern"
+const val SCHED_CANCEL = "Bearbeiten abbrechen"
+const val SCHED_ERROR = "Zeitplan-Fehler"
+const val SCHED_ROW = "Geplante Aufgabe: "
+const val SCHED_TOGGLE = "Aktiv: "
+const val SCHED_RUN = "Jetzt ausführen: "
+const val SCHED_EDIT = "Aufgabe bearbeiten: "
+const val SCHED_DELETE = "Aufgabe löschen: "
+const val SCHED_INFO = "Zeitplan-Meldung"
+const val LOCAL_TARGET_LABEL = "Mutter (lokal)"
+
+const val SHORTCUT_PRESET = "Kürzel-Vorgabe: "
+const val SHORTCUT_RESET = "Auf Standard zurücksetzen"
+const val SHORTCUT_ROW = "Kürzel: "
+const val SHORTCUT_KEY = "Kürzel aufzeichnen: "
+const val SHORTCUT_CONFLICT = "Doppelbelegung: "
+const val SHORTCUT_ERROR = "Kürzel-Fehler"
+const val SCHED_HINT = "Automationen laufen einmal pro Tag – zur festen Uhrzeit oder irgendwann im Zeitbereich, sobald CLAUDiA frei ist. Auch headless auf Klonen. Ergebnisse erscheinen im Verlauf mit [Zeitplan · Name]."
+const val SHORTCUT_HINT = "Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Strg+O Ordner, Strg+R Modelle neu laden."
+
+/** 2. Befehle & Zeitplan: geplante Aufgaben und eigene /befehle im Überblick. */
+@Composable
+fun CommandsPage(app: Claudia) {
+    ScheduleSection(app)
+    val b = LocalBauhaus.current
+    SectionBlock("EIGENE BEFEHLE", b.yellow) {
+        val cmds = remember { runCatching { app.slash.list() }.getOrDefault(emptyList()) }
+        if (cmds.isEmpty()) Text(tr("Noch keine eigenen /befehle."), fontSize = 12.sp, color = b.muted)
+        cmds.forEach { c ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("/" + c.name, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(180.dp))
+                Text(if (c.project) tr("Projekt") else tr("global"), fontSize = 11.sp, color = b.muted)
+            }
+        }
+        Text(tr("Ablage: ~/.config/claudia/commands/ (global) bzw. <Arbeitsordner>/.claudia/commands/ – Aufruf mit /name im Eingabefeld."),
+            fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Geplante Aufgaben: Liste mit Aktiv-Schalter, ▶ Jetzt ausführen, Bearbeiten, Löschen; darunter das Formular. */
+@Composable
+fun ScheduleSection(app: Claudia) {
+    val b = LocalBauhaus.current
+    val list by app.schedules.list.collectAsState()
+    var editing by remember { mutableStateOf<Schedule?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    SectionBlock("ZEITPLAN", b.blue, trailing = {
+        if (editing == null) RowButton(tr(SCHED_ADD), SCHED_ADD) { editing = Schedule(Schedule.newId(), "", "") ; info = null }
+    }) {
+        Text(tr(SCHED_HINT), fontSize = 12.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
+        if (list.isEmpty() && editing == null) Text(tr("Noch keine geplanten Aufgaben."), fontSize = 12.sp, color = b.muted)
+        list.forEach { s ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).border(1.dp, b.line.copy(alpha = 0.5f), CALM_SHAPE).padding(10.dp)
+                .semantics(mergeDescendants = false) { contentDescription = SCHED_ROW + s.name }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(14.dp).border(1.5.dp, b.muted).background(if (s.enabled) b.green else Color.Transparent)
+                        .semantics { contentDescription = SCHED_TOGGLE + s.name; selected = s.enabled }
+                        .clickable { app.schedules.setEnabled(s.id, !s.enabled) })
+                    Spacer(Modifier.width(8.dp))
+                    Text(s.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr(s.mode.label) + " · " + s.whenText().let { w -> w.substringBefore(" · ") + " · " + tr(s.days.label) }, fontSize = 12.sp, color = b.muted)
+                }
+                Text(tr("Ziel: {0}", targetLabel(s.target)) + "  ·  " + s.prompt.lineSequence().first().take(100), fontSize = 12.sp, color = b.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                if (s.lastRunDate != null || s.lastResult != null)
+                    Text(listOfNotNull(s.lastRunDate?.let { tr("Zuletzt: {0}", it) }, s.lastResult).joinToString("  ·  "), fontSize = 11.sp, color = b.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RowButton(tr("▶ Jetzt ausführen"), SCHED_RUN + s.name, b.green) {
+                        info = if (app.runSchedule(s, manual = true)) tr("„{0}“ gestartet – Ergebnis im Verlauf.", s.name)
+                            else tr("„{0}“: CLAUDiA ist gerade beschäftigt oder hat kein Modell.", s.name)
+                    }
+                    RowButton(tr("Bearbeiten"), SCHED_EDIT + s.name) { editing = s; info = null }
+                    Spacer(Modifier.weight(1f))
+                    RowButton(tr("Löschen"), SCHED_DELETE + s.name, b.red) { app.schedules.delete(s.id); if (editing?.id == s.id) editing = null }
+                }
+            }
+        }
+        info?.let { Text(it, fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = SCHED_INFO }) }
+        editing?.let { e -> ScheduleForm(app, e, onDone = { editing = null }) }
+    }
+}
+
+/** Anzeigename eines Ziels: `local` → „Mutter (lokal)“, Klon → Anzeigename/Hostname, sonst wie eingetragen. */
+@Composable
+private fun targetLabel(t: String): String = if (t.isBlank() || t == Schedule.LOCAL) tr(LOCAL_TARGET_LABEL) else t
+
+@Composable
+private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
+    val b = LocalBauhaus.current
+    var name by remember(start.id) { mutableStateOf(start.name) }
+    var prompt by remember(start.id) { mutableStateOf(start.prompt) }
+    var target by remember(start.id) { mutableStateOf(start.target) }
+    var mode by remember(start.id) { mutableStateOf(start.mode) }
+    var time by remember(start.id) { mutableStateOf(start.time) }
+    var end by remember(start.id) { mutableStateOf(start.end.ifBlank { "" }) }
+    var days by remember(start.id) { mutableStateOf(start.days) }
+    var error by remember(start.id) { mutableStateOf<String?>(null) }
+    var targetOpen by remember { mutableStateOf(false) }
+    val peers by app.peers.peers.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).border(1.dp, b.blue, CALM_SHAPE).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tr(if (app.schedules.get(start.id) == null) "NEUE AUFGABE" else "AUFGABE BEARBEITEN"), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        CompactField(name, { name = it }, Modifier.fillMaxWidth().semantics { contentDescription = SCHED_NAME }, singleLine = true,
+            placeholder = { Text(tr("Name, z. B. Wetter Shanghai"), fontSize = 13.sp) })
+        CompactField(prompt, { prompt = it }, Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 160.dp).semantics { contentDescription = SCHED_PROMPT },
+            placeholder = { Text(tr("Prompt, z. B. Wie ist das Wetter in Shanghai?"), fontSize = 13.sp) })
+        // Ziel-Instanz
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Ziel-Instanz"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
+            Box {
+                Row(Modifier.border(1.dp, b.line, CALM_SHAPE).clickable { targetOpen = true }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    .semantics { contentDescription = SCHED_TARGET }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(targetLabel(target), fontSize = 13.sp); Text("  ▾", fontSize = 13.sp)
+                }
+                DropdownMenu(targetOpen, { targetOpen = false }) {
+                    DropdownMenuItem(text = { Text(tr(LOCAL_TARGET_LABEL)) }, onClick = { target = Schedule.LOCAL; targetOpen = false },
+                        modifier = Modifier.semantics { contentDescription = SCHED_TARGET_ITEM + Schedule.LOCAL })
+                    peers.forEach { p ->
+                        val n = p.label ?: p.hostname ?: p.id
+                        DropdownMenuItem(text = { Text(n + if (n != p.id) "  ·  ${p.id}" else "") }, onClick = { target = n; targetOpen = false },
+                            modifier = Modifier.semantics { contentDescription = SCHED_TARGET_ITEM + n })
+                    }
+                }
+            }
+        }
+        // Zeitmodus
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr("Zeitmodus"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
+            Schedule.Mode.entries.forEach { m -> Chip(tr(m.label), mode == m, SCHED_MODE + m.name) { mode = m } }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(if (mode == Schedule.Mode.RANGE) "Zeitbereich" else "Uhrzeit"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
+            CompactField(time, { time = it.take(5) }, Modifier.width(90.dp).semantics { contentDescription = SCHED_TIME }, singleLine = true,
+                placeholder = { Text("HH:MM", fontSize = 13.sp) })
+            if (mode == Schedule.Mode.RANGE) {
+                Text("–", fontSize = 14.sp)
+                CompactField(end, { end = it.take(5) }, Modifier.width(90.dp).semantics { contentDescription = SCHED_END }, singleLine = true,
+                    placeholder = { Text("HH:MM", fontSize = 13.sp) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr("Tage"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
+            Schedule.Days.entries.forEach { d -> Chip(tr(d.label), days == d, SCHED_DAYS + d.name) { days = d } }
+        }
+        error?.let { Text("✕ $it", color = b.red, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = SCHED_ERROR }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RowButton(tr("Speichern"), SCHED_SAVE_BTN, b.blue) {
+                val s = start.copy(name = name.trim(), prompt = prompt.trim(), target = target.ifBlank { Schedule.LOCAL }, mode = mode, time = time.trim(),
+                    end = if (mode == Schedule.Mode.RANGE) end.trim() else "", days = days)
+                runCatching { app.schedules.save(s) }.onSuccess { onDone() }.onFailure { error = tr(it.message ?: "ungültig") }
+            }
+            RowButton(tr("Abbrechen"), SCHED_CANCEL) { onDone() }
+        }
+    }
+}
+
+/** Kleiner Umschalt-Chip (ruhig, ausgewählt = Akzentrahmen + fette Schrift). */
+@Composable
+internal fun Chip(text: String, on: Boolean, desc: String, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) b.accent else b.line, CALM_SHAPE).background(if (on) b.accent.copy(alpha = 0.12f) else Color.Transparent, CALM_SHAPE)
+        .clickable(onClick = onClick).semantics { contentDescription = desc; selected = on }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+/** 4. Oberfläche & Darstellung: Tastenkürzel (Plattform-Vorgabe, eigene Belegung per Klick + Tastendruck). */
+@Composable
+fun InterfacePage(app: Claudia) {
+    val b = LocalBauhaus.current
+    val st by app.shortcuts.state.collectAsState()
+    var recording by remember { mutableStateOf<ShortcutAction?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { app.shortcutRecording = false } }
+    SectionBlock("TASTENKÜRZEL", b.yellow) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ShortcutPreset.entries.forEach { p -> Chip(tr(p.label), st.preset == p, SHORTCUT_PRESET + p.name) { app.shortcuts.applyPreset(p); recording = null; error = null } }
+            Spacer(Modifier.weight(1f))
+            RowButton(tr(SHORTCUT_RESET), SHORTCUT_RESET) { app.shortcuts.reset(); recording = null; error = null }
+        }
+        Text(tr(SHORTCUT_HINT),
+            fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(vertical = 8.dp))
+        val conflicts = app.shortcuts.conflicts()
+        ShortcutAction.entries.forEach { a ->
+            val combo = st.bindings[a]
+            val clash = combo?.let { c -> conflicts[c]?.filter { it != a } }.orEmpty()
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = false) { contentDescription = SHORTCUT_ROW + a.name }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(a.label), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    KeyRecorder(app, combo, recording == a,
+                        onStart = { recording = a; error = null },
+                        onStop = { recording = null },
+                        onCombo = { c ->
+                            recording = null
+                            runCatching { app.shortcuts.set(a, c) }.onFailure { error = tr(it.message ?: "ungültig") }.onSuccess { error = null }
+                        }, desc = SHORTCUT_KEY + a.name)
+                }
+                if (clash.isNotEmpty()) Text(tr("Doppelt belegt mit: {0}", clash.joinToString { tr(it.label) }), fontSize = 11.sp, color = b.red,
+                    modifier = Modifier.padding(bottom = 2.dp).semantics { contentDescription = SHORTCUT_CONFLICT + a.name })
+            }
+        }
+        error?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = SHORTCUT_ERROR }) }
+    }
+}
+
+/** Tasten-Feld: zeigt die Kombination; Klick → „Taste drücken …“ und die nächste Kombination wird übernommen. */
+@Composable
+private fun KeyRecorder(app: Claudia, combo: KeyCombo?, active: Boolean, onStart: () -> Unit, onStop: () -> Unit, onCombo: (KeyCombo) -> Unit, desc: String) {
+    val b = LocalBauhaus.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(active) { app.shortcutRecording = active; if (active) runCatching { focus.requestFocus() } }
+    Box(Modifier.widthIn(min = 150.dp).border(if (active) 2.dp else 1.dp, if (active) b.accent else b.line, CALM_SHAPE)
+        .background(MaterialTheme.colorScheme.surface, CALM_SHAPE)
+        .onPreviewKeyEvent { e ->
+            if (!active || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent active
+            val name = keyName(e.key) ?: return@onPreviewKeyEvent true                 // nur Modifikator gedrückt → weiter warten
+            onCombo(KeyCombo(name, e.isCtrlPressed, e.isMetaPressed, e.isAltPressed, e.isShiftPressed)); true
+        }
+        .focusRequester(focus).onFocusChanged { if (!it.isFocused && active) onStop() }.focusable()
+        .clickable { if (active) onStop() else onStart() }
+        .semantics { contentDescription = desc; selected = active }.padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Text(if (active) tr("Taste drücken …") else combo?.let { localDisplay(it) } ?: tr("— frei —"), fontSize = 12.sp,
+            fontFamily = if (active) FontFamily.Default else FontFamily.Monospace, color = if (active) b.accent else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Kombination in der Sprache der Oberfläche (Strg/Umschalt bzw. Ctrl/Shift). */
+fun localDisplay(c: KeyCombo): String = c.display().let {
+    if (app.claudia.i18n.I18n.lang == app.claudia.i18n.Lang.EN) it.replace("Strg", "Ctrl").replace("Umschalt", "Shift").replace("Leertaste", "Space") else it
+}

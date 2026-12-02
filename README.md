@@ -1,4 +1,4 @@
-# CLAUDiA v0.5
+# CLAUDiA v0.9
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.5_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.9_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -34,7 +34,7 @@ Der Build warnt, wenn eine gebündelte Bibliothek eine neuere glibc als 2.31 ver
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.5`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** → **„Disclaimer
 erneut anzeigen“**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -156,7 +156,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.5_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_0.9_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -168,16 +168,35 @@ suchen“** im eigenen Subnetz (Ports 47920–47935) finden.
 der Schwester und MCP-Werkzeuge (live aus der laufenden App), Kommandozeile, Dateien & Orte und das komplette
 [`HANDBUCH.md`](HANDBUCH.md) – mit einer Suche über alles. `Esc` schließt.
 
-| Taste | Wirkung (das Kürzel steht im Tooltip des zugehörigen Knopfs) |
+Kürzel wirken still im Hintergrund (nicht auf Knöpfen). Die wichtigsten sind belegbar unter **Einstellungen → Oberfläche &
+Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl)**, **macOS (Meta/Cmd)**, **Individuell**,
+„Auf Standard zurücksetzen“, Aufzeichnen per Klick + Tastendruck und Hinweis bei Doppelbelegung (`shortcuts.json`).
+
+| Taste | Wirkung (Linux-Vorgabe) |
 |---|---|
 | `F1` | Hilfe / Handbuch öffnen bzw. schließen |
 | `F2` | Einstellungen öffnen bzw. schließen |
 | `Strg+N` | Neuer Chat |
+| `Strg+L` | Chat leeren |
+| `Strg+M` | Modell-Auswahl öffnen |
+| `Strg+,` | Einstellungen öffnen |
+| `Strg+Umschalt+C` | Gesamten Chat kopieren |
+| `Strg+I` | Eingabefeld fokussieren |
+| `Strg+Umschalt+S` | Zeitplan öffnen |
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
 | `Esc` | oberstes Overlay schließen – sonst laufende Generierung abbrechen |
+| `Bild↑`/`Bild↓`, `Pos1`/`Ende`, `↑`/`↓` | Gespräch scrollen (Pfeile und Pos1/Ende bei leerem Eingabefeld) |
 | `Strg+Enter` | senden |
 | `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
+
+**Zeitplan (Automationen):** Einstellungen → **Befehle & Zeitplan** (oder `⏰` oben rechts): Aufgaben mit Name, Prompt,
+Ziel-Instanz (`Mutter (lokal)` oder Klon wie `bunker`/`vserver`), **Feste Uhrzeit** oder **Zeitbereich** und Tagen
+(`Täglich`, `Mo–Fr`, `Sa–So`) – einmal pro Tag, auch headless auf Klonen, **▶ Jetzt ausführen** zum Testen, Ergebnisse als
+`[Zeitplan · Name]` im Verlauf (`schedules.json`; für Klone `clone_list_schedules`/`clone_save_schedule`/`clone_delete_schedule`).
+
+**Klone gezielt nutzen:** `delegate_task` spricht Klone per ID, Anzeigename oder Hostname an, kann je Auftrag ein Modell
+aus dem Katalog des Klons vorgeben (`model`, Standard bleibt) und verbindet offline gemeldete Klone vorher automatisch neu.
 
 **Eigene /slash-Befehle (Makros):** Textdateien `<name>.md` oder `<name>.txt` in `~/.config/claudia/commands/` (global) bzw.
 `<Arbeitsordner>/.claudia/commands/` (Projekt, hat Vorrang). `/<name> [Zusatztext]` im Eingabefeld lädt die Datei als Aufgabe;
@@ -203,11 +222,11 @@ FreeLLMAPI-Token, Team-Secret, Tokens externer MCP-Server) bleiben standardmäß
 Arbeitsordner bleiben immer auf dem jeweiligen Rechner.
 
 ## Über CLAUDiA & Update-Prüfung
-**Über** oben rechts zeigt Version (`v0.5 · Linux`), Lizenz (MIT, siehe [`LICENSE`](LICENSE)), das Repository
+**Über** oben rechts zeigt Version (`v0.9 · Linux`), Lizenz (MIT, siehe [`LICENSE`](LICENSE)), das Repository
 <https://github.com/meshchosei/claudia>, **„Jetzt nach Updates suchen“** und **„Disclaimer erneut anzeigen“**.
 Beim Start fragt CLAUDiA zusätzlich einmal still (Timeout 4 s, offline ohne Meldung) `releases/latest` auf GitHub ab und zeigt
 nur bei einer neueren Version einen ruhigen Hinweis mit Link zum Release über dem Gespräch. Die manuelle Prüfung meldet
-„CLAUDiA v0.5 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
+„CLAUDiA v0.9 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
 GitHub-Abfragelimit …). Adresse in `config.properties`: `update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
 
 ## Datenschutz
@@ -354,7 +373,7 @@ Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Kl
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.5`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 
@@ -367,7 +386,7 @@ sudo ./claudia-clone-hetzner-1/install-service.sh --port 47920 && sudo systemctl
 ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
-- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 0.5`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
+- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 0.9`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
 - **systemd:** Jedes Klon-Paket enthält `claudia-clone-<name>.service` und `install-service.sh`. `.tar.gz`: `sudo ./claudia-clone-<name>/install-service.sh [--port n] && sudo systemctl enable --now claudia-clone-<name>` (legt den Nutzer `claudia-clone` an, kopiert nach `/opt/claudia-clone-<name>`, nur root/claudia-clone dürfen lesen). `.deb`: Unit liegt unter `/lib/systemd/system/` und ist installiert, aber nicht gestartet – `systemctl enable --now claudia-clone-<name>` genügt.
 - **Eine Klon-Karte:** „3 Klone & Gedächtnis → CLAUDiA-KLONE“ zeigt alle Klone in einer Liste (`Abgesichert · Restzeit …` / `LAN` / `Remote` / `lokal`), jede Zeile mit gut treffbaren Buttons: **Prüfen** (Verbindung/Status sofort testen), **Bearbeiten** (IP/Host und Port), **Admin** (Tunnel-, Start- und Dienst-Befehl, „Token kopieren“, Status/Befehl/Beenden) und – abgesetzt rechts in Rot – **Löschen**, erst nach Bestätigung („Klon ‚…‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)“); gelöscht wird überall (Liste, Remote-Eintrag, `secure_clones.json`). Darunter aufklappbar „+ Remote-Klon hinzufügen“ und „+ Abgesicherten Headless-Klon bauen“ – dort mit Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**: ein lokaler Test-Klon wird gleich als `127.0.0.1:47930` (nächster freier Port) eingetragen und ist nach dem Start (`start.sh`) sofort verbunden.
 - **Ports & Wiederfinden:** Mutter und weitere Oberflächen nutzen **47920..47929**, lokal gebaute abgesicherte Klone **ab 47930** – ein lokaler Klon kollidiert so nie mit einer Mutter. Ist ein Port belegt, weicht jede Instanz automatisch auf den nächsten freien aus (auch mit `--port`/`--daemon`; nur `--strict-port` bricht ab). Beim Start der Mutter und bei jedem **Prüfen** pingt sie alle eingetragenen Klone im Hintergrund an; antwortet ein lokaler Klon (`127.0.0.1`) auf seinem Port nicht (oder liegt dort die Mutter selbst), sucht sie **47920..47949** mit seinem Bearer-Token ab, trägt den gefundenen Port in `remotes.json` und `secure_clones.json` ein und verbindet sofort. Diese markierten Proben zählen bei anderen Instanzen nicht als Fehlversuch (keine Aussperrung).
@@ -396,6 +415,6 @@ Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch)
 ```bash
 ./gradlew test          # Unit-Tests
 ./gradlew run           # starten
-./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.5_amd64.deb
+./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ```
 `HANDBUCH.md` wird beim Bauen in die App eingebettet (Hilfe → Handbuch).

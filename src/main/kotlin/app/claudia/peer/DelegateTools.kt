@@ -53,49 +53,56 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
     override val description = "Übergibt einen in sich geschlossenen Teilauftrag an einen freien Klon (Schwester-Instanz) von CLAUDiA (eigenes Modell, eigener " +
         "Arbeitsordner, läuft parallel) und wartet auf ihr Ergebnis. Ohne instance wird die erste freie (ready) Instanz gewählt. " +
         "Ist sie nach wait_seconds nicht fertig, kommt die task_id zurück – dann delegate_result."
-    override val parameters = params("task" to str("Teilauftrag, ohne Vorwissen verständlich (Ziel, Ordner, gewünschtes Ergebnis)"),
-        "instance" to str("Klon-ID der Schwester (optional)"),
-        "instances" to str("Mehrere Klone parallel: kommagetrennte Klon-IDs oder „alle“ (alle freien Klone) – Ergebnisse je Klon zusammengeführt"),
+    override val parameters = params("task" to str("Teilauftrag, ohne Vorwissen verständlich (Ziel, Ordner, gewünschtes Ergebnis, Antwortformat)"),
+        "instance" to str("Klon: Instanz-ID, Anzeigename (z. B. bunker, vserver) oder Hostname (optional)"),
+        "instances" to str("Mehrere Klone parallel: kommagetrennte IDs/Namen/Hostnamen oder „alle“ (alle freien Klone) – Ergebnisse je Klon zusammengeführt"),
+        "model" to str("Optional: Modell aus dem Katalog des Klons nur für diesen Auftrag (ID wie in der Klon-Liste); sein Standard-Modell bleibt"),
         "wait_seconds" to int("Wartezeit auf das Ergebnis, Standard 300, höchstens 900"),
         required = listOf("task"))
     override fun confirmation(args: JSONObject): ConfirmRequest? = null
+
+    private fun known() = net.peers.value.joinToString { p -> listOfNotNull(p.id, p.label, p.hostname).distinct().joinToString("/") + " (${p.status})" }
+
+    private fun payload(task: String, wait: Long, model: String?) = JSONObject().put("task", task).put("from_instance", selfId())
+        .put("from_chain", JSONArray(listOf(selfId()))).put("wait_seconds", minOf(wait, SLICE_S)).apply { if (model != null) put("model", model) }
 
     override suspend fun run(args: JSONObject): ToolOutput {
         if (inDelegatedRun()) return ToolOutput("Dies ist selbst ein Teilauftrag – bitte selbst erledigen, nicht weiterdelegieren.", isError = true)
         val task = args.optString("task").trim()
         if (task.isEmpty()) return ToolOutput("task fehlt", isError = true)
         val wait = args.optLong("wait_seconds", 300).coerceIn(0, 900)
+        val model = args.optString("model").trim().takeIf { it.isNotEmpty() }
         if (net.peers.value.isEmpty()) runCatching { net.refresh() }
-        args.optString("instances").trim().takeIf { it.isNotEmpty() }?.let { return fanOut(task, it, wait) }
-        val want = args.optString("instance").takeIf { it.isNotBlank() }
-        val candidates = net.peers.value.filter { if (want != null) it.id == want else it.ready }
+        args.optString("instances").trim().takeIf { it.isNotEmpty() }?.let { return fanOut(task, it, wait, model) }
+        val want = args.optString("instance").trim().takeIf { it.isNotBlank() }
+        fun pick() = if (want != null) listOfNotNull(net.resolve(want)) else net.peers.value.filter { it.ready }
+        // Klon fehlt oder ist nicht frei → ohne Rückfrage einmal live neu begrüßen (Ping/Reconnect)
+        var candidates = pick()
+        if (candidates.isEmpty() || (want != null && candidates.none { it.ready })) { runCatching { net.refresh() }; candidates = pick() }
         if (candidates.isEmpty()) return ToolOutput(
-            if (want != null) "Klon „$want“ nicht verbunden. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine" }}"
-            else "Kein freier Klon. Bekannt: ${net.peers.value.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine – weitere CLAUDiA starten" }}",
+            if (want != null) "Klon „$want“ nicht verbunden (Live-Ping/Reconnect erfolglos). Bekannt: ${known().ifEmpty { "keine" }}"
+            else "Kein freier Klon. Bekannt: ${known().ifEmpty { "keine – weitere CLAUDiA starten" }}",
             isError = true)
         val errors = mutableListOf<String>()
         for (p in candidates) {
-            val first = try {
-                net.call(p.id, "delegate_task", JSONObject().put("task", task).put("from_instance", selfId())
-                    .put("from_chain", JSONArray(listOf(selfId()))).put("wait_seconds", minOf(wait, SLICE_S)))
-            } catch (e: Exception) { errors += "${p.id}: ${e.message}"; continue }
+            val first = try { net.call(p.id, "delegate_task", payload(task, wait, model)) }
+                catch (e: Exception) { errors += "${p.id}: ${e.message}"; continue }
             return result(p.id, follow(net, p.id, first, (wait - SLICE_S).coerceAtLeast(0)))
         }
         return ToolOutput("Kein Klon hat übernommen – ${errors.joinToString("; ")}", isError = true)
     }
 
     /** Denselben Teilauftrag parallel an mehrere Klone; Ergebnisse je Klon in fester Reihenfolge, Fehler je Klon sichtbar. */
-    private suspend fun fanOut(task: String, which: String, wait: Long): ToolOutput {
+    private suspend fun fanOut(task: String, which: String, wait: Long, model: String?): ToolOutput {
         val all = net.peers.value
         val targets: List<Pair<String, Peer?>> = if (which.equals("alle", true) || which.equals("all", true)) all.filter { it.ready }.map { it.id to it }
-            else which.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { id -> id to all.firstOrNull { it.id == id } }
+            else which.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { id -> id to (net.resolve(id) ?: run { runCatching { net.refresh() }; net.resolve(id) }) }
         if (targets.isEmpty()) return ToolOutput("Kein freier Klon. Bekannt: ${all.joinToString { "${it.id} (${it.status})" }.ifEmpty { "keine" }}", isError = true)
         val parts = kotlinx.coroutines.coroutineScope {
             targets.map { (id, p) -> async {
                 if (p == null) return@async id to ToolOutput("Klon „$id“ nicht verbunden", isError = true)
                 id to runCatching {
-                    val first = net.call(p.id, "delegate_task", JSONObject().put("task", task).put("from_instance", selfId())
-                        .put("from_chain", JSONArray(listOf(selfId()))).put("wait_seconds", minOf(wait, SLICE_S)))
+                    val first = net.call(p.id, "delegate_task", payload(task, wait, model))
                     result(p.id, follow(net, p.id, first, (wait - SLICE_S).coerceAtLeast(0)))
                 }.getOrElse { ToolOutput("${p.id}: ${it.message}", isError = true) }
             } }.awaitAll()

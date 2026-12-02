@@ -413,6 +413,7 @@ class Claudia(
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
         startHealthSchedule()
+        startScheduler()
         // Mutter: eingetragene Klone sofort anpingen; lokale Klone auf neuem Port automatisch wiederfinden
         if (isMother) scope.launch { runCatching { reconnectClones() } }
         // abgesicherter Klon (Tarnkappe): grüßt niemanden – er wird nur von seiner CLAUDiA direkt angesprochen
@@ -451,9 +452,96 @@ class Claudia(
 
     private var lanJob: Job? = null
 
+    // ------------------------------------------------------------------ Zeitplaner (Automationen) – auch headless
+
+    /** Geplante Aufgaben (`schedules.json`). */
+    val schedules = ScheduleStore(File(config.dir, "schedules.json"))
+    /** Uhr (Tests stellen sie). */
+    @Volatile var clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() }
+    /** Prüftakt des Zeitplaners. */
+    @Volatile var schedulerTickMs = 20_000L
+    private var schedulerJob: Job? = null
+    /** Gerade laufende Zeitplan-IDs (kein Doppelstart). */
+    private val runningSchedules = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun startScheduler() {
+        // abgesicherte Klone haben keinen eigenen Zeitplan (nur ihre Mutter verwaltet sie)
+        if (lock.active) return
+        schedulerJob = scope.launch { while (isActive) { delay(schedulerTickMs); runCatching { schedulerTick() } } }
+    }
+
+    /** Alle fälligen Aufgaben starten; → IDs der gestarteten. */
+    fun schedulerTick(now: java.time.LocalDateTime = clock()): List<String> =
+        schedules.list.value.filter { ScheduleRules.due(it, now) && it.id !in runningSchedules }.filter { runSchedule(it, manual = false, now = now) }.map { it.id }
+
+    /**
+     * Eine Aufgabe ausführen: lokal als normaler Auftrag (sichtbar im Verlauf, eingeleitet mit `[Zeitplan · Name]`), auf einem
+     * Klon per delegate_task (Ergebnis als Antwort `[Zeitplan · Name]` im Verlauf). Planmäßige Läufe merken sich das Datum,
+     * „▶ Jetzt ausführen“ nicht. false = gerade nicht möglich (Instanz beschäftigt) – der nächste Takt versucht es erneut.
+     */
+    fun runSchedule(s: Schedule, manual: Boolean = true, now: java.time.LocalDateTime = clock()): Boolean {
+        val tag = "[" + tr("Zeitplan") + " · ${s.name}]"
+        fun done(result: String) = schedules.update(s.id) { it.copy(lastResult = result.lineSequence().firstOrNull().orEmpty().take(200)) }
+        if (s.isLocal) {
+            if (_busy.value || _model.value == null) return false
+            if (!runningSchedules.add(s.id)) return false
+            val ok = send("$tag ${s.prompt}") { a, e ->
+                runningSchedules.remove(s.id)
+                done(if (e == null) a.orEmpty() else "✕ $e")
+                history.add(HistoryEvent.Kind.SYSTEM, "$tag " + if (e == null) tr("fertig") else tr("fehlgeschlagen: {0}", e))
+            }
+            if (!ok) { runningSchedules.remove(s.id); return false }
+        } else {
+            if (!runningSchedules.add(s.id)) return false
+            history.add(HistoryEvent.Kind.SYSTEM, "$tag " + tr("an Klon {0}: {1}", s.target, s.prompt.lineSequence().first().take(120)))
+            scope.launch {
+                try {
+                    val out = tools["delegate_task"]!!.run(JSONObject().put("task", s.prompt).put("instance", s.target).put("wait_seconds", 600))
+                    history.add(if (out.isError) HistoryEvent.Kind.ERROR else HistoryEvent.Kind.ANSWER, "$tag · ${s.target}\n" + out.text)
+                    done(if (out.isError) "✕ " + out.text else out.text.lineSequence().drop(1).firstOrNull { it.isNotBlank() } ?: out.text)
+                } catch (e: Exception) {
+                    history.add(HistoryEvent.Kind.ERROR, "$tag · ${s.target}: ${e.message}"); done("✕ ${e.message}")
+                } finally { runningSchedules.remove(s.id) }
+            }
+        }
+        if (!manual) schedules.update(s.id) { it.copy(lastRunDate = now.toLocalDate().toString()) }
+        return true
+    }
+
+    private fun scheduleTools(): List<ServedTool> = listOf(
+        ServedTool(SCHEDULE_LIST, "Geplante Aufgaben (Zeitplan) dieser Instanz: id, name, prompt, target, mode (fixed/range), time, end, days " +
+            "(daily/weekdays/weekend), enabled, last_run_date, last_result.", JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
+            JSONObject().put("schedules", JSONArray(schedules.list.value.map { it.toJson() })).put("instance_id", instances.selfId)
+        },
+        ServedTool(SCHEDULE_SAVE, "Legt eine geplante Aufgabe auf dieser Instanz an oder ändert sie (gleiche id). Läuft einmal pro Tag: mode=fixed um time (HH:MM) " +
+            "oder mode=range irgendwann zwischen time und end; days=daily, weekdays oder weekend; target=local oder ein Klon.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("id", JSONObject().put("type", "string")).put("name", JSONObject().put("type", "string")).put("prompt", JSONObject().put("type", "string"))
+                .put("target", JSONObject().put("type", "string")).put("mode", JSONObject().put("type", "string").put("enum", JSONArray(listOf("fixed", "range"))))
+                .put("time", JSONObject().put("type", "string")).put("end", JSONObject().put("type", "string"))
+                .put("days", JSONObject().put("type", "string").put("enum", JSONArray(listOf("daily", "weekdays", "weekend"))))
+                .put("enabled", JSONObject().put("type", "boolean")))
+                .put("required", JSONArray(listOf("name", "prompt", "time"))), readOnly = false) { a ->
+            val s = Schedule.fromJson(a)
+            if (!adminAllowed(ConfirmRequest(SCHEDULE_SAVE, tr("Zeitplan aus der Ferne speichern: {0} ({1})", s.name, s.whenText())))) error("abgelehnt (keine Freigabe)")
+            val saved = schedules.save(s)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Zeitplan aus der Ferne gespeichert: {0} ({1})", saved.name, saved.whenText()))
+            JSONObject().put("ok", true).put("schedule", saved.toJson())
+        },
+        ServedTool(SCHEDULE_DELETE, "Löscht eine geplante Aufgabe dieser Instanz (id).",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("id", JSONObject().put("type", "string"))).put("required", JSONArray(listOf("id"))),
+            readOnly = false) { a ->
+            val s = schedules.get(a.optString("id")) ?: error(tr("Zeitplan „{0}“ gibt es nicht", a.optString("id")))
+            if (!adminAllowed(ConfirmRequest(SCHEDULE_DELETE, tr("Zeitplan aus der Ferne löschen: {0}", s.name)))) error("abgelehnt (keine Freigabe)")
+            schedules.delete(s.id)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Zeitplan aus der Ferne gelöscht: {0}", s.name))
+            JSONObject().put("ok", true).put("deleted", s.id)
+        },
+    )
+
     /** Sauber abmelden: Mutter-Sperre lösen, LAN-Abmeldung senden, Instanz-Eintrag entfernen – keine Geister beim nächsten Start. */
     fun shutdown() {
-        archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); peerNotes.cancel()
+        archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); peerNotes.cancel()
         runCatching { motherLock?.release() }
         lan.stop(); runCatching { instances.unregister() }; server.stop()
     }
@@ -470,7 +558,20 @@ class Claudia(
     fun helloJson(): JSONObject = JSONObject().put("instance_id", instances.selfId).put("port", server.actualPort)
         .put("model", _model.value?.id ?: JSONObject.NULL).put("workspace", _workspace.value.path)
         .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY).put("version", AppVersion.NAME)
-        .put("role", roleName()).put("gui", gui)
+        .put("role", roleName()).put("gui", gui).put("hostname", app.claudia.peer.LanDiscovery.hostname())
+        .put("models", JSONArray(modelIdsForPeers()))
+
+    /** Modell-IDs dieses Katalogs für Mutter (Hello/Status): A–Z, ohne ausgeschlossene, höchstens 200. */
+    fun modelIdsForPeers(): List<String> = _models.value.filter { it.key !in _excluded.value }.map { it.id }.distinct()
+        .sortedWith(String.CASE_INSENSITIVE_ORDER).take(200)
+
+    /** Modell aus dem eigenen Katalog nach Schlüssel (`provider:id`), ID oder Anzeigename – ohne Groß-/Kleinschreibung. */
+    fun resolveModel(name: String): LlmModel? {
+        val n = name.trim().takeIf { it.isNotEmpty() } ?: return null
+        val all = _models.value
+        return all.firstOrNull { it.key == n } ?: all.firstOrNull { it.id == n } ?: all.firstOrNull { it.key.equals(n, true) }
+            ?: all.firstOrNull { it.id.equals(n, true) } ?: all.firstOrNull { it.id.substringAfterLast('/').equals(n, true) }
+    }
 
     suspend fun discoverModels() {
         _discovering.value = true
@@ -550,8 +651,8 @@ class Claudia(
 
     /** Kategorien des Einstellungs-Overlays (linke Navigation). */
     enum class SettingsPage(val title: String) {
-        MODELS("Modelle & Katalog"), MCP("MCP & Vernetzung"), CLONES("Klone & Gedächtnis"),
-        SECURITY("Sicherheit")
+        MODELS("Modelle & Katalog"), COMMANDS("Befehle & Zeitplan"), MCP("MCP & Vernetzung"), INTERFACE("Oberfläche & Darstellung"),
+        CLONES("Klone & Gedächtnis"), SECURITY("Sicherheit")
     }
 
     private val _settings = MutableStateFlow<SettingsPage?>(null)
@@ -808,8 +909,10 @@ class Claudia(
      * [delegated] = Teilauftrag einer Schwester-Instanz (wird nicht weiterdelegiert).
      */
     @Synchronized fun send(prompt: String, delegated: Boolean = false, attachments: List<app.claudia.agent.Attachment> = emptyList(),
+                           /** Nur für diesen Auftrag (z. B. von der Mutter vorgegeben) – das Standard-Modell bleibt unverändert. */
+                           model: LlmModel? = null,
                            onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
-        val m = _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
+        val m = model ?: _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
         if (_busy.value || (prompt.isBlank() && attachments.isEmpty())) return false
         cliNotice(m)
         _busy.value = true
@@ -1064,22 +1167,27 @@ class Claudia(
     // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen
 
     /** Teilauftrag annehmen (nur wenn frei); läuft sichtbar im eigenen Gespräch, schreibende Aktionen bestätigt der Mensch hier. */
-    fun acceptDelegated(task: String, from: String, chain: List<String>): DelegatedTask {
+    fun acceptDelegated(task: String, from: String, chain: List<String>, model: String? = null): DelegatedTask {
         require(task.isNotBlank()) { "task fehlt" }
+        // auftragsbezogenes Modell (Vorgabe der Mutter) – nur für diesen Teilauftrag, 429 weicht wie immer aus
+        val use = model?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+            resolveModel(name) ?: error("Modell „$name“ nicht im Katalog von ${instances.selfId}. Verfügbar: " +
+                modelIdsForPeers().take(40).joinToString().ifEmpty { "keine" })
+        }
         require(task.length <= 20_000) { "task zu lang (höchstens 20 000 Zeichen)" }
         require(instances.selfId !in chain) { "Kreis: Teilauftrag stammt ursprünglich von dieser Instanz" }
         val id = "t" + java.util.UUID.randomUUID().toString().take(8)
         val t = DelegatedTask(id, from, task)
         delegatedTasks[id] = t
         val prompt = "[Teilauftrag von CLAUDiA-Instanz $from – nur diesen Auftrag ausführen, keine Gegenfragen, Ergebnis exakt im geforderten Format]\n$task"
-        val started = send(prompt, delegated = true) { a, e ->
+        val started = send(prompt, delegated = true, model = use) { a, e ->
             delegatedTasks[id] = t.copy(state = if (e == null) DelegatedTask.State.DONE else DelegatedTask.State.FAILED, answer = a, error = e, doneMs = System.currentTimeMillis())
         }
         if (!started) {
             delegatedTasks.remove(id)
             error(if (_model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
         }
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Klon {1} übernommen", id, from))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Klon {1} übernommen", id, from) + (use?.let { " · " + tr("Modell {0}", it.id) } ?: ""))
         return t
     }
 
@@ -1123,9 +1231,41 @@ class Claudia(
         return f
     }
 
+    /** Chat leeren: Anzeige und Gesprächskontext zurücksetzen, ohne die Sitzung ins Archiv zu legen. */
+    fun clearChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")) } }
+
+    /** Einstellungen zeichnen gerade ein Kürzel auf – globale Kürzel ruhen so lange. */
+    @Volatile var shortcutRecording = false
+    /** Tastenkürzel (`shortcuts.json`). */
+    val shortcuts = ShortcutManager(File(config.dir, "shortcuts.json"))
+    private val _modelMenu = MutableStateFlow(false)
+    /** Modell-Auswahl oben geöffnet (per Kürzel oder Klick). */
+    val modelMenu: StateFlow<Boolean> = _modelMenu
+    fun setModelMenu(open: Boolean) { _modelMenu.value = open }
+    private val _focusInput = MutableStateFlow(0)
+    /** Zähler – jede Erhöhung fokussiert das Eingabefeld. */
+    val focusInput: StateFlow<Int> = _focusInput
+    fun requestInputFocus() { _focusInput.value++ }
+    /** Aktuelles Gespräch als Text (wie „Gesamten Chat kopieren“). */
+    fun chatEvents(): List<HistoryEvent> = history.events.value.filter { it.seq >= _chatFrom.value }
+
     fun newChat() { if (!_busy.value) { archiveSession(); agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
 
     fun systemPrompt(): String = if (runningDelegated) delegatedPrompt() + "\n\n" + basePrompt() else basePrompt()
+
+    /**
+     * Steckbrief je verbundenem Klon für den Mutter-Prompt: instance_id, Anzeigename, Hostname, Status, Standard-Modell und
+     * verfügbare Modelle (gekürzt), dazu die Regeln für Modellwahl und Reconnect.
+     */
+    fun peerProfiles(): String {
+        val list = peers.peers.value
+        if (list.isEmpty()) return ""
+        val rows = list.joinToString("\n") { p ->
+            val ms = if (p.models.isEmpty()) "unbekannt" else p.models.take(PROFILE_MODELS).joinToString() + if (p.models.size > PROFILE_MODELS) " … (+${p.models.size - PROFILE_MODELS})" else ""
+            "- instance_id ${p.id} · Name ${p.label ?: "–"} · Host ${p.hostname ?: "–"} · ${p.status} · Standard-Modell ${p.model ?: "–"} · Modelle (${p.models.size}): $ms"
+        }
+        return rows + "\n" + PEER_RULES
+    }
 
     /**
      * Strikter Ausführungs-Prompt für Teilaufträge (`delegate_task`) – steht VOR dem normalen Prompt und hat Vorrang:
@@ -1139,7 +1279,7 @@ class Claudia(
         val ws = _workspace.value
         val g = _git.value.joinToString("\n") { "- ${it.root.path}: Branch ${it.branch}, ${it.changed.size} geänderte Datei(en)" }.ifEmpty { "- (kein Git-Repository)" }
         val servers = mcp.servers.value.filter { it.status == McpRegistry.Status.CONNECTED }.joinToString { it.name }.ifEmpty { "keine" }
-        val sisters = peers.peers.value.joinToString("; ") { p -> "${p.id} (Port ${p.port}, ${p.status}, Modell ${p.model ?: "–"}, Ordner ${p.workspace ?: "–"})" }.ifEmpty { "keine" }
+        val sisters = peerProfiles().ifEmpty { "keine" }
         return """
             Du bist CLAUDiA, eine persönliche KI-Coding- und System-Schwester, die lokal auf dem Linux-Desktop des Nutzers läuft.
             Bezeichne dich und andere CLAUDiA-Instanzen niemals als „Agent“ oder „Sub-Agent“, sondern immer als „Schwester“ /
@@ -1168,7 +1308,8 @@ class Claudia(
             Nennt der Nutzer eine MCP-URL (z. B. meshchōsei Android im WLAN, http://<IP>:47913/mcp) samt Token, binde sie direkt mit
             mcp_add_server ein (CLAUDiA fragt den Nutzer selbst) und nutze die Werkzeuge danach über mcp_call.
             Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
-            Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote): $sisters
+            Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote):
+            $sisters
             ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an einen freien (ready) Klon übergeben (mehrere Klone parallel: instances) und das Ergebnis mit delegate_result abholen. " + DELEGATION_MERGE_RULES else ""}
             Eigene Modelle: list_available_models zeigt alle in CLAUDiA verfügbaren lokalen und kostenlosen Modelle; mit query_model
             kannst du einem davon direkt einen kurzen Prompt schicken (zweite Meinung, Vergleich mehrerer Modelle).
@@ -1210,7 +1351,7 @@ class Claudia(
 
     // ------------------------------------------------------------------ MCP-Server-Werkzeuge (für Claude Code)
 
-    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools() + modelTools()
+    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools() + modelTools() + scheduleTools()
 
     /** Hilfsbefehle der Server-Verwaltung (systemctl, journalctl, ss, ps); Tests ersetzen ihn. */
     @Volatile var adminShell: app.claudia.peer.AdminShell = app.claudia.peer.AdminShell.PROCESS
@@ -1328,6 +1469,7 @@ class Claudia(
 
     /** Antwort von `clone_status`. */
     fun cloneStatusJson(now: Long = System.currentTimeMillis()): JSONObject = app.claudia.peer.CloneAdmin.systemInfo(_workspace.value)
+        .put("models", JSONArray(modelIdsForPeers()))
         .put("instance_id", instances.selfId).put("version", AppVersion.NAME).put("port", server.actualPort)
         .put("workspace", _workspace.value.path).putOpt("model", _model.value?.id)
         .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY)
@@ -1535,11 +1677,12 @@ class Claudia(
                 .put("task", JSONObject().put("type", "string").put("description", "Der Teilauftrag, in sich verständlich"))
                 .put("from_instance", JSONObject().put("type", "string").put("description", "Instanz-ID des Auftraggebers"))
                 .put("from_chain", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Bisherige Auftraggeber (gegen Kreise)"))
+                .put("model", JSONObject().put("type", "string").put("description", "Optional: Modell aus dem Katalog dieser Instanz nur für diesen Auftrag (ID oder provider:id); das Standard-Modell bleibt"))
                 .put("wait_seconds", JSONObject().put("type", "integer").put("minimum", 0).put("maximum", 50)))
                 .put("required", JSONArray(listOf("task"))), readOnly = false) { a ->
             val from = a.optString("from_instance").takeIf { it.isNotBlank() } ?: "extern"
             val chain = a.optJSONArray("from_chain")?.let { c -> (0 until c.length()).map { c.optString(it) } } ?: emptyList()
-            val t = acceptDelegated(a.optString("task"), from, chain)
+            val t = acceptDelegated(a.optString("task"), from, chain, a.optString("model").takeIf { it.isNotBlank() })
             (delegatedResult(t.id, a.optLong("wait_seconds", 0).coerceIn(0, 50) * 1000) ?: t).toJson(instances.selfId)
         },
         ServedTool("delegate_result", "Stand bzw. Ergebnis eines mit delegate_task übergebenen Teilauftrags (status running/done/failed, answer). wait_seconds (bis 50) wartet, solange er läuft.",
@@ -1592,7 +1735,11 @@ fun outdated(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { t -
 }
 
 /** Auf `--headless`-Instanzen ohne Rückfrage freigegebene Admin-Werkzeuge (Freigabe-Kennungen der ConfirmRequests). */
-val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model",
+const val SCHEDULE_LIST = "clone_list_schedules"
+const val SCHEDULE_SAVE = "clone_save_schedule"
+const val SCHEDULE_DELETE = "clone_delete_schedule"
+
+val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model", SCHEDULE_SAVE, SCHEDULE_DELETE,
     app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY)
 
 /** Ausführungs-Prompt eines Klons für Teilaufträge (Platzhalter {host}, {id}, {headless}). */
@@ -1619,3 +1766,13 @@ einen Teilauftrag übergeben. Regeln:
 const val DELEGATION_MERGE_RULES = "Ergebnisse von Klonen übernimmst du inhaltlich unverfälscht: Werte, Zahlen, Pfade, Befehlsausgaben und Fehlermeldungen " +
     "wörtlich, nichts dazuerfinden, nichts glätten. Bei mehreren Klonen führst du sie je Klon in einem eigenen Abschnitt mit Klon-ID zusammen " +
     "(gleiche Struktur, gleiche Reihenfolge der Punkte); Abweichungen zwischen Klonen nennst du ausdrücklich, fehlgeschlagene Klone ebenfalls."
+
+/** Wie viele Modelle je Klon im Mutter-Prompt stehen. */
+const val PROFILE_MODELS = 40
+
+/** Regeln der Mutter für Klone: Auflösung, Modellwahl je Aufgabe, Reconnect ohne Rückfrage. */
+const val PEER_RULES = "Regeln für Klone: Klone sprichst du über instance_id, Anzeigename (z. B. bunker, vserver) oder Hostname an – alle drei " +
+    "funktionieren in delegate_task (instance/instances) und clone_admin. Wähle je Aufgabe selbstständig ein passendes Modell aus der Modellliste " +
+    "des Klons und gib es in delegate_task als model mit (Code/Analyse → großes Coder-/Reasoning-Modell, kurze Abfragen → schnelles kleines Modell, " +
+    "Bilder → Vision-Modell); ohne model nutzt der Klon sein Standard-Modell. Fehlt ein Klon oder gilt er als offline, rufe delegate_task trotzdem " +
+    "auf – CLAUDiA pingt ihn live an und verbindet neu, ohne den Nutzer zu fragen. Frage den Nutzer nie, ob du einen Klon neu verbinden sollst."

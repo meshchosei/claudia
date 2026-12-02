@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,6 +64,8 @@ const val SETTINGS_NAV_PREFIX = "Einstellungen: "
 /** Icon und Bauhaus-Farbe je Einstellungs-Kategorie. */
 fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when (p) {
     SettingsPage.MODELS -> Icons.Filled.Psychology to b.blue
+    SettingsPage.COMMANDS -> Icons.Filled.Schedule to b.blue
+    SettingsPage.INTERFACE -> Icons.Filled.Keyboard to b.yellow
     SettingsPage.MCP -> Icons.Filled.Hub to b.yellow
     SettingsPage.CLONES -> Icons.Filled.Dns to b.red
     SettingsPage.SECURITY -> Icons.Filled.Security to b.green
@@ -69,6 +73,8 @@ fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graph
 /** Untertitel je Kategorie (zweite Zeile im Menü). */
 fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.MODELS -> "Anbieter, Keys, Katalog, Erreichbarkeit"
+    SettingsPage.COMMANDS -> "Geplante Aufgaben, eigene /befehle"
+    SettingsPage.INTERFACE -> "Tastenkürzel"
     SettingsPage.MCP -> "Eingehender Server & externe Server"
     SettingsPage.CLONES -> "Klone, LAN, Gedächtnis, Setup"
     SettingsPage.SECURITY -> "Freigaben & Regeln"
@@ -245,7 +251,7 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { runCatching { focus.requestFocus() } }
         // Tasten-Handler VOR focusable(): sonst liegt er unterhalb des fokussierten Knotens und bekommt Esc nie
-        .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeSettings(); true } else false }
+        .onPreviewKeyEvent { e -> if (!app.shortcutRecording && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeSettings(); true } else false }
         .focusRequester(focus).focusable()
         .semantics { contentDescription = SETTINGS_LAYER }) {
         // Kopfzeile
@@ -279,6 +285,8 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                     CompositionLocalProvider(LocalCardSection provides true) {
                         when (page) {
                             SettingsPage.MODELS -> ModelNotesCard(app)
+                            SettingsPage.COMMANDS -> CommandsPage(app)
+                            SettingsPage.INTERFACE -> InterfacePage(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
                             SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app); SetupSection(app) }
                             SettingsPage.SECURITY -> SecuritySection(app)

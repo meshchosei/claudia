@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
+import app.claudia.KeyCombo
+import app.claudia.ShortcutAction
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -40,32 +42,60 @@ enum class Shortcut(val keys: String, val action: String) {
 
 /**
  * Globale Kürzel auswerten; true = verbraucht. [pickFolder] = Ordnerwahl (null = Strg+O nicht verfügbar).
- * Esc schließt zuerst das oberste Overlay (Editor → Admin → Hilfe → Einstellungen), erst danach bricht es eine laufende
- * Antwort ab. `Strg+,` bleibt als stiller Zweitweg für die Einstellungen.
+ * Esc schließt zuerst das oberste Overlay (Editor → Admin → Hilfe → Einstellungen); danach greifen die belegbaren Kürzel
+ * des [app.claudia.ShortcutManager] (u. a. „Laufende Antwort abbrechen“ = Esc). Fest und still bleiben F2 (Einstellungen
+ * auf/zu), Strg+O (Ordner) und Strg+R (Modelle neu laden).
  */
 fun handleShortcut(app: Claudia, e: KeyEvent, pickFolder: (() -> File?)? = null): Boolean =
-    e.type == KeyEventType.KeyDown && handleShortcut(app, e.key, e.isCtrlPressed || e.isMetaPressed, e.isAltPressed, e.isShiftPressed, pickFolder)
+    e.type == KeyEventType.KeyDown && handleShortcut(app, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed, pickFolder, meta = e.isMetaPressed)
 
 /** Dieselbe Auswertung ohne Ereignis-Objekt (Taste + Modifikatoren) – auch für Tests. */
-fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, pickFolder: (() -> File?)? = null): Boolean {
-    val plain = !ctrl && !alt && !shift
+fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, pickFolder: (() -> File?)? = null,
+                   meta: Boolean = false): Boolean {
+    if (app.shortcutRecording) return false                     // Einstellungen zeichnen gerade ein Kürzel auf
+    val plain = !ctrl && !alt && !shift && !meta
+    if (plain && key == Key.Escape) when {
+        app.editing.value != null -> { app.closeConfig(); return true }
+        app.admin.value != null -> { app.closeAdmin(); return true }
+        app.help.value -> { app.closeHelp(); return true }
+        app.settings.value != null -> { app.closeSettings(); return true }
+    }
+    val name = keyName(key)
+    if (name != null) app.shortcuts.match(KeyCombo(name, ctrl, meta, alt, shift))?.let { if (perform(app, it)) return true }
+    val cmd = (ctrl || meta) && !alt && !shift
     return when {
-        plain && key == Key.F1 -> { if (app.help.value) app.closeHelp() else app.openHelp(); true }
         plain && key == Key.F2 -> { if (app.settings.value != null) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
-        ctrl && key == Key.Comma -> { app.closeHelp(); app.openSettings(); true }
-        ctrl && !shift && key == Key.N -> { if (!app.busy.value) app.newChat(); true }
-        ctrl && !shift && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
-        ctrl && !shift && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }
-        key == Key.Escape -> when {
-            app.editing.value != null -> { app.closeConfig(); true }
-            app.admin.value != null -> { app.closeAdmin(); true }
-            app.help.value -> { app.closeHelp(); true }
-            app.settings.value != null -> { app.closeSettings(); true }
-            app.busy.value -> { app.stop(); true }
-            else -> false
-        }
+        cmd && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
+        cmd && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }
         else -> false
     }
+}
+
+/** Aktion ausführen; false = gerade nichts zu tun (Taste bleibt frei, z. B. Esc ohne laufende Antwort). */
+fun perform(app: Claudia, a: ShortcutAction): Boolean = when (a) {
+    ShortcutAction.NEW_CHAT -> { if (!app.busy.value) app.newChat(); true }
+    ShortcutAction.CLEAR_CHAT -> { if (!app.busy.value) app.clearChat(); true }
+    ShortcutAction.CANCEL -> if (app.busy.value) { app.stop(); true } else false
+    ShortcutAction.MODEL_PICKER -> { app.setModelMenu(true); true }
+    ShortcutAction.SETTINGS -> { app.closeHelp(); app.openSettings(); true }
+    ShortcutAction.HELP -> { if (app.help.value) app.closeHelp() else app.openHelp(); true }
+    ShortcutAction.COPY_CHAT -> { copy(transcript(app.chatEvents())); true }
+    ShortcutAction.FOCUS_INPUT -> { app.closeHelp(); app.closeSettings(); app.requestInputFocus(); true }
+    ShortcutAction.SCHEDULE -> { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS); true }
+}
+
+/** Compose-Taste → feste Schreibweise des [KeyCombo] (null = nicht belegbar, z. B. reine Modifikatoren). */
+fun keyName(k: Key): String? = KEY_NAMES[k]
+
+private val KEY_NAMES: Map<Key, String> = buildMap {
+    listOf(Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M, Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S,
+        Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z).forEachIndexed { i, k -> put(k, ('A' + i).toString()) }
+    listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine).forEachIndexed { i, k -> put(k, i.toString()) }
+    listOf(Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9, Key.F10, Key.F11, Key.F12).forEachIndexed { i, k -> put(k, "F${i + 1}") }
+    put(Key.Escape, "Esc"); put(Key.Comma, "Comma"); put(Key.Period, "Period"); put(Key.Slash, "Slash"); put(Key.Minus, "Minus"); put(Key.Equals, "Equals")
+    put(Key.Enter, "Enter"); put(Key.Spacebar, "Space"); put(Key.Tab, "Tab"); put(Key.Delete, "Delete"); put(Key.Backspace, "Backspace")
+    put(Key.PageUp, "PageUp"); put(Key.PageDown, "PageDown"); put(Key.MoveHome, "Home"); put(Key.MoveEnd, "End"); put(Key.Insert, "Insert")
+    put(Key.DirectionUp, "Up"); put(Key.DirectionDown, "Down"); put(Key.DirectionLeft, "Left"); put(Key.DirectionRight, "Right")
 }
 
 /** Dezente Tasten-Marke im Knopf, z. B. `F1` oder `Strg+N`: kleine Festbreitenschrift mit feinem Rahmen in [color]. */

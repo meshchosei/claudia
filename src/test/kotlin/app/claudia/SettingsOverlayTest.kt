@@ -96,7 +96,7 @@ class SettingsOverlayTest {
         onNodeWithContentDescription(SECTION_PREFIX + "ARBEITSORDNER").assertDoesNotExist()   // Arbeitsordner nur im Cockpit
         onNodeWithText("sudo, su, pkexec, doas – jeder Aufruf", substring = true).assertExists()
         // nur vier Kategorien: Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
-        assertEquals(listOf("Modelle & Katalog", "MCP & Vernetzung", "Klone & Gedächtnis", "Sicherheit"), SettingsPage.values().map { it.title })
+        assertEquals(listOf("Modelle & Katalog", "Befehle & Zeitplan", "MCP & Vernetzung", "Oberfläche & Darstellung", "Klone & Gedächtnis", "Sicherheit"), SettingsPage.values().map { it.title })
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Darstellung & Sprache").assertDoesNotExist()
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").assertDoesNotExist()
         onNodeWithText("DESIGN").assertDoesNotExist()

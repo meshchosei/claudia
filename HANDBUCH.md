@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.5 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -11,6 +11,7 @@ eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit S
 3. Kommandozeile
 4. Die Oberfläche
 5. Tastenkürzel
+5a. Zeitplan (Automationen)
 6. Eigene /slash-Befehle
 7. Eingebaute Hilfe
 8. Modelle und Kataloge
@@ -44,7 +45,7 @@ eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit S
 
 ```bash
 su -
-dpkg -i claudia_0.5_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.9_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 
@@ -53,7 +54,7 @@ exit
 - Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
 - Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
 - Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
-- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v0.5`, Banner, Disclaimer): CLAUDiA kann
+- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v0.9`, Banner, Disclaimer): CLAUDiA kann
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → „Disclaimer erneut anzeigen“.
@@ -96,7 +97,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.5`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9`.
 
 ## 4. Die Oberfläche
 
@@ -148,20 +149,66 @@ Verbesserungsvorschlag lässt sich übernehmen.
 
 ## 5. Tastenkürzel
 
-Jede Hauptaktion hat ein Kürzel; es erscheint im Tooltip des zugehörigen Knopfs. Die Kürzel wirken im ganzen Fenster.
+Kürzel wirken still im ganzen Fenster – sie stehen nicht auf Knöpfen und Menüs. Die wichtigsten Aktionen sind frei
+belegbar unter **Einstellungen → Oberfläche & Darstellung → Tastenkürzel** (gespeichert in `~/.config/claudia/shortcuts.json`):
 
-| Taste | Wirkung | Knopf |
+| Aktion | Linux / Windows | macOS |
 |---|---|---|
-| `F1` | Hilfe / Handbuch öffnen bzw. schließen | „? Hilfe“ oben rechts |
-| `F2` | Einstellungen öffnen bzw. schließen | „Einstellungen“ im Cockpit |
-| `Strg+N` | Neuer Chat (Gespräch leeren, alte Sitzung ins Archiv) | Papierkorb in der GESPRÄCH-Leiste |
-| `Strg+O` | Arbeitsordner wechseln | „Ordner wechseln …“ in ARBEITSORDNER & GIT |
-| `Strg+R` | Modelle neu laden | „↻ Modelle“ oben rechts |
-| `Esc` | oberstes Overlay schließen (Editor → Admin → Hilfe → Einstellungen); ist keins offen: laufende Generierung abbrechen | – |
-| `Strg+Enter` | Nachricht senden | „Senden“ |
-| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle | – |
+| Neuer Chat (alte Sitzung ins Archiv) | `Strg+N` | `⌘+N` |
+| Chat leeren (ohne Archiv) | `Strg+L` | `⌘+L` |
+| Laufende Antwort abbrechen | `Esc` | `Esc` |
+| Modell-Auswahl öffnen | `Strg+M` | `⌘+Umschalt+M` |
+| Einstellungen öffnen | `Strg+,` | `⌘+,` |
+| Handbuch / Hilfe öffnen bzw. schließen | `F1` | `F1` |
+| Gesamten Chat kopieren | `Strg+Umschalt+C` | `⌘+Umschalt+C` |
+| Eingabefeld fokussieren | `Strg+I` | `⌘+I` |
+| Zeitplan öffnen | `Strg+Umschalt+S` | `⌘+Umschalt+S` |
+
+Oben im Kürzel-Bereich schaltet ein Klick zwischen **Linux / Windows (Ctrl)**, **macOS (Meta/Cmd)** und **Individuell**;
+**Auf Standard zurücksetzen** stellt die Vorgabe des Betriebssystems wieder her. Eigene Kombination: auf das Tastenfeld der
+Aktion klicken („Taste drücken …“) und die neue Kombination drücken – das schaltet auf „Individuell“. Ohne `Strg`, `⌘` oder
+`Alt` sind nur F-Tasten und `Esc` erlaubt. Ist eine Kombination doppelt belegt, steht darunter rot **„Doppelt belegt mit: …“**
+(es gilt die obere Aktion der Liste).
+
+Fest und nicht belegbar:
+
+| Taste | Wirkung |
+|---|---|
+| `F2` | Einstellungen öffnen bzw. schließen |
+| `Strg+O` | Arbeitsordner wechseln |
+| `Strg+R` | Modelle neu laden |
+| `Esc` | zuerst das oberste Overlay schließen (Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |
+| `Strg+Enter` | Nachricht senden |
+| `Bild↑` / `Bild↓` | Gespräch seitenweise scrollen |
+| `Pos1` / `Ende` | an den Anfang / das Ende des Gesprächs (bei leerem Eingabefeld, sonst mit `Strg`) |
+| `↑` / `↓` | Gespräch zeilenweise scrollen (bei leerem Eingabefeld) |
+| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
 | `Strg+S` | Editor: speichern |
 | `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
+
+**Gespräch:** rechts an der Nachrichtenliste ein greifbarer Scrollbalken; Text lässt sich mit der Maus über mehrere
+Nachrichten hinweg markieren und kopieren; **„Gesamten Chat kopieren“** oben rechts kopiert das ganze Gespräch.
+
+**Modell-Menüs** (oben im Hauptfenster und im Klon-Admin, Tab 4): nach Anbietern gruppiert, je Gruppe A–Z, begrenzte Höhe
+mit Scrollbalken; am unteren Rand ein 40-dp-Suchfeld **„Modell oder Anbieter suchen …“** (mehrere Wörter = alle müssen
+passen, `×` leert).
+
+## 5a. Zeitplan (Automationen)
+
+**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: `⏰` oben rechts) – geplante Aufgaben anlegen, bearbeiten,
+aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
+`~/.config/claudia/schedules.json` (0600, mit `last_run_date` und dem letzten Ergebnis).
+
+- **Name** und **Prompt**, z. B. „Wie ist das Wetter in Shanghai?“.
+- **Ziel-Instanz:** `Mutter (lokal)` oder ein verbundener Klon (Anzeigename wie `bunker`/`vserver`, Hostname oder ID) –
+  dann läuft der Prompt dort per `delegate_task`.
+- **Zeitmodus:** **Feste Uhrzeit** `HH:MM` (verpasst, z. B. weil CLAUDiA beschäftigt war, wird bis zu 2 Stunden danach
+  nachgeholt) oder **Zeitbereich** `HH:MM – HH:MM` (läuft einmal, sobald CLAUDiA im Bereich frei ist).
+- **Tage:** `Täglich`, `Mo–Fr` oder `Sa–So`. Jede Aufgabe läuft höchstens einmal pro Tag; „▶ Jetzt ausführen“ zählt nicht.
+- Ergebnisse stehen im Verlauf mit **`[Zeitplan · Name]`** und Zeitstempel.
+- Der Zeitplaner läuft auch im `--headless`-Modus. Die Mutter verwaltet die Zeitpläne eines Klons über die MCP-Werkzeuge
+  `clone_list_schedules`, `clone_save_schedule` und `clone_delete_schedule` (auf Headless-Klonen ohne GUI-Rückfrage,
+  abschaltbar mit `headless_admin=off`). Abgesicherte Klone haben keinen eigenen Zeitplan.
 
 ## 6. Eigene /slash-Befehle
 
@@ -410,6 +457,18 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
 **Auf einem Rechner** tragen sich Instanzen mit Port und Token in `~/.config/claudia/instances/` ein und begrüßen sich per
 `claudia_hello`; größere Teilaufgaben gibt die Schwester mit `delegate_task` an einen freien Klon.
 
+**Arbeitsteilung mit `delegate_task`:**
+- Klone lassen sich über **Instanz-ID, Anzeigename (`bunker`, `vserver`) oder Hostname** ansprechen – in `delegate_task`
+  (`instance`, mehrere parallel mit `instances` oder „alle“) und `clone_admin` (auch `action=models` und `action=set_model`).
+- Im Handshake meldet jeder Klon Hostname und Modellkatalog. Die Mutter kennt so je Klon instance_id, Name, Host,
+  Standard-Modell und verfügbare Modelle und wählt je Aufgabe selbst ein passendes Modell (`model`). Der Klon nutzt es nur
+  für diesen Auftrag, sein Standard-Modell bleibt; bei HTTP 429 weicht er wie gewohnt aus.
+- Fehlt ein Klon in der Liste (offline gemeldet), pingt die Mutter ihn vor dem Auftrag live an und verbindet neu – ohne
+  Rückfrage.
+- Der Klon arbeitet einen Teilauftrag im strikten **Ausführungsmodus** ab: nur dieser Auftrag, auf seinem eigenen Host,
+  zuerst mit seinen lokalen Werkzeugen, keine Gegenfragen, knappes Ergebnis im geforderten Format. Die Mutter übernimmt
+  Ergebnisse wörtlich und führt mehrere Klone je Abschnitt zusammen.
+
 **LAN:** LAN-Modus („Einstellungen → Klone & Gedächtnis“) bindet den MCP-Server an alle Schnittstellen. Instanzen im
 LAN-Modus kündigen sich alle 10 s per UDP an (nie mit Token). Mit gleichem **Team-Secret** (mind. 8 Zeichen, daraus ein
 HMAC-Team-Token) koppeln sie automatisch.
@@ -448,7 +507,7 @@ Schlüssel erzeugt und einmal ausgegeben. Gebaut wird in einer temporären Arbei
 Umgebung und landet nie im `build/`-Ordner.
 
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
-(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.5`. Nach Ablauf antwortet er mit
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.9`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
@@ -509,12 +568,12 @@ bauen/aktualisieren“.
 ## 15a. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.5_amd64.deb` bzw. `claudia-headless_0.5_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9_amd64.deb` bzw. `claudia-headless_0.9_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.5_amd64.deb
+sudo dpkg -i claudia-headless_0.9_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -543,9 +602,9 @@ sudo systemctl enable --now claudia-headless
 - **Setup exportieren/importieren** („Klone & Gedächtnis → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Über CLAUDiA** (Knopf oben rechts): `v0.5 · Linux`, Lizenz MIT mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
+- **Über CLAUDiA** (Knopf oben rechts): `v0.9 · Linux`, Lizenz MIT mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md` und `LICENSE`), Repository https://github.com/meshchosei/claudia,
-  „Jetzt nach Updates suchen“ (Meldung „CLAUDiA v0.5 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund) und
+  „Jetzt nach Updates suchen“ (Meldung „CLAUDiA v0.9 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund) und
   „Disclaimer erneut anzeigen“.
 - **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 - **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.
@@ -569,6 +628,8 @@ sudo systemctl enable --now claudia-headless
 | `~/.config/claudia/remotes.json` | Remote- und Tunnel-Klone (0600) |
 | `~/.config/claudia/secure_clones.json` | gebaute abgesicherte Klone mit Schlüssel (0600) |
 | `~/.config/claudia/instances/` | laufende Instanzen auf diesem Rechner |
+| `~/.config/claudia/shortcuts.json` | Tastenkürzel (Vorgabe bzw. eigene Belegung) |
+| `~/.config/claudia/schedules.json` | Zeitplan / Automationen (0600) |
 | `~/.local/state/claudia/mother.lock` | Mutter-Sperre |
 | `~/.local/share/claudia/history/` | Sitzungsarchiv |
 | `~/.cache/claudia/scratch/` | Scratch-Ordner der Schwester |
@@ -594,10 +655,10 @@ sudo systemctl enable --now claudia-headless
 ```bash
 ./gradlew test                    # Unit-Tests
 ./gradlew run                     # starten
-./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.5_amd64.deb
+./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.5_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

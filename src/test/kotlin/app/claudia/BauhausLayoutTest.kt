@@ -133,7 +133,7 @@ class BauhausLayoutTest {
         assertTrue("keine Überlappung mit dem Cockpit: $layer / $side", layer.right <= side.left)
         // farbige Icons vor den vier Kategorien
         Claudia.SettingsPage.entries.forEach { onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_ICON + it.name).assertExists() }
-        assertEquals(listOf(BauhausDark.blue, BauhausDark.yellow, BauhausDark.red, BauhausDark.green),
+        assertEquals(listOf(BauhausDark.blue, BauhausDark.blue, BauhausDark.yellow, BauhausDark.yellow, BauhausDark.red, BauhausDark.green),
             Claudia.SettingsPage.entries.map { app.claudia.ui.settingsNavIcon(it, BauhausDark).second })
     }
     /** meshchōsei-Menü: zweizeilige Einträge mit Icon, ruhiger Fuß ohne Rahmen und Zierlinien, ruhige Knöpfe in Dialogen. */

@@ -683,7 +683,7 @@ private fun isLocalModel(m: JSONObject): Boolean = if (m.has("local")) m.optBool
  */
 fun cloneModelGroups(models: List<JSONObject>, query: String = ""): List<Pair<String, List<JSONObject>>> {
     val q = query.trim().lowercase()
-    return models.filter { q.isEmpty() || it.optString("id").lowercase().contains(q) || it.optString("provider").lowercase().contains(q) }
+    return models.filter { q.isEmpty() || modelMatches(it.optString("id"), it.optString("provider"), q) }
         .groupBy { it.optString("provider").ifBlank { "?" } }
         .toList()
         .sortedWith(compareBy<Pair<String, List<JSONObject>>>({ (_, l) -> if (l.any(::isLocalModel)) 0 else 1 }, { it.first.lowercase() }))
@@ -740,11 +740,9 @@ private fun ModelSection(app: Claudia, p: Peer) {
                     modifier = Modifier.widthIn(min = fieldWidth, max = 640.dp)) {
                     // wie oben im Hauptfenster: Suchfeld, nach Anbietern gruppiert (lokal zuerst), je Gruppe A–Z,
                     // begrenzte Höhe mit sichtbarem Scrollbalken – alle Modelle erreichbar; beim Öffnen steht das aktive im Blick
-                    CompactField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).semantics { contentDescription = MODEL_FILTER },
-                        singleLine = true, placeholder = { Text(tr("Modell suchen …"), fontSize = 12.sp) })
                     val groups = cloneModelGroups(models, query)
                     LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); activeY?.let { y -> menuScroll.scrollTo((y - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue)) } }
-                    val maxH = minOf(MODEL_MENU_MAX_HEIGHT, (below - 56.dp).coerceAtLeast(140.dp))
+                    val maxH = minOf(MODEL_MENU_MAX_HEIGHT, (below - 56.dp - MODEL_SEARCH_HEIGHT).coerceAtLeast(140.dp))
                     Box(Modifier.heightIn(max = maxH).semantics { contentDescription = MODEL_MENU_BOX }) {
                         Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = CLONE_MODEL_MENU }) {
                             groups.forEachIndexed { gi, (title, list) ->
@@ -777,6 +775,8 @@ private fun ModelSection(app: Claudia, p: Peer) {
                             }
                         }
                     }
+                    // unten: kompaktes 40-dp-Suchfeld wie im Hauptfenster
+                    ModelSearchField(query, { query = it }, MODEL_FILTER)
                 }
             }
             Text(tr("{0} Modelle", models.size), fontSize = 11.sp, color = b.muted)

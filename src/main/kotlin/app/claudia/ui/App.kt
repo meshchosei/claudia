@@ -27,6 +27,12 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.luminance
@@ -190,7 +196,8 @@ private fun TopBar(app: Claudia) {
     val discovering by app.discovering.collectAsState()
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
-    var open by remember { mutableStateOf(false) }
+    val open by app.modelMenu.collectAsState()
+    var query by remember { mutableStateOf("") }
     var about by remember { mutableStateOf(false) }
     val menuScroll = rememberScrollState()
     // Koordinaten des aktiven Eintrags und des Menü-Sichtfensters → beim Öffnen dorthin scrollen
@@ -209,7 +216,7 @@ private fun TopBar(app: Claudia) {
         Spacer(Modifier.width(24.dp))
         // Modell-Leiste: kompakt (340–500 dp) auf eigener Fläche – innen hell bzw. dunkel lesbar wie bisher
         Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { app.setModelMenu(true) }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
@@ -219,7 +226,7 @@ private fun TopBar(app: Claudia) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
-            DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
+            DropdownMenu(open, { app.setModelMenu(false); query = "" }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
               // Position bleibt über das Schließen hinaus erhalten, beim Öffnen steht das aktive Modell im Blick
               LaunchedEffect(Unit) {
@@ -232,7 +239,8 @@ private fun TopBar(app: Claudia) {
               }
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                ModelGroups(models, down, excluded).forEachIndexed { gi, (title, list) ->
+                val groups = ModelGroups(filterModels(models, query), down, excluded)
+                groups.forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
                         // Zweizeilig: 1. vollständiger Name (bricht weich um, nie abgeschnitten), 2. Anbieter · Zugang · alle Kennzeichen
@@ -243,10 +251,11 @@ private fun TopBar(app: Claudia) {
                                     color = if (m.key in down) b.muted else Color.Unspecified, softWrap = true)
                                 ModelInfoRow(m)
                             }
-                        }, onClick = { app.selectModel(m); open = false })
+                        }, onClick = { app.selectModel(m); app.setModelMenu(false); query = "" })
                     }
                 }
-                if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { open = false })
+                if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) })
+                else if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
                }
                Box(Modifier.matchParentSize()) {
                    // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
@@ -257,6 +266,8 @@ private fun TopBar(app: Claudia) {
                    }
                }
               }
+              // unten: kompaktes Suchfeld
+              ModelSearchField(query, { query = it }, MODEL_SEARCH)
             }
         }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
@@ -266,6 +277,8 @@ private fun TopBar(app: Claudia) {
             // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
             QuietButton(tr("? Hilfe"), HELP_BUTTON, Shortcut.HELP.keys) { app.openHelp() }
             QuietButton(tr("Über"), ABOUT_BUTTON) { about = true }
+            // Schnellzugriff Zeitplan (Einstellungen → Befehle & Zeitplan)
+            QuietButton("⏰", SCHEDULE_BUTTON) { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS) }
         }
         if (about) AboutDialog(app) { about = false }
     }
@@ -282,6 +295,47 @@ private fun ModelInfoRow(m: LlmModel) {
         m.badges.forEach { badge -> Badge(badge) }
     }
 }
+
+/** Modell passt zur Suche (ID oder Anbieter, auch übersetzt; mehrere Wörter = alle müssen passen). */
+fun modelMatches(id: String, provider: String, query: String): Boolean {
+    val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return true
+    val hay = (id + " " + provider + " " + tr(provider)).lowercase()
+    return words.all { it in hay }
+}
+
+/** Modelle nach Suchtext filtern (für das Menü oben). */
+fun filterModels(models: List<LlmModel>, query: String): List<LlmModel> = models.filter { modelMatches(it.id, it.provider.label, query) }
+
+/**
+ * Kompaktes 40-dp-Suchfeld am unteren Rand eines Modell-Menüs: „Modell oder Anbieter suchen …“ und × zum Leeren.
+ * Fokussiert sich beim Öffnen, damit man gleich tippen kann.
+ */
+@Composable
+fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, modifier: Modifier = Modifier) {
+    val b = LocalBauhaus.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus() } }
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(MODEL_SEARCH_HEIGHT).border(1.dp, b.line, CALM_SHAPE)
+        .semantics { contentDescription = MODEL_SEARCH_BOX + desc }, verticalAlignment = Alignment.CenterVertically) {
+        Text("⌕", fontSize = 14.sp, color = b.muted, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            androidx.compose.foundation.text.BasicTextField(query, onChange, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = desc })
+            if (query.isEmpty()) Text(tr(MODEL_SEARCH_HINT), fontSize = 13.sp, color = b.muted)
+        }
+        if (query.isNotEmpty()) Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.clickable { onChange("") }
+            .semantics { contentDescription = MODEL_SEARCH_CLEAR + desc }.padding(horizontal = 10.dp))
+    }
+}
+val MODEL_SEARCH_HEIGHT = 40.dp
+const val MODEL_SEARCH_HINT = "Modell oder Anbieter suchen …"
+const val MODEL_SEARCH_BOX = "Suchleiste: "
+const val MODEL_SEARCH_CLEAR = "Suche leeren: "
+const val MODEL_SEARCH = "Modelle suchen"
+const val SCHEDULE_BUTTON = "Zeitplan öffnen"
 
 /** Kennungen der Kopfleiste (Tests, Barrierefreiheit). */
 const val TOP_BAR = "Kopfleiste"
@@ -421,6 +475,30 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val shown = events.filter { it.seq >= chatFrom }
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    val scroller = rememberCoroutineScope()
+    val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusTick by app.focusInput.collectAsState()
+    LaunchedEffect(focusTick) { if (focusTick > 0) runCatching { inputFocus.requestFocus() } }
+    /**
+     * Tastatur-Scrollen in der Nachrichtenliste: Bild↑/Bild↓ immer, Pos1/Ende mit Strg oder bei leerem Eingabefeld,
+     * ↑/↓ bei leerem Eingabefeld (sonst bewegen sie den Cursor im Text).
+     */
+    fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown || !started || e.isAltPressed) return false
+        val empty = input.isEmpty()
+        val page = (list.layoutInfo.viewportSize.height * 0.85f).coerceAtLeast(120f)
+        val step: (suspend () -> Unit)? = when {
+            e.key == Key.PageUp -> { { list.animateScrollBy(-page) } }
+            e.key == Key.PageDown -> { { list.animateScrollBy(page) } }
+            e.key == Key.MoveHome && (empty || e.isCtrlPressed) -> { { list.scrollToItem(0) } }
+            e.key == Key.MoveEnd && (empty || e.isCtrlPressed) -> { { list.scrollToItem((shown.size - 1).coerceAtLeast(0)) } }
+            e.key == Key.DirectionUp && empty && !e.isCtrlPressed -> { { list.animateScrollBy(-CHAT_LINE_PX) } }
+            e.key == Key.DirectionDown && empty && !e.isCtrlPressed -> { { list.animateScrollBy(CHAT_LINE_PX) } }
+            else -> null
+        }
+        step?.let { scroller.launch { it() } }
+        return step != null
+    }
     val attached by app.attachments.collectAsState()
     var attachErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var dragOver by remember { mutableStateOf(false) }
@@ -437,6 +515,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         (v.dragData as? androidx.compose.ui.DragData.FilesList)?.let { addFiles(Attachments.filesFromDrop(it.readFiles())) }
     }
     Column(modifier.then(drop).border(if (dragOver) 2.dp else 1.dp, if (dragOver) b.yellow else b.line, Square).background(MaterialTheme.colorScheme.surface)
+        .onPreviewKeyEvent { scrollKey(it) }
         .semantics { contentDescription = CHAT_PANE }) {
         // Kartenkopf wie alle Karten: 4-dp-Farbbalken links, Titel in Textfarbe, Aktionen rechts
         val fg = MaterialTheme.colorScheme.onSurface
@@ -445,8 +524,18 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
           Row(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
-            SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
+            // „Gesamten Chat kopieren“ – beschriftet, oben rechts
+            val canCopy = shown.isNotEmpty()
+            Row(Modifier.padding(end = 6.dp).border(1.dp, b.line.copy(alpha = if (canCopy) 1f else 0.4f), CALM_SHAPE).clip(CALM_SHAPE)
+                .clickable(enabled = canCopy) { copyAll() }.semantics(mergeDescendants = true) {
+                    contentDescription = COPY_ALL
+                    if (!canCopy) disabled()
+                    role = androidx.compose.ui.semantics.Role.Button
+                }.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, null, tint = fg.copy(alpha = if (canCopy) 1f else 0.4f), modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(tr(COPY_ALL), fontSize = 11.sp, color = fg.copy(alpha = if (canCopy) 1f else 0.4f), maxLines = 1)
+            }
             SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { app.newChat() }
           }
         }
@@ -473,12 +562,18 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Rechtsklick: „Kopieren“ (Auswahl) mit Feedback, dazu „Ganzes Gespräch kopieren“ – erfasst auch weggescrollte Nachrichten,
             // die eine Auswahl in der LazyColumn nicht mehr enthält
             CopyContextMenu(onCopied = { copied.fire() }, extra = listOf(androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })) {
+                // eine durchgehende Auswahl über mehrere Nachrichten hinweg
                 SelectionContainer {
-                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
+                        .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(shown, key = { it.seq }) { e -> EventCard(e) { copied.fire() } }
                     }
                 }
             }
+            // gut sichtbarer, greifbarer Scrollbalken rechts an der Nachrichtenliste
+            androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(list),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp).semantics { contentDescription = CHAT_SCROLLBAR },
+                style = bauhausScrollbarStyle())
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(if (dragOver) b.yellow else b.line))
         if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
@@ -494,7 +589,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
             Box(Modifier.weight(1f)) {
                 // startet einzeilig (40 dp) und wächst bei mehrzeiligem Text bis 180 dp nach oben mit
-                CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).semantics { contentDescription = CHAT_INPUT }
+                CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).focusRequester(inputFocus).semantics { contentDescription = CHAT_INPUT }
                     .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
                     textStyle = LocalTextStyle.current.copy(fontSize = 14.sp), shape = Square, colors = fieldColors())
                 if (input.isEmpty()) Text(tr(INPUT_HINT), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
@@ -507,7 +602,11 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     }
 }
 
-const val COPY_ALL = "Alles kopieren"
+const val COPY_ALL = "Gesamten Chat kopieren"
+const val CHAT_SCROLLBAR = "Bildlaufleiste Gespräch"
+val CHAT_SCROLLBAR_WIDTH = 12.dp
+const val CHAT_LINE_PX = 60f
+const val CHAT_LIST = "Nachrichtenliste"
 const val CHAT_PANE = "Gespräch"
 const val ATTACH_BUTTON = "Dateien anhängen (Text, Code, Logs, Bilder)"
 const val DROP_HINT = "Dateien hier ablegen, um sie anzuhängen"

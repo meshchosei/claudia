@@ -294,14 +294,17 @@ class CloneAdminTool(private val net: PeerNetwork, private val isMother: () -> B
     override val name = "clone_admin"
     override val description = "Fern-Administration eines verbundenen Klons (Server): action=status (Hostname, OS, Uptime, CPU-Last, RAM, Platz, " +
         "Restlaufzeit des Schlüssels), action=exec (Administrationsbefehl auf dem Klon-Rechner, liefert exitCode/stdout/stderr), " +
-        "action=shutdown (Klon-Prozess sofort beenden)."
-    override val parameters = params("instance" to str("Klon-ID (siehe verbundene Klone)"), "action" to str("status, exec oder shutdown"),
+        "action=shutdown (Klon-Prozess sofort beenden), action=models (Modelle des Klons), action=set_model (Standard-Modell des Klons dauerhaft wechseln, model). " +
+        "instance: Instanz-ID, Anzeigename (z. B. bunker, vserver) oder Hostname."
+    override val parameters = params("instance" to str("Klon: ID, Anzeigename oder Hostname"), "action" to str("status, exec, shutdown, models oder set_model"),
+        "model" to str("Modell für set_model (ID oder provider:id)"),
         "command" to str("Befehl für exec"), "workdir" to str("Arbeitsordner für exec (optional)"), "timeout_seconds" to int("Zeitlimit für exec, Standard 60, höchstens 600"),
         required = listOf("instance", "action"))
 
     override fun confirmation(args: JSONObject): ConfirmRequest? = when (args.optString("action")) {
         "exec" -> ConfirmRequest(name, "Befehl auf Klon ${args.optString("instance")}: ${args.optString("command")}", args.optString("workdir"), critical = true)
         "shutdown" -> ConfirmRequest(name, "Klon ${args.optString("instance")} beenden", critical = true)
+        "set_model" -> ConfirmRequest(name, "Standard-Modell von Klon ${args.optString("instance")} wechseln: ${args.optString("model")}")
         else -> null
     }
 
@@ -316,7 +319,9 @@ class CloneAdminTool(private val net: PeerNetwork, private val isMother: () -> B
                     .apply { args.optString("workdir").takeIf { it.isNotBlank() }?.let { put("workdir", it) } }, (t + 15) * 1000)
             }
             "shutdown" -> Triple(CloneAdmin.SHUTDOWN, JSONObject(), 60_000L)
-            else -> return ToolOutput("action: status, exec oder shutdown", isError = true)
+            "models" -> Triple(CloneAdmin.GET_MODELS, JSONObject(), 60_000L)
+            "set_model" -> Triple(CloneAdmin.SET_MODEL, JSONObject().put("model", args.optString("model").ifBlank { return ToolOutput("model fehlt", isError = true) }), 60_000L)
+            else -> return ToolOutput("action: status, exec, shutdown, models oder set_model", isError = true)
         }
         return runCatching { net.call(id, tool, a, timeout) }.fold(
             { ToolOutput(clip(it.toString(2)), isError = tool == CloneAdmin.EXEC && it.optInt("exitCode") != 0) },

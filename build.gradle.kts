@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.5"
+val appVersion = "0.9"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
@@ -44,7 +44,7 @@ val generateVersion by tasks.registering {
     doLast {
         val f = out.get().file("app/claudia/AppVersion.kt").asFile
         f.parentFile.mkdirs()
-        f.writeText("package app.claudia\n\nobject AppVersion {\n    const val NAME = \"$appVersion\"\n}\n")
+        f.writeText("package app.claudia\n\nobject AppVersion {\n    const val NAME = \"$appVersion\"\n}\n\n/** Projektversion (aus build.gradle.kts). */\nconst val CLAUDIA_VERSION = \"$appVersion\"\n")
     }
 }
 /**

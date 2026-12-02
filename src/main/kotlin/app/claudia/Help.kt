@@ -30,6 +30,8 @@ object Help {
         Entry("~/.config/claudia/model_health.json", "Erreichbarkeit der Modelle (★)"),
         Entry("~/.config/claudia/secure_clones.json", "gebaute abgesicherte Klone mit Schlüssel (0600)"),
         Entry("~/.config/claudia/remotes.json", "eingetragene Remote-/Tunnel-Klone"),
+        Entry("~/.config/claudia/shortcuts.json", "Tastenkürzel (Vorgabe bzw. eigene Belegung)"),
+        Entry("~/.config/claudia/schedules.json", "Zeitplan / Automationen"),
         Entry("~/.local/state/claudia/mother.lock", "Sperre der Mutter-Instanz"),
         Entry("~/.local/share/claudia/history/", "Sitzungsarchiv (search_history)"),
         Entry("~/claudia-clones/", "gebaute Klon-Pakete (.tar.gz/.deb, start.sh, stop.sh)"),
