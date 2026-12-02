@@ -235,7 +235,7 @@ CLAUDiA wann aufbaut (Update-Prüfung bei GitHub, lokale und – nur nach Aktivi
 steht in [`DATENSCHUTZ.md`](DATENSCHUTZ.md) bzw. englisch in [`PRIVACY.md`](PRIVACY.md); in der App unter **Über → Datenschutz**.
 
 ## Lizenz
-CLAUDiA steht unter der **MIT-Lizenz** – siehe [`LICENSE`](LICENSE) (Copyright (c) 2026 meshchosei (Andreas)).
+CLAUDiA steht unter der **MIT-Lizenz** – siehe [`LICENSE`](LICENSE) (Copyright (c) 2026 AHGH).
 Mitgelieferte Komponenten Dritter (Kotlin, Compose Multiplatform, Skiko, kotlinx.coroutines … unter Apache 2.0, Skia unter
 BSD-3-Clause, `org.json` gemeinfrei, OpenJDK-Laufzeit unter GPLv2 mit Classpath Exception – Texte in `runtime/legal/`) listet
 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md). Beide Dateien liegen in jedem Paket (`/opt/<paket>/`,

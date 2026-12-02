@@ -100,7 +100,24 @@ fun BauhausCard(title: String, color: Color, modifier: Modifier = Modifier, barK
 /** Ruhiger Kontur-Knopf in Kopfzeilen: Rahmen und Schrift in der Kontrastfarbe von [bar] (neutrale Fläche → Textfarbe). */
 @Composable
 fun BarButton(text: String, @Suppress("UNUSED_PARAMETER") bar: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
-    CalmButton(text, null, modifier, strong = true, enabled = enabled, onClick = onClick)
+    NeutralButton(text, modifier, enabled, onClick)
+
+/**
+ * Einheitliche Knopf-Rollen in allen Dialogen und Overlays:
+ * [NeutralButton] = Schließen / Abbrechen / Fertig (ruhig, neutral grau, nie farbig gefüllt),
+ * [DangerButton] = Löschen / Entfernen (Rot), [PrimaryButton] = Speichern / Starten / Verbinden (Blau).
+ */
+@Composable
+fun NeutralButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    CalmButton(text, null, modifier, strong = false, enabled = enabled, onClick = onClick)
+
+@Composable
+fun DangerButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    CalmButton(text, LocalBauhaus.current.red, modifier, strong = true, enabled = enabled, onClick = onClick)
+
+@Composable
+fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    CalmButton(text, LocalBauhaus.current.blue, modifier, strong = true, enabled = enabled, onClick = onClick)
 
 /**
  * Dialog im Karten-Stil: dieselbe farbige Titelleiste wie [BauhausCard], darunter Text und rechtsbündig die Knöpfe.

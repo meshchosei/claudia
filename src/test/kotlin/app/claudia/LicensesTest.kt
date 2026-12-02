@@ -35,7 +35,7 @@ class LicensesTest {
 
     @Test fun licenseFilesAreCompleteAndShipped() {
         val mit = File("LICENSE").readText()
-        assertTrue(mit.startsWith("MIT License")); assertTrue(mit.contains("Copyright (c) 2026 meshchosei (Andreas)"))
+        assertTrue(mit.startsWith("MIT License")); assertTrue(mit.contains("Copyright (c) 2026 AHGH"))
         assertTrue(mit.contains("THE SOFTWARE IS PROVIDED \"AS IS\""))
         val tp = File("THIRD-PARTY-LICENSES.md").readText()
         listOf("Kotlin Standard Library", "Compose Multiplatform", "Skiko", "kotlinx.coroutines", "kotlinx-datetime", "atomicfu", "AndroidX",

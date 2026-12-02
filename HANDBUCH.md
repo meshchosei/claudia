@@ -614,7 +614,7 @@ sudo systemctl enable --now claudia-headless
 - **Setup exportieren/importieren** („Klone & Gedächtnis → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Über CLAUDiA** (Knopf oben rechts): `v0.9 · Linux`, Lizenz MIT mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
+- **Über** (Knopf oben rechts): `v0.9 · Linux`, Lizenz MIT (`Copyright (c) 2026 AHGH`) mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md` und `LICENSE`), Repository https://github.com/meshchosei/claudia,
   unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v0.9 ist aktuell“, neuere Version mit
   Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**.

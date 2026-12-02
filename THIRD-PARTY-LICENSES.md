@@ -1,6 +1,6 @@
 # Drittanbieter-Lizenzen / Third-party licenses
 
-CLAUDiA selbst steht unter der **MIT-Lizenz** (siehe `LICENSE`, Copyright (c) 2026 meshchosei (Andreas)). Die Pakete (`claudia_0.5_amd64.deb`, `claudia-headless_0.5_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
+CLAUDiA selbst steht unter der **MIT-Lizenz** (siehe `LICENSE`, Copyright (c) 2026 AHGH). Die Pakete (`claudia_0.9_amd64.deb`, `claudia-headless_0.9_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
 
 CLAUDiA itself is licensed under the **MIT License** (see `LICENSE`). The packages additionally contain the following third-party components, which remain under their own licenses.
 

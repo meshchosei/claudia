@@ -827,6 +827,8 @@ val SIDE_SCROLLBAR_GAP = 8.dp
 /** Breite der rechten Spalte. */
 val SIDE_PANE_WIDTH = 248.dp
 const val COPYLEFT = "🄯 2026 AHGH"
+const val COPYRIGHT = "Copyright (c) 2026 AHGH"
+const val ABOUT_COPYRIGHT = "Copyright"
 
 /** Design-Umschalter: Kontrast-Kreis = System, Sonne = Hell, Mond = Dunkel. */
 /** Quadratische Fuß-Kachel (26 dp, 4-dp-Ecken): aktiv = feiner Akzent-Rahmen und zarte Tönung, sonst kaum sichtbarer Rahmen. */
@@ -1049,16 +1051,16 @@ internal fun McpServersCard(app: Claudia) {
     deleteFor?.let { name ->
         BauhausDialog(onDismissRequest = { deleteFor = null }, shape = Square, color = b.red, title = { Text(tr("MCP-Server löschen")) },
             text = { Text(tr("MCP-Server ‚{0}‘ wirklich löschen? (Adresse und Token werden entfernt)", name)) },
-            confirmButton = { CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }, strong = true) {
+            confirmButton = { DangerButton(tr("Löschen"), Modifier.semantics { contentDescription = MCP_DELETE_CONFIRM }) {
                 deleteFor = null; scope.launch { app.mcp.removeServer(name) } } },
-            dismissButton = { CalmButton(tr("Abbrechen")) { deleteFor = null } })
+            dismissButton = { NeutralButton(tr("Abbrechen")) { deleteFor = null } })
     }
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
         BauhausDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
             text = { CompactField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
-            confirmButton = { CalmButton(tr("Speichern"), b.blue, strong = true, enabled = t.isNotBlank()) { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } } },
-            dismissButton = { CalmButton(tr("Abbrechen")) { tokenFor = null } })
+            confirmButton = { PrimaryButton(tr("Speichern"), enabled = t.isNotBlank()) { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } } },
+            dismissButton = { NeutralButton(tr("Abbrechen")) { tokenFor = null } })
     }
     editFor?.let { McpServerDialog(app, it) { editFor = null } }
 }
@@ -1106,11 +1108,11 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CalmButton(if (busy) tr("Teste…") else tr("Testen"), enabled = !busy && problem == null) {
                     busy = true; scope.launch { result = app.mcp.probe(name.trim(), url.trim(), effectiveToken); busy = false } }
-                CalmButton(tr("Speichern"), b.blue, strong = true, enabled = !busy && problem == null) {
+                PrimaryButton(tr("Speichern"), enabled = !busy && problem == null) {
                     busy = true; scope.launch { app.mcp.addServer(name.trim(), url.trim(), effectiveToken); busy = false; onClose() } }
             }
         },
-        dismissButton = { CalmButton(tr("Abbrechen"), enabled = !busy) { onClose() } })
+        dismissButton = { NeutralButton(tr("Abbrechen"), enabled = !busy) { onClose() } })
 }
 
 const val REMOTE_HOST = "IP / Host"
@@ -1137,12 +1139,12 @@ internal fun EditRemoteDialog(app: Claudia, r: RemoteInstance, onClose: () -> Un
             }
         },
         confirmButton = {
-            CalmButton(tr("Speichern"), LocalBauhaus.current.blue, Modifier.semantics { contentDescription = REMOTE_SAVE }, strong = true) {
+            PrimaryButton(tr("Speichern"), Modifier.semantics { contentDescription = REMOTE_SAVE }) {
                 runCatching { app.editRemote(r, host, port.toIntOrNull() ?: 0) }
                     .onSuccess { onClose() }.onFailure { error = tr(it.message ?: "Fehler") }
             }
         },
-        dismissButton = { CalmButton(tr("Abbrechen")) { onClose() } })
+        dismissButton = { NeutralButton(tr("Abbrechen")) { onClose() } })
 }
 
 /**
@@ -1235,9 +1237,8 @@ internal fun ModelNotesCard(app: Claudia) {
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(if (p.slug == FreeCatalog.HF_SLUG) "hf_…" else "API-Key", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { app.setProviderKey(p.slug, key); key = ""; keyFor = null }, enabled = key.isNotBlank(), shape = Square,
-                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Speichern"), fontSize = 12.sp) }
-                    if (src == "Konfiguration") TextButton(onClick = { app.setProviderKey(p.slug, ""); keyFor = null }) { Text(tr("Löschen"), fontSize = 12.sp) }
+                    PrimaryButton(tr("Speichern"), enabled = key.isNotBlank()) { app.setProviderKey(p.slug, key); key = ""; keyFor = null }
+                    if (src == "Konfiguration") DangerButton(tr("Löschen")) { app.setProviderKey(p.slug, ""); keyFor = null }
                 }
             }
             if (p.slug in expanded) ProviderModelList(app, own, down, excluded)
@@ -1426,9 +1427,8 @@ private fun FreeLlmApiRow(app: Claudia) {
             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("freellmapi-…", fontSize = 12.sp) },
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { app.setFreeLlmApiKey(key); hasKey = true; key = ""; keyOpen = false }, enabled = key.isNotBlank(), shape = Square,
-                contentPadding = PaddingValues(horizontal = 10.dp)) { Text(tr("Speichern"), fontSize = 12.sp) }
-            if (hasKey) TextButton(onClick = { app.setFreeLlmApiKey(""); hasKey = false; keyOpen = false }) { Text(tr("Löschen"), fontSize = 12.sp) }
+            PrimaryButton(tr("Speichern"), enabled = key.isNotBlank()) { app.setFreeLlmApiKey(key); hasKey = true; key = ""; keyOpen = false }
+            if (hasKey) DangerButton(tr("Löschen")) { app.setFreeLlmApiKey(""); hasKey = false; keyOpen = false }
         }
     }
 }
@@ -1555,7 +1555,7 @@ internal fun InstancesCard(app: Claudia) {
                 CompactField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Team-Secret"), fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                TextButton(onClick = { app.setTeamSecret(secret); secret = ""; hasSecret = true }, enabled = secret.length >= Team.MIN_LEN) { Text(tr("Speichern"), fontSize = 12.sp) }
+                PrimaryButton(tr("Speichern"), enabled = secret.length >= Team.MIN_LEN) { app.setTeamSecret(secret); secret = ""; hasSecret = true }
             }
             // Im LAN gefunden, aber (noch) nicht gekoppelt: ohne Token (--no-auth) direkt „Verbinden“, sonst Token einmalig eingeben
             val paired = remotes.map { it.host to it.port }.toSet()
@@ -1632,9 +1632,9 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
         text = { Text(if (e.secure != null) tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name)
             else tr("Klon ‚{0}‘ aus der Liste entfernen? (Der Klon selbst läuft weiter.)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
         confirmButton = {
-            CalmButton(tr(if (e.secure != null) "Löschen" else "Entfernen"), b.red, Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }, strong = true) { confirmDelete = false; app.deleteClone(e) }
+            DangerButton(tr(if (e.secure != null) "Löschen" else "Entfernen"), Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }) { confirmDelete = false; app.deleteClone(e) }
         },
-        dismissButton = { CalmButton(tr("Abbrechen"), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { confirmDelete = false } })
+        dismissButton = { NeutralButton(tr("Abbrechen"), Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { confirmDelete = false } })
     Spacer(Modifier.height(8.dp))
     Column(Modifier.fillMaxWidth().border(1.dp, (if (p != null) b.green else b.muted).copy(alpha = 0.5f)).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CLONE_ROW + e.name }) {
@@ -1714,7 +1714,7 @@ private fun LanPairRow(app: Claudia, id: String, name: String, address: String, 
         Text((model ?: tr("kein Modell")) + if (sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
         if (!sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
             if (keyless) {
-                CalmButton(tr("Verbinden"), b.blue, Modifier.semantics { contentDescription = LAN_CONNECT + id }, strong = true, enabled = enabled && !busy) { connect("") }
+                PrimaryButton(tr("Verbinden"), Modifier.semantics { contentDescription = LAN_CONNECT + id }, enabled = enabled && !busy) { connect("") }
             } else {
                 CompactField(token, { token = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = LAN_PAIR_TOKEN + id },
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Token dieser Instanz (optional bei --no-auth)"), fontSize = 11.sp) },
@@ -1924,8 +1924,8 @@ fun DisclaimerContent(onAccept: (() -> Unit)?, onQuit: (() -> Unit)?, onClose: (
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 onQuit?.let { DisclaimerButton(tr("Beenden"), b.red, DISCLAIMER_QUIT, strong = false, onClick = it) }
                 Spacer(Modifier.weight(1f))
-                onClose?.let { DisclaimerButton(tr("Schließen"), b.blue, DISCLAIMER_CLOSE, strong = true, onClick = it) }
-                onAccept?.let { DisclaimerButton(tr(DISCLAIMER_ACCEPT), b.blue, DISCLAIMER_ACCEPT_ID, strong = true, onClick = it) }
+                onClose?.let { NeutralButton(tr("Schließen"), Modifier.semantics { contentDescription = DISCLAIMER_CLOSE }, onClick = it) }
+                onAccept?.let { PrimaryButton(tr(DISCLAIMER_ACCEPT), Modifier.semantics { contentDescription = DISCLAIMER_ACCEPT_ID }, onClick = it) }
             }
         }
     }
@@ -2022,7 +2022,7 @@ private fun DocInfoDialog(title: String, desc: String, markdown: String, onClose
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) { Handbook(markdown, scroll) }
         },
-        confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
+        confirmButton = { NeutralButton(tr("Schließen")) { onClose() } })
 }
 
 /** Ruhige, anklickbare Info-Zeile im Sekundärgrau (ohne Link-Blau) mit kleinem ⓘ. */
@@ -2065,6 +2065,7 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 // Lizenzen: zwei ruhige Zeilen im Sekundärgrau; „Drittanbieter …“ öffnet ein kleines Info-Fenster
                 Column(Modifier.padding(top = 4.dp).semantics { contentDescription = ABOUT_LICENSE_BLOCK }) {
                     Text(tr("Lizenz: MIT (Open Source)"), fontSize = 12.sp, color = b.muted)
+                    Text(COPYRIGHT, fontSize = 12.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = ABOUT_COPYRIGHT })
                     QuietInfoLine(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), ABOUT_THIRD_PARTY) { showLicenses = true }
                     QuietInfoLine(tr("Datenschutz: keine Telemetrie, alles lokal"), ABOUT_PRIVACY) { showPrivacy = true }
                 }
@@ -2094,7 +2095,7 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                     scope.launch { status = runCatching { app.checkUpdateNow() }.getOrElse { UpdateCheck.Status.Unreachable(it.message ?: "Fehler") }; checking = false }
                 }
                 CalmButton(tr("Disclaimer"), null, Modifier.weight(1f).semantics { contentDescription = ABOUT_DISCLAIMER }) { showDisclaimer = true }
-                CalmButton(tr("Schließen"), null, Modifier.weight(1f).semantics { contentDescription = ABOUT_CLOSE }) { onClose() }
+                NeutralButton(tr("Schließen"), Modifier.weight(1f).semantics { contentDescription = ABOUT_CLOSE }) { onClose() }
             }
         })
 }

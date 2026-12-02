@@ -250,6 +250,69 @@ class Release09Test {
         assertEquals(bar, node.captureToImage().toPixelMap()[3, 3])
     }
 
+    @Test fun copyrightAhghAndNoOldPackageNames() {
+        assertTrue(File("LICENSE").readLines()[2] == "Copyright (c) 2026 AHGH")
+        listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { f ->
+            val t = File(f).readText()
+            assertFalse("$f: alter Inhaber", t.contains("meshchosei (Andreas)") || t.contains("(Andreas)"))
+            assertFalse("$f: 0.5-Pakete", Regex("""_0\.5_amd64""").containsMatchIn(t))
+        }
+        listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { assertTrue(it, File(it).readText().contains("Copyright (c) 2026 AHGH")) }
+        val third = File("THIRD-PARTY-LICENSES.md").readText()
+        listOf("claudia_0.9_amd64.deb", "claudia-headless_0.9_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
+        assertEquals("Copyright (c) 2026 AHGH", app.claudia.ui.COPYRIGHT)
+    }
+
+    /** Knopf-Rollen im Quelltext: Schließen/Abbrechen/Fertig neutral, Löschen/Entfernen rot, Speichern/Verbinden blau. */
+    @Test fun buttonRolesAreConsistentEverywhere() {
+        val call = Regex("""\b(CalmButton|RowButton|BarButton|NeutralButton|DangerButton|PrimaryButton|DisclaimerButton|TextButton|OutlinedButton)\(""")
+        val roles = mapOf("Schließen" to "neutral", "Abbrechen" to "neutral", "Fertig" to "neutral", "Löschen" to "red", "Entfernen" to "red",
+            "Speichern" to "blue", "Verbinden" to "blue")
+        val bad = mutableListOf<String>(); var seen = 0
+        File("src/main/kotlin/app/claudia/ui").listFiles()!!.filter { it.extension == "kt" }.forEach { f ->
+            f.readLines().forEachIndexed { i, l ->
+                if (!call.containsMatchIn(l)) return@forEachIndexed
+                roles.forEach { (w, role) ->
+                    if (!Regex("""tr\([^)]*"$w"""").containsMatchIn(l)) return@forEach
+                    seen++
+                    val ok = when (role) {
+                        "neutral" -> (l.contains("NeutralButton(") || l.contains("BarButton(") || l.contains("RowButton(")) && !l.contains("b.red") && !l.contains("b.blue") && !l.contains("PrimaryButton(")
+                        "red" -> l.contains("DangerButton(") || l.contains("b.red")
+                        else -> l.contains("PrimaryButton(") || l.contains("b.blue")
+                    }
+                    if (!ok) bad += "${f.name}:${i + 1} $w → $role: ${l.trim().take(140)}"
+                }
+            }
+        }
+        assertTrue("zu wenige Knöpfe gefunden: $seen", seen >= 25)
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun closeButtonsNeutralAndSelectionBlueInDialogs() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = instance(tmp.newFolder())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_COPYRIGHT).assertExists()
+        onNodeWithText("Copyright (c) 2026 AHGH").assertExists()
+        fun edge(id: String) = onNodeWithContentDescription(id).captureToImage().toPixelMap().let { it[0, it.height / 2] to it[it.width / 2, it.height / 2] }
+        val about = edge(app.claudia.ui.ABOUT_CLOSE); val upd = edge(app.claudia.ui.ABOUT_CHECK)
+        assertEquals("„Schließen“ wie die übrigen neutralen Knöpfe", upd.first, about.first)
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_DISCLAIMER).performClick(); waitForIdle()
+        val disc = edge(app.claudia.ui.DISCLAIMER_CLOSE)
+        assertEquals("Disclaimer-„Schließen“ nicht mehr blau", about.first, disc.first)
+        val blue = app.claudia.ui.BauhausLight.blue
+        assertTrue("keine blaue Kontur", disc.first != blue)
+        onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_CLOSE).performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_CLOSE).performClick(); waitForIdle()
+        // aktive Auswahl (Zeitmodus/Tage) blau
+        c.openSettings(Claudia.SettingsPage.COMMANDS); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SCHED_ADD).performClick(); waitForIdle()
+        val chip = onNodeWithContentDescription(app.claudia.ui.SCHED_DAYS + "DAILY").performScrollTo().captureToImage().toPixelMap()
+        assertEquals(blue, chip[0, chip.height / 2])
+    }
+
     @Test fun unifiedConnectMessagesWithNameTypeAddressAndModel() = runBlocking {
         fun p(kind: PeerKind, url: String, label: String?, host: String?, model: String?) =
             Peer("c-1a2b3c", 47920, model, null, "ready", "0.9", 0, url = url, kind = kind, label = label, hostname = host)

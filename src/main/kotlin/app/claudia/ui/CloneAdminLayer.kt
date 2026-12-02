@@ -101,7 +101,7 @@ fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifie
             confirmButton = {
                 CalmButton(p.label, if (p.danger) b.red else b.blue, Modifier.semantics { contentDescription = ADMIN_CONFIRM }, strong = true) { pending = null; p.run() }
             },
-            dismissButton = { CalmButton(tr("Abbrechen"), modifier = Modifier.semantics { contentDescription = ADMIN_CANCEL }) { pending = null } })
+            dismissButton = { NeutralButton(tr("Abbrechen"), Modifier.semantics { contentDescription = ADMIN_CANCEL }) { pending = null } })
     }
 
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
@@ -533,7 +533,7 @@ fun HandoverDialog(app: Claudia, onExit: () -> Unit, onCancel: () -> Unit) {
         confirmButton = {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics { contentDescription = HANDOVER_BUTTONS },
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CalmButton(tr("Abbrechen"), modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_CANCEL }, enabled = !busy) { onCancel() }
+                NeutralButton(tr("Abbrechen"), Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_CANCEL }, enabled = !busy) { onCancel() }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = { app.releaseMother(); onExit() }, enabled = !busy, shape = HANDOVER_SHAPE, border = androidx.compose.foundation.BorderStroke(1.5.dp, b.ink),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = b.ink), modifier = Modifier.height(HANDOVER_BUTTON_HEIGHT).semantics { contentDescription = HANDOVER_NONE }) {
@@ -624,7 +624,7 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
                         CompactField(url, { url = it.trim() }, Modifier.width(220.dp).semantics { contentDescription = KEY_URL }, singleLine = true, placeholder = { Text("https://…/v1") })
                         CompactField(model, { model = it.trim() }, Modifier.width(150.dp).semantics { contentDescription = KEY_MODEL }, singleLine = true, placeholder = { Text(tr("Modell")) })
                     }
-                    CalmButton(tr("Speichern"), b.blue, Modifier.semantics { contentDescription = KEY_SEND }, strong = true,
+                    PrimaryButton(tr("Speichern"), Modifier.semantics { contentDescription = KEY_SEND },
                         enabled = !busy && key.length >= 8 && (!custom || (url.isNotBlank() && model.isNotBlank()))) {
                         busy = true
                         scope.launch {
@@ -635,7 +635,7 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
                             changed(); busy = false
                         }
                     }
-                    if (set) CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = KEY_DELETE + ": " + id }, enabled = !busy) {
+                    if (set) DangerButton(tr("Löschen"), Modifier.semantics { contentDescription = KEY_DELETE + ": " + id }, enabled = !busy) {
                         busy = true
                         scope.launch {
                             msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", id)) }

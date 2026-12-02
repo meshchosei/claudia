@@ -203,9 +203,10 @@ private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
 @Composable
 internal fun Chip(text: String, on: Boolean, desc: String, onClick: () -> Unit) {
     val b = LocalBauhaus.current
-    Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) b.accent else b.line, CALM_SHAPE).background(if (on) b.accent.copy(alpha = 0.12f) else Color.Transparent, CALM_SHAPE)
+    // aktive Auswahl einheitlich Blau
+    Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) b.blue else b.line, CALM_SHAPE).background(if (on) b.blue.copy(alpha = 0.12f) else Color.Transparent, CALM_SHAPE)
         .clickable(onClick = onClick).semantics { contentDescription = desc; selected = on }.padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+        Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) b.blue else MaterialTheme.colorScheme.onSurface)
     }
 }
 
