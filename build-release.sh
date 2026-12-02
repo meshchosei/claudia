@@ -13,6 +13,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 cd "$(dirname "${BASH_SOURCE[0]}")"
+# JDK 17–21 wählen (auch jpackage für die .deb-Pakete) – dieselbe Erkennung wie in ./gradlew
+. gradle/find-jdk.sh
+claudia_select_jdk || true
+echo "JDK: ${JAVA_HOME:-$(command -v java)}"
 ./gradlew $OFFLINE test
 ./gradlew $OFFLINE packageDeb headlessDeb headlessDist starterZip
 VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' build.gradle.kts)"

@@ -9,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -508,13 +507,16 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val events by app.history.events.collectAsState()
     val busy by app.busy.collectAsState()
     var input by remember { mutableStateOf("") }
-    val list = rememberLazyListState()
+    // Column + verticalScroll statt LazyColumn: alle Nachrichten sind im SelectionContainer zusammengesetzt, damit eine
+    // Maus-Auswahl über beliebig viele Nachrichten hinweg (auch über den sichtbaren Bereich hinaus) mit Strg+C kopiert werden kann
+    val list = rememberScrollState()
     val chatFrom by app.chatFrom.collectAsState()
     // Nur das aktuelle Gespräch (ab Start bzw. letztem „Neu“); der vollständige Verlauf bleibt für MCP erhalten
     // Externe Hinweise (post_claudia_review) erscheinen hier als ruhige Zeile (Details in der rechten Leiste)
     val shown = events.filter { it.seq >= chatFrom }
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
-    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    // neue Nachricht → ans Ende; erst nach dem nächsten Frame ist die neue Höhe (maxValue) bekannt
+    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) { androidx.compose.runtime.withFrameNanos { }; list.animateScrollTo(list.maxValue) } }
     val scroller = rememberCoroutineScope()
     val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val focusTick by app.focusInput.collectAsState()
@@ -526,12 +528,12 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || !started || e.isAltPressed) return false
         val empty = input.isEmpty()
-        val page = (list.layoutInfo.viewportSize.height * 0.85f).coerceAtLeast(120f)
+        val page = (list.viewportSize * 0.85f).coerceAtLeast(120f)
         val step: (suspend () -> Unit)? = when {
             e.key == Key.PageUp -> { { list.animateScrollBy(-page) } }
             e.key == Key.PageDown -> { { list.animateScrollBy(page) } }
-            e.key == Key.MoveHome && (empty || e.isCtrlPressed) -> { { list.scrollToItem(0) } }
-            e.key == Key.MoveEnd && (empty || e.isCtrlPressed) -> { { list.scrollToItem((shown.size - 1).coerceAtLeast(0)) } }
+            e.key == Key.MoveHome && (empty || e.isCtrlPressed) -> { { list.scrollTo(0) } }
+            e.key == Key.MoveEnd && (empty || e.isCtrlPressed) -> { { list.scrollTo(list.maxValue) } }
             e.key == Key.DirectionUp && empty && !e.isCtrlPressed -> { { list.animateScrollBy(-CHAT_LINE_PX) } }
             e.key == Key.DirectionDown && empty && !e.isCtrlPressed -> { { list.animateScrollBy(CHAT_LINE_PX) } }
             else -> null
@@ -590,13 +592,13 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Gewicht an der Box, nicht am SelectionContainer: der reicht es nicht weiter – die Liste nahm sonst die volle
             // Höhe und schob die Eingabezeile aus dem Fenster (nach der ersten Nachricht kein Eingabefeld mehr)
             // Rechtsklick: „Kopieren“ (Auswahl) mit Feedback, dazu „Ganzes Gespräch kopieren“ – erfasst auch weggescrollte Nachrichten,
-            // die eine Auswahl in der LazyColumn nicht mehr enthält
+            // (Sicherheitsnetz zusätzlich zur durchgehenden Maus-Auswahl)
             CopyContextMenu(onCopied = { copied.fire() }, extra = listOf(androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })) {
                 // eine durchgehende Auswahl über mehrere Nachrichten hinweg
                 SelectionContainer {
-                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
+                    Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
                         .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(shown, key = { it.seq }) { e -> EventCard(e) { copied.fire() } }
+                        shown.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e) { copied.fire() } } }
                     }
                 }
             }
@@ -637,6 +639,7 @@ const val CHAT_SCROLLBAR = "Bildlaufleiste Gespräch"
 val CHAT_SCROLLBAR_WIDTH = 12.dp
 const val CHAT_LINE_PX = 60f
 const val CHAT_LIST = "Nachrichtenliste"
+const val EXPAND_OUTPUT = "Ausgabe aufklappen "
 const val CHAT_PANE = "Gespräch"
 const val ATTACH_BUTTON = "Dateien anhängen (Text, Code, Logs, Bilder)"
 const val DROP_HINT = "Dateien hier ablegen, um sie anzuhängen"
@@ -756,8 +759,12 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
                 }
             }
             val text = if (mono && !expanded && e.text.length > 600) e.text.take(600) + " …" else e.text
-            Text(text, fontSize = if (mono) 12.sp else 14.sp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-                modifier = if (mono && e.text.length > 600) Modifier.clickable { expanded = !expanded } else Modifier)
+            // Text ohne Klickfläche – sonst würde ein Mausklick die Auswahl über mehrere Nachrichten stören
+            Text(text, fontSize = if (mono) 12.sp else 14.sp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default)
+            if (mono && e.text.length > 600) androidx.compose.foundation.text.selection.DisableSelection {
+                Text(if (expanded) tr("▴ weniger anzeigen") else tr("▾ alles anzeigen ({0} Zeichen)", e.text.length), fontSize = 11.sp, color = b.accent,
+                    modifier = Modifier.padding(top = 2.dp).clickable { expanded = !expanded }.semantics { contentDescription = EXPAND_OUTPUT + e.seq })
+            }
         }
     }
 }

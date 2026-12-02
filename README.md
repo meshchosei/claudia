@@ -415,9 +415,14 @@ Deutsch und Englisch, umschaltbar über die beiden Flaggen unten in der rechten 
 Beim allerersten Start gilt die Systemsprache (`de` → Deutsch, sonst Englisch); jede Wahl wird gespeichert (`language`).
 
 ## Bauen
+**Voraussetzung: JDK 17–21** (z. B. `sudo apt install openjdk-21-jdk`). Gradle 8.7 läuft nicht auf neueren JDKs wie 25 –
+`./gradlew` und `./build-release.sh` wählen deshalb automatisch ein passendes JDK: zuerst `JAVA_HOME` bzw. `java` im PATH,
+wenn es Version 17–21 ist, sonst bekannte Installationsorte von JDK 21 und 17 (`/usr/lib/jvm/java-21-openjdk-amd64`,
+Temurin, Homebrew, macOS, SDKMAN; siehe `gradle/find-jdk.sh`). Ein manuelles `JAVA_HOME` ist nur nötig, wenn das JDK woanders liegt.
 ```bash
 ./gradlew test          # Unit-Tests
 ./gradlew run           # starten
 ./gradlew packageDeb    # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
+./build-release.sh      # alle Tests + alle Release-Pakete nach build/release/
 ```
 `HANDBUCH.md` wird beim Bauen in die App eingebettet (Hilfe → Handbuch).

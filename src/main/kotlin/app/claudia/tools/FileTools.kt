@@ -91,16 +91,20 @@ class ListDirTool(private val g: FileGuard) : Tool {
 
 class SearchFilesTool(private val g: FileGuard) : Tool {
     override val name = "search_files"
-    override val description = "Sucht einen Text (Regex) in Dateien unterhalb eines Ordners. Ignoriert .git, build, node_modules."
+    override val description = "Sucht einen Text (Regex) rekursiv in allen Dateien unterhalb eines Ordners. Ignoriert .git, build, node_modules und Binärdateien."
     override val parameters = params("pattern" to str("Regulärer Ausdruck"), "path" to str("Ordner, Standard Arbeitsordner"),
-        "glob" to str("Dateinamensfilter, z. B. *.kt"), required = listOf("pattern"))
+        "glob" to str("Dateinamensfilter, z. B. *.kt, *.{kt,java,sh}, test_?.py oder src/**/*.kt"), required = listOf("pattern"))
     override fun confirmation(args: JSONObject) = g.readConfirmation(name, g.resolve(args.optString("path", ".")))
     override suspend fun run(args: JSONObject): ToolOutput {
         val root = g.resolve(args.optString("path", "."))
         val re = runCatching { Regex(args.getString("pattern")) }.getOrElse { return ToolOutput("Ungültiger Ausdruck: ${it.message}", isError = true) }
-        val glob = args.optString("glob", "").takeIf { it.isNotBlank() }?.let { Regex("^" + Regex.escape(it).replace("\\*", "\\E.*\\Q") + "$") }
+        val globText = args.optString("glob", "").trim().takeIf { it.isNotBlank() }
+        val glob = globText?.let { runCatching { Glob.toRegex(it) }.getOrElse { e -> return ToolOutput("Ungültiger Glob: ${e.message}", isError = true) } }
+        // ohne „/“ gilt der Glob für den Dateinamen in allen Unterordnern, mit „/“ für den Pfad relativ zum Suchordner
+        fun globMatches(f: File) = glob == null || glob.matches(if ('/' in globText!!) f.relativeTo(root).invariantSeparatorsPath else f.name)
         val hits = mutableListOf<String>()
-        root.walkTopDown().onEnter { it.name !in SKIP }.filter { it.isFile && it.length() < 1_000_000 && (glob == null || glob.matches(it.name)) && !g.sensitive(it) }
+        root.walkTopDown().onEnter { it == root || it.name !in SKIP }
+            .filter { it.isFile && it.length() < 1_000_000 && globMatches(it) && !g.sensitive(it) && !Glob.binary(it) }
             .forEach { f ->
                 if (hits.size >= 200) return@forEach
                 runCatching { f.useLines { ls -> ls.forEachIndexed { i, l -> if (hits.size < 200 && re.containsMatchIn(l)) hits += "${f.relativeTo(root).path}:${i + 1}: ${l.trim().take(200)}" } } }
@@ -108,6 +112,34 @@ class SearchFilesTool(private val g: FileGuard) : Tool {
         return ToolOutput(if (hits.isEmpty()) "Keine Treffer." else hits.joinToString("\n") + if (hits.size >= 200) "\n… (auf 200 Treffer begrenzt)" else "")
     }
     companion object { val SKIP = setOf(".git", "build", "node_modules", ".gradle", ".idea", "target", "__pycache__", ".venv") }
+}
+
+/** Datei-Globs für search_files: `*`, `?`, `[abc]`, `{kt,java,sh}` (auch verschachtelt) und `**` über Ordnergrenzen. */
+object Glob {
+    fun toRegex(glob: String): Regex {
+        val sb = StringBuilder("^"); var depth = 0; var i = 0
+        while (i < glob.length) {
+            val c = glob[i]
+            when {
+                c == '*' && glob.startsWith("**/", i) -> { sb.append("(?:.*/)?"); i += 2 }     // **/ = beliebig viele Ordner (auch keiner)
+                c == '*' && glob.startsWith("**", i) -> { sb.append(".*"); i++ }
+                c == '*' -> sb.append("[^/]*")
+                c == '?' -> sb.append("[^/]")
+                c == '[' -> { val end = glob.indexOf(']', i + 1); require(end > i) { "„[“ ohne „]“" }
+                    sb.append('[').append(glob.substring(i + 1, end).replace("\\", "\\\\").let { if (it.startsWith("!")) "^" + it.drop(1) else it }).append(']'); i = end }
+                c == '{' -> { depth++; sb.append("(?:") }
+                c == '}' && depth > 0 -> { depth--; sb.append(')') }
+                c == ',' && depth > 0 -> sb.append('|')
+                else -> sb.append(Regex.escape(c.toString()))
+            }
+            i++
+        }
+        require(depth == 0) { "„{“ ohne „}“" }
+        return Regex(sb.append('$').toString())
+    }
+
+    /** Binärdatei? (NUL-Byte in den ersten 8 KB – Bilder, Archive, Klassen, PDFs …) */
+    fun binary(f: File): Boolean = runCatching { f.inputStream().use { s -> val b = ByteArray(8192); val n = s.read(b); (0 until maxOf(n, 0)).any { b[it] == 0.toByte() } } }.getOrDefault(true)
 }
 
 class WriteFileTool(private val g: FileGuard) : Tool {

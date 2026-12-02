@@ -337,6 +337,8 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "▾ alles anzeigen ({0} Zeichen)" to "▾ show all ({0} characters)",
+        "▴ weniger anzeigen" to "▴ show less",
         "Schlüssel-/Token-Datei" to "key/token file",
         "Abgebrochen: „{0}“ wurde {1}× mit derselben Meldung blockiert – ohne andere Freigabe oder anderen Pfad kommt die Aufgabe nicht weiter. Meldung: {2}" to "Aborted: “{0}” was blocked {1}× with the same message – without a different permission or path the task cannot proceed. Message: {2}",
         "HTTP {0} (Anbieter gestört) bei {1} – versuche {2}" to "HTTP {0} (provider failing) at {1} – trying {2}",

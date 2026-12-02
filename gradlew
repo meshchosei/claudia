@@ -81,9 +81,10 @@ esac
 CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
 
 
-# Use Java 21 if JAVA_HOME is not explicitly set
-if [ -z "$JAVA_HOME" ] && [ -d "/usr/lib/jvm/java-21-openjdk-amd64" ]; then
-    export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
+# CLAUDiA: JDK 17–21 automatisch wählen (JAVA_HOME bzw. java im PATH, sonst bekannte JDK-21/17-Pfade) – siehe gradle/find-jdk.sh
+if [ -f "$APP_HOME/gradle/find-jdk.sh" ] ; then
+    . "$APP_HOME/gradle/find-jdk.sh"
+    claudia_select_jdk || true
 fi
 
 # Determine the Java command to use to start the JVM.
