@@ -78,7 +78,7 @@ fun perform(app: Claudia, a: ShortcutAction): Boolean = when (a) {
     ShortcutAction.CANCEL -> if (app.busy.value) { app.stop(); true } else false
     ShortcutAction.MODEL_PICKER -> { app.setModelMenu(true); true }
     ShortcutAction.SETTINGS -> { app.closeHelp(); app.openSettings(); true }
-    ShortcutAction.HELP -> { if (app.help.value) app.closeHelp() else app.openHelp(); true }
+    ShortcutAction.HELP -> { if (app.help.value) app.closeHelp() else app.openHelp(handbook = true); true }
     ShortcutAction.COPY_CHAT -> { copy(transcript(app.chatEvents())); true }
     ShortcutAction.FOCUS_INPUT -> { app.closeHelp(); app.closeSettings(); app.requestInputFocus(); true }
     ShortcutAction.SCHEDULE -> { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS); true }

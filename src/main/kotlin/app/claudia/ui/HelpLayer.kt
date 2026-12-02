@@ -1,6 +1,7 @@
 package app.claudia.ui
 
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -89,9 +90,11 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val sections = remember { Help.sections(app) }
     val handbook = remember { Help.handbook() }
-    var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     val titles = sections.map { it.title } + tr(HELP_HANDBOOK)
+    // `?` und F1 öffnen direkt das Handbuch (letzter Abschnitt)
+    val toHandbook by app.helpHandbook.collectAsState()
+    var tab by remember(toHandbook) { mutableStateOf(if (toHandbook) titles.lastIndex else 0) }
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeHelp(); true } else false }
         .focusRequester(focus).focusable()

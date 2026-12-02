@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -278,20 +279,17 @@ private fun TopBar(app: Claudia) {
         IconButtonQuiet("↻", tr("Modelle neu laden") + " (" + tr(Shortcut.RELOAD_MODELS.keys) + ")", REFRESH_MODELS, enabled = !discovering) {
             scope.launch { app.discoverModels() }
         }
-        // Mitte: ruhiger Zeitplan-Zugang zwischen Modell-Gruppe und System-Knöpfen
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        // reines Icon mit Tooltip „Zeitplan“ (aktive Aufgaben im Tooltip)
+        // Rechts: Zeitplan (einfarbiger Wecker) direkt vor „?“, dann „Über“ – alle ohne Rahmen
         val schedules by app.schedules.list.collectAsState()
         val active = schedules.count { it.enabled }
-        IconButtonQuiet("⏰", if (active > 0) tr("Zeitplan ({0} aktiv)", active) else tr("Zeitplan"), SCHEDULE_BUTTON) {
-            app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS)
-        }
-        Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        // Rechts: unaufdringliche, neutrale Kontur-Knöpfe (Neues Gespräch: Papierkorb in der GESPRÄCH-Titelleiste)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Hilfe: alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch (F1)
-            IconButtonQuiet("?", tr("Hilfe & Handbuch") + " (" + tr(Shortcut.HELP.keys) + ")", HELP_BUTTON) { app.openHelp() }
-            QuietButton(tr("Über"), ABOUT_BUTTON) { about = true }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButtonQuiet(Icons.Filled.Alarm, if (active > 0) tr("Zeitplan ({0} aktiv)", active) else tr("Zeitplan"), SCHEDULE_BUTTON) {
+                app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS)
+            }
+            // „?“ öffnet wie F1 direkt das Handbuch
+            IconButtonQuiet("?", tr("Handbuch ({0})", Shortcut.HELP.keys), HELP_BUTTON) { app.openHelp(handbook = true) }
+            TextButtonQuiet(tr("Über"), tr("Über CLAUDiA"), ABOUT_BUTTON) { about = true }
         }
         if (about) AboutDialog(app) { about = false }
     }
@@ -371,38 +369,43 @@ const val ICON_HOVERED = "hervorgehoben"
 
 /** Quadratischer Icon-Knopf der Kopfleiste (38 dp, ohne Rahmen, Hover-Highlight) – nur Zeichen, Bedeutung im Tooltip. */
 @Composable
-private fun IconButtonQuiet(glyph: String, tooltip: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val b = LocalBauhaus.current
+private fun IconButtonQuiet(glyph: String, tooltip: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) =
+    HoverButton(tooltip, desc, Modifier.size(ICON_BUTTON_SIZE), enabled, onClick) { a ->
+        Text(glyph, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = a))
+    }
+
+/** Einfarbiges Material-Icon als randloser Kopfleisten-Knopf (z. B. Wecker für den Zeitplan). */
+@Composable
+private fun IconButtonQuiet(icon: androidx.compose.ui.graphics.vector.ImageVector, tooltip: String, desc: String, onClick: () -> Unit) =
+    HoverButton(tooltip, desc, Modifier.size(ICON_BUTTON_SIZE), true, onClick) { a ->
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = a), modifier = Modifier.size(20.dp))
+    }
+
+/** Text-Knopf der Kopfleiste ohne Rahmen (z. B. „Über“): Klickfläche wie ein Material-Knopf (≥ 58 × 40 dp), Hover-Highlight. */
+@Composable
+private fun TextButtonQuiet(text: String, tooltip: String, desc: String, onClick: () -> Unit) =
+    HoverButton(tooltip, desc, Modifier.heightIn(min = TEXT_BUTTON_MIN_HEIGHT).widthIn(min = TEXT_BUTTON_MIN_WIDTH), true, onClick) { a ->
+        Text(text, fontSize = 13.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = a), modifier = Modifier.padding(horizontal = 12.dp))
+    }
+
+/** Gemeinsame Grundlage: keine Kontur, keine Grundfläche, nur beim Überfahren ein ruhiges Highlight. */
+@Composable
+private fun HoverButton(tooltip: String, desc: String, size: Modifier, enabled: Boolean, onClick: () -> Unit, content: @Composable (alpha: Float) -> Unit) {
     Tip(tooltip) {
-        // ohne Rahmen und Grundfläche; nur beim Überfahren ein ruhiges Highlight – die Klickfläche bleibt 38 × 38 dp
         val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val hovered by hover.collectIsHoveredAsState()
-        Box(Modifier.size(ICON_BUTTON_SIZE).clip(CALM_SHAPE)
+        Box(size.clip(CALM_SHAPE)
             .background(if (hovered && enabled) hoverFill() else Color.Transparent, CALM_SHAPE)
             .hoverable(hover, enabled)
             .clickable(interactionSource = hover, indication = null, enabled = enabled, onClick = onClick)
-            .semantics { if (hovered && enabled) stateDescription = ICON_HOVERED }
-            .semantics { contentDescription = desc; role = androidx.compose.ui.semantics.Role.Button; if (!enabled) disabled() },
-            contentAlignment = Alignment.Center) {
-            Text(glyph, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
-        }
+            .semantics { contentDescription = desc; role = androidx.compose.ui.semantics.Role.Button; if (!enabled) disabled(); if (hovered && enabled) stateDescription = ICON_HOVERED },
+            contentAlignment = Alignment.Center) { content(if (enabled) 1f else 0.4f) }
     }
 }
+val TEXT_BUTTON_MIN_HEIGHT = 40.dp
+val TEXT_BUTTON_MIN_WIDTH = 58.dp
 
 /** Ruhiger Kontur-Knopf der Kopfleiste: neutraler Rahmen, Schrift in Textfarbe – kein Farbfeld. */
-@Composable
-private fun QuietButton(text: String, desc: String, keys: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    val b = LocalBauhaus.current
-    // Kürzel nur im Tooltip – keine Kästchen im Knopf
-    Tip(if (keys != null) "$text (${tr(keys)})" else text) {
-        OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface, containerColor = calmFill()), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-            modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) {
-            Text(text, fontSize = 13.sp, maxLines = 1)
-        }
-    }
-}
-
 /** [color] so weit abdunkeln (höchstens 40 %), dass weiße Schrift darauf trägt – für große Overlay- und Kopfleisten. */
 fun deepBar(color: Color): Color {
     var c = color

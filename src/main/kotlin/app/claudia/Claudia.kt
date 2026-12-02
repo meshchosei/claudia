@@ -673,7 +673,10 @@ class Claudia(
     private val _help = MutableStateFlow(false)
     /** Hilfe-Overlay („?“-Knopf, F1) offen? */
     val help: StateFlow<Boolean> = _help
-    fun openHelp() { _settings.value = null; _help.value = true }
+    private val _helpHandbook = MutableStateFlow(false)
+    /** Hilfe direkt im Handbuch geöffnet (`?`-Knopf und F1). */
+    val helpHandbook: StateFlow<Boolean> = _helpHandbook
+    fun openHelp(handbook: Boolean = false) { _settings.value = null; _helpHandbook.value = handbook; _help.value = true }
     fun closeHelp() { _help.value = false }
 
     /** Eigene /befehle aus `~/.config/claudia/commands/` und `<Arbeitsordner>/.claudia/commands/`. */

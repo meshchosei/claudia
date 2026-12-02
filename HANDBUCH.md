@@ -103,10 +103,11 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9
 
 **Kopfzeile** (ruhig und neutral, feine 2-dp-Akzentlinie darunter): Signet und Version · kompakte
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
-Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · mittig das Icon **⏰** (Zeitplan; Tooltip nennt die
-aktiven Aufgaben) · rechts **?** (Hilfe & Handbuch, auch F1) und **Über** (Version, Lizenz, Updates, Disclaimer). Die
+Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · rechts das einfarbige Wecker-Icon (Zeitplan; Tooltip nennt
+die aktiven Aufgaben) direkt vor **?** (Tooltip „Handbuch (F1)“, öffnet wie F1 direkt das Handbuch) und **Über** (Version,
+Lizenz, Updates, Disclaimer). Die
 Icons tragen keinen Text, ihre Bedeutung steht im Tooltip; sie haben keinen Rahmen, alle die gleiche 38-dp-Klickfläche und
-heben sich nur beim Überfahren mit der Maus ruhig ab.
+heben sich nur beim Überfahren mit der Maus ruhig ab; auch **Über** hat keinen Rahmen mehr (gleiche Klickfläche, Hover-Highlight).
 
 **Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
 Git-Repositories der Festplatte werden nicht aufgelistet.
@@ -201,7 +202,7 @@ passen, `×` leert).
 
 ## 5a. Zeitplan (Automationen)
 
-**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Icon **⏰** mittig in der Kopfleiste) – geplante Aufgaben anlegen, bearbeiten,
+**Einstellungen → Befehle & Zeitplan** (Schnellzugriff: Wecker-Icon rechts in der Kopfleiste, direkt vor **?**) – geplante Aufgaben anlegen, bearbeiten,
 aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen. Gespeichert in
 `~/.config/claudia/schedules.json` (0600, mit `last_run_date` und dem letzten Ergebnis).
 
@@ -258,7 +259,7 @@ Aufruf: `/deb /mnt/bunker/`.
 
 ## 7. Eingebaute Hilfe
 
-**„?“** oben rechts (Tooltip „Hilfe & Handbuch“) oder **F1** öffnet die Hilfe über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
+**„?“** oben rechts (Tooltip „Handbuch (F1)“) oder **F1** öffnet die Hilfe direkt im Abschnitt **Handbuch** über dem Gespräch (`F1`, `Esc` oder „Fertig“ schließt). Abschnitte:
 
 - **Eigene /befehle** – live aus den Befehlsordnern (Projekt-Befehle markiert).
 - **Tastenkürzel** – alle Kürzel mit Wirkung.

@@ -337,6 +337,8 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "Handbuch ({0})" to "Manual ({0})",
+        "Über CLAUDiA" to "About CLAUDiA",
         "Updates" to "Updates",
         "Disclaimer" to "Disclaimer",
         "Zeitplan ({0} aktiv)" to "Schedule ({0} active)",

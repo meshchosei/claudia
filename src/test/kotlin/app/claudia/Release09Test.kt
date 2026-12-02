@@ -228,8 +228,11 @@ class Release09Test {
         val c = instance(tmp.newFolder())
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        val ids = listOf(app.claudia.ui.REFRESH_MODELS, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON)
-        val sizes = ids.map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.size }
+        val icons = listOf(app.claudia.ui.REFRESH_MODELS, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON)
+        val ids = icons + app.claudia.ui.ABOUT_BUTTON
+        val sizes = icons.map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.size }
+        // „Über“ behält die Klickfläche eines Material-Knopfs (≥ 58 × 40 dp)
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).fetchSemanticsNode().boundsInRoot.size.let { assertTrue("Über-Fläche: $it", it.width >= 58f && it.height >= 39.5f) }
         assertTrue("gleich groß: $sizes", sizes.all { kotlin.math.abs(it.width - sizes[0].width) < 0.5f && kotlin.math.abs(it.height - sizes[0].height) < 0.5f })
         assertTrue("38 dp", kotlin.math.abs(sizes[0].width - 38f) < 1f)
         val bar = onNodeWithContentDescription(app.claudia.ui.TOP_BAR).captureToImage().toPixelMap()[2, 2]
@@ -248,6 +251,34 @@ class Release09Test {
         assertTrue("Highlight sichtbar: $hovered / $bar", hovered != bar)
         node.performMouseInput { exit() }; waitForIdle()
         assertEquals(bar, node.captureToImage().toPixelMap()[3, 3])
+        val aboutNode = onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON)
+        aboutNode.performMouseInput { enter(center) }; waitForIdle()
+        assertTrue("Über-Hover", aboutNode.captureToImage().toPixelMap()[3, 3] != bar)
+        aboutNode.performMouseInput { exit() }; waitForIdle()
+        assertEquals(bar, aboutNode.captureToImage().toPixelMap()[3, 3])
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun helpButtonAndF1OpenTheHandbookDirectly() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = instance(tmp.newFolder())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        val handbook = app.claudia.ui.HELP_NAV + app.claudia.ui.HELP_HANDBOOK
+        val selected = androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true)
+        // Tooltip „Handbuch (F1)“
+        onNodeWithContentDescription(app.claudia.ui.HELP_BUTTON).performMouseInput { enter(center) }; mainClock.advanceTimeBy(1500); waitForIdle()
+        onNodeWithText("Handbuch (F1)", useUnmergedTree = true).assertExists()
+        onNodeWithText("Hilfe & Handbuch", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(app.claudia.ui.HELP_BUTTON).performMouseInput { exit() }
+        // Klick auf ? → Handbuch aktiv
+        onNodeWithContentDescription(app.claudia.ui.HELP_BUTTON).performClick(); waitForIdle()
+        assertTrue(c.help.value)
+        onNodeWithContentDescription(handbook).assert(selected)
+        c.closeHelp(); waitForIdle()
+        // F1 → ebenfalls direkt das Handbuch
+        assertTrue(uiShortcut(c, Key.F1)); waitForIdle()
+        onNodeWithContentDescription(handbook).assert(selected)
+        assertEquals("Manual (F1)", app.claudia.i18n.I18n.EN["Handbuch ({0})"]!!.replace("{0}", "F1"))
     }
 
     @Test fun copyrightAhghAndNoOldPackageNames() {
@@ -454,18 +485,18 @@ class Release09Test {
         onNodeWithText("ARBEITSORDNER & GIT", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithContentDescription(app.claudia.ui.WORKSPACE_PATH).assertExists()
         onNodeWithText("Kein Git-Repository gefunden.", useUnmergedTree = true).assertDoesNotExist()
-        // Kopfleiste: ↻ direkt rechts an der LLM-Auswahl, „⏰ Zeitplan“ mittig zwischen Modell-Gruppe und Hilfe/Über, kein Wecker neben „Über“
+        // Kopfleiste: ↻ direkt rechts an der LLM-Auswahl; rechts Wecker direkt vor „?“, dann „Über“
         val field = onNodeWithContentDescription(app.claudia.ui.MODEL_FIELD).fetchSemanticsNode().boundsInRoot
         val refresh = onNodeWithContentDescription(app.claudia.ui.REFRESH_MODELS).fetchSemanticsNode().boundsInRoot
         val sched = onNodeWithContentDescription(app.claudia.ui.SCHEDULE_BUTTON).fetchSemanticsNode().boundsInRoot
         val help = onNodeWithContentDescription(app.claudia.ui.HELP_BUTTON).fetchSemanticsNode().boundsInRoot
         val about = onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).fetchSemanticsNode().boundsInRoot
         assertTrue("↻ neben der Auswahl: $refresh / $field", refresh.left - field.right in 0f..12f)
-        assertTrue("Zeitplan in der Mitte: $sched", sched.left > refresh.right + 12 && sched.right < help.left - 12)
-        assertTrue("ausgewogen", kotlin.math.abs((sched.left - refresh.right) - (help.left - sched.right)) < 8f)
-        assertTrue("Über ganz rechts, nichts dahinter", about.left > help.right)
-        // reine Icons ohne Text-Label (Bedeutung im Tooltip): ⏰, ↻, ?
-        onNodeWithText("⏰", useUnmergedTree = true).assertExists(); onNodeWithText("?", useUnmergedTree = true).assertExists()
+        assertTrue("Zeitplan direkt vor ?: $sched / $help", help.left - sched.right in 0f..8f && kotlin.math.abs(sched.center.y - help.center.y) < 1f)
+        assertTrue("Zeitplan rechts, weit weg von der Modell-Gruppe", sched.left - refresh.right > 200f)
+        assertTrue("Über ganz rechts, nichts dahinter", about.left > help.right && about.left - help.right < 10f)
+        // reine Icons ohne Text-Label (Bedeutung im Tooltip): Wecker als einfarbiges Vektor-Icon (kein Emoji), ↻, ?
+        onNodeWithText("⏰", useUnmergedTree = true).assertDoesNotExist(); onNodeWithText("?", useUnmergedTree = true).assertExists()
         listOf("⏰ Zeitplan", "? Hilfe", "↻ Modelle").forEach { onNodeWithText(it, substring = true, useUnmergedTree = true).assertDoesNotExist() }
         listOf(sched, help, refresh).forEach { r -> assertTrue("quadratisches Icon: $r", kotlin.math.abs(r.width - r.height) < 2f && r.width < 45f) }
         // Modell-Menü per Kürzel, Suchfeld unten, filtert, × leert
