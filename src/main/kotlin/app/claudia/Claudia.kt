@@ -347,9 +347,14 @@ class Claudia(
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
         app.claudia.llm.CliChat({ _workspace.value }))
-    val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5)
+    /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
+    val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
+        includeLocal = { !gui })
     private val llm: ChatBackend = fallback
-    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt)
+    private val _activity = MutableStateFlow<String?>(null)
+    /** Live-Aktivität der laufenden Antwort (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
+    val activity: StateFlow<String?> = _activity
+    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it })
 
     /**
      * Abgesicherter Klon: ausschließlich der eincompilierte Schlüssel (es wird kein eigenes Token erzeugt), kein Team-Token,
@@ -381,6 +386,7 @@ class Claudia(
         startServer()
         scope.launch {
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
+            if (gui) checkStarter()                            // Erststart ohne Online-Keys → Starter-Paket anbieten
             // Live-Katalog im Hintergrund; neue/geänderte Anbieter → erneut erkennen
             if (withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter", catalog.list().count { it.usable }) +
@@ -459,6 +465,7 @@ class Claudia(
             // Für Anbieter mit (neuem) Key zählen frühere „Anmeldung nötig“-Ausfälle nicht mehr
             if (r.models.filter { !it.anonymous && it.provider.name in r.keys }.map { it.provider.name }.distinct()
                     .map { health.resetAuthFailures(it) }.any { it }) _down.value = health.downKeys()
+            refreshExcluded(r.models)
             _models.value = r.models
             _llmNotes.value = r.notes
             val keep = _model.value?.takeIf { m -> r.models.any { it.key == m.key } }
@@ -546,6 +553,29 @@ class Claudia(
     /** Eigene /befehle aus `~/.config/claudia/commands/` und `<Arbeitsordner>/.claudia/commands/`. */
     val slash = app.claudia.agent.SlashCommands(app.claudia.agent.SlashCommands.defaultDir(config.dir)) { _workspace.value }
 
+    // ------------------------------------------------------------------ Erststart-Starter-Paket
+
+    private val _starterOffer = MutableStateFlow(false)
+    /** Starter-Dialog zeigen („Nicht nackt starten“). */
+    val starterOffer: StateFlow<Boolean> = _starterOffer
+    /** Einmalig anbieten, wenn noch nie angeboten und keine Online-Keys gefunden wurden. */
+    fun checkStarter() { _starterOffer.value = StarterPack.needed(config, _keySources.value) }
+
+    /** „Freie Quellen & Starter-Setup laden“: Starter-Konfiguration anlegen, Modelle neu erkennen. */
+    fun applyStarter(): List<String> {
+        val done = StarterPack.apply(config)
+        excludedModels.reload()
+        refreshExcluded()
+        _starterOffer.value = false
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Starter-Setup geladen: freie Quellen aktiv, {0} Ausschluss-Muster, /befehle {1}",
+            StarterPack.EXCLUDE_PATTERNS.size, slash.list().joinToString(" ") { "/" + it.name }))
+        scope.launch { runCatching { catalog.refresh() }; discoverModels() }
+        return done
+    }
+
+    /** „Selbst einrichten“: nie wieder fragen. */
+    fun declineStarter() { config[StarterPack.OFFERED_KEY] = "true"; _starterOffer.value = false }
+
     /** `/help` im Gespräch: alle /befehle übersichtlich als Systemeintrag. */
     fun showSlashHelp() { history.add(HistoryEvent.Kind.SYSTEM, Help.slashText(this)) }
     @Volatile private var lastSettingsPage = SettingsPage.MODELS
@@ -630,12 +660,14 @@ class Claudia(
     /** Vom Nutzer ausgeschlossene Modelle (`excluded_models.txt`): nicht im Dropdown, nie Ausweichmodell. */
     val excludedModels = app.claudia.llm.ExcludedModels(File(config.dir, app.claudia.llm.ExcludedModels.FILE_NAME))
     private val _excluded = MutableStateFlow(excludedModels.all())
+    /** Ausgeschlossene Schlüssel samt Muster-Treffern unter den erkannten Modellen neu berechnen. */
+    private fun refreshExcluded(models: List<LlmModel> = _models.value) { _excluded.value = excludedModels.effective(models) }
     val excluded: StateFlow<Set<String>> = _excluded
 
     /** Modell [m] ausschließen (true) bzw. wieder aktivieren (false) – dauerhaft; ein aktives Ausweichmodell wird verworfen. */
     fun setModelExcluded(m: LlmModel, exclude: Boolean) {
         if (!excludedModels.set(m.key, exclude)) return
-        _excluded.value = excludedModels.all()
+        refreshExcluded()
         fallback.reset()
         history.add(HistoryEvent.Kind.SYSTEM, if (exclude) tr("Modell ausgeschlossen: {0} (nicht mehr im Dropdown, kein Ausweichmodell)", m.id)
             else tr("Modell wieder aktiv: {0}", m.id))
@@ -1269,7 +1301,51 @@ class Claudia(
     }
 
     /** Modell-Werkzeuge jedes Klons: aktives LLM + verfügbare Modelle sehen und aus der Ferne umschalten. */
+    /** Anbieter-ID aus der Fernverwaltung prüfen: Kleinbuchstaben, Ziffern, `-` (z. B. `hugging-face`). */
+    private fun providerSlug(id: String): String = id.trim().lowercase().also { require(Regex("^[a-z0-9][a-z0-9-]{0,63}$").matches(it)) { "providerId ungültig: $id" } }
+
+    /** Key setzen bzw. (leer) löschen und den Modellkatalog sofort neu laden – blockierend, damit die Antwort die neue Modellzahl kennt. */
+    private fun applyProviderKey(slug: String, key: String) {
+        config["provider.$slug.key"] = key.trim().takeIf { it.isNotEmpty() }
+        if (slug == "openrouter" && key.isBlank()) config["openrouter_api_key"] = null
+        if (key.isNotBlank() && health.resetAuthFailures(slug)) _down.value = health.downKeys()
+        runCatching { kotlinx.coroutines.runBlocking { discoverModels() } }
+    }
+
+    /** `clone_set_provider_key`: Key eines Katalog-Anbieters oder eines eigenen Endpunkts (`custom`) speichern. */
+    private fun setProviderKeyRemote(a: JSONObject): JSONObject {
+        val key = a.optString("key").trim()
+        require(key.length in 8..512 && key.none { it.isWhitespace() }) { "key: 8–512 Zeichen ohne Leerzeichen" }
+        val id = providerSlug(a.optString("providerId"))
+        if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, tr("Anbieter-Key setzen: {0}", id), critical = true))) error("abgelehnt (keine Freigabe)")
+        val slug = if (id == "custom") {
+            val url = a.optString("url").trim(); val model = a.optString("model").trim()
+            require(url.startsWith("http://") || url.startsWith("https://")) { "url: http(s)-Adresse des eigenen Endpunkts" }
+            require(model.isNotEmpty()) { "model: Modell-ID des eigenen Endpunkts" }
+            val p = catalog.addCustom(a.optString("name").trim().ifEmpty { "Eigener Endpunkt" }, url, model, anonymous = false)
+            p.slug
+        } else id
+        applyProviderKey(slug, key)
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Anbieter-Key für {0} per Fernverwaltung gesetzt", slug))
+        return JSONObject().put("ok", true).put("providerId", slug).put("models", _models.value.size)
+            .put("provider_models", _models.value.count { it.provider.name.equals(slug, true) })
+    }
+
     private fun modelTools(): List<ServedTool> = listOf(
+        ServedTool(app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, "Speichert einen Anbieter-Key (providerId = Katalog-Slug wie hugging-face, openrouter, groq, mistral-ai; " +
+            "custom = eigener Endpunkt mit url und model) in config.properties dieses Klons und lädt den Modellkatalog sofort neu. Der Key wird nie zurückgegeben.",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("providerId", JSONObject().put("type", "string")).put("key", JSONObject().put("type", "string"))
+                .put("url", JSONObject().put("type", "string")).put("model", JSONObject().put("type", "string")).put("name", JSONObject().put("type", "string")))
+                .put("required", JSONArray(listOf("providerId", "key"))), readOnly = false) { a -> setProviderKeyRemote(a) },
+        ServedTool(app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY, "Entfernt den Key eines Anbieters (providerId) aus config.properties dieses Klons und lädt den Modellkatalog neu.",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("providerId", JSONObject().put("type", "string")))
+                .put("required", JSONArray(listOf("providerId"))), readOnly = false) { a ->
+            val slug = providerSlug(a.optString("providerId"))
+            if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY, tr("Anbieter-Key löschen: {0}", slug), critical = true))) error("abgelehnt (keine Freigabe)")
+            val had = config["provider.$slug.key"] != null || (slug == "openrouter" && config["openrouter_api_key"] != null)
+            applyProviderKey(slug, "")
+            JSONObject().put("ok", true).put("providerId", slug).put("removed", had).put("models", _models.value.size)
+        },
         ServedTool(app.claudia.peer.CloneAdmin.GET_MODELS, "Aktives Modell (LLM) dieses Klons und alle verfügbaren Modelle (key, id, Anbieter, Vision, CLI).",
             JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
             val m = _model.value

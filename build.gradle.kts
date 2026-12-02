@@ -344,3 +344,13 @@ val cloneDist by tasks.registering(Tar::class) {
         if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }
 }
+
+/** `claudia-starter-config.zip` im Projektstamm (kuratierte Erststart-Konfiguration, importierbar über „Setup importieren“). */
+tasks.register<JavaExec>("starterZip") {
+    group = "distribution"
+    description = "Starter-Setup als claudia-starter-config.zip im Projektstamm"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("app.claudia.StarterPackKt")
+    args(layout.projectDirectory.file("claudia-starter-config.zip").asFile.path)
+    jvmArgs("-Djava.awt.headless=true")
+}

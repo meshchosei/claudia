@@ -144,6 +144,13 @@ Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereic
 Schließen mit **Fertig** oder `Esc`; die zuletzt gewählte Kategorie bleibt gemerkt. Die „… verwalten“-Links im Cockpit
 springen direkt in die passende Kategorie.
 
+## Erststart: Starter-Paket
+Findet CLAUDiA nach dem Start-Hinweis noch keinen Online-Key, bietet ein Dialog einmalig an: **„Freie Quellen &
+Starter-Setup laden“** (freie Katalog-Quellen, Ausschluss von Platzhalter-/Test-/Nicht-Chat-Modellen per Muster, CLI-Vorlage,
+Befehle `/review`, `/status`, `/git-summary`, `/explain`, `/tests`, `/fix`) oder **„Selbst einrichten“**. Dieselbe
+Konfiguration liegt als [`claudia-starter-config.zip`](claudia-starter-config.zip) bei („Setup importieren“).
+`./build-release.sh` baut Tests, `.deb`, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
+
 ## Hilfe, Tastenkürzel & eigene /slash-Befehle
 **„?“** oben rechts oder **F1** öffnet die eingebaute Hilfe über dem Gespräch: eigene /befehle, Tastenkürzel, alle Werkzeuge
 der Schwester und MCP-Werkzeuge (live aus der laufenden App), Kommandozeile, Dateien & Orte und das komplette
@@ -336,7 +343,7 @@ tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh    
 # oder dauerhaft als Dienst
 sudo ./claudia-clone-hetzner-1/install-service.sh --port 47920 && sudo systemctl enable --now claudia-clone-hetzner-1
 # auf diesem Rechner
-ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
+ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
 - **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 0.5`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
@@ -346,6 +353,10 @@ ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 - **Paket & Befehle:** Unter jedem gebauten abgesicherten Klon stehen (aufklappbar) Paketpfad(e) `~/claudia-clones/claudia-clone-<name>.tar.gz` (und `.deb`), Start (lokal `~/claudia-clones/claudia-clone-<name>/start.sh`, Server `tar xzf … && ./claudia-clone-<name>/start.sh`), Stopp (`stop.sh`), SSH-Tunnel (nur Server), systemd-Dienst und „Token kopieren“ – jeweils mit Kopier-Button.
 - **Verbinden:** Abgesicherte Klone grüßen niemanden (kein `claudia_hello`, Tarnkappe). CLAUDiA verbindet sie – und manuelle Remote-Klone, die nicht grüßen – direkt per `POST /mcp` mit `Authorization: Bearer <schlüssel>` (`tools/list`, dann `clone_status`): HTTP 200 → verbunden (grün, auch im Cockpit), nutzbar für `delegate_task` und die Admin-Werkzeuge.
 - **Fern-Administration:** „Admin“ öffnet ein großes Admin-Overlay mit vier Tabs: **1 System & Ressourcen** (Hostname, OS/Kernel, Uptime, CPU-Last, RAM und Festplatte mit Balken, lauschende Ports aus `ss -tlnp`, live alle 5 s), **2 Dienste & Prozesse** (wichtige oder alle systemd-Dienste mit Status und **Start / Stopp / Neustart** nach Bestätigung, Top-Prozesse nach CPU und RAM), **3 Logs & Remote-Dateien** (`journalctl` je Dienst/Priorität/Filter oder Ende einer Log-Datei; Text-/Konfigurationsdateien vom Server im großen Editor-Layer öffnen und atomar zurückspeichern – abgelehnt, falls sie inzwischen geändert wurden), **4 Klon-Steuerung** (Port, Arbeitsordner, Restlaufzeit, Zugang & Token, Arbeitsordner wechseln, Klon neu starten, **sofort widerrufen & beenden** – optional mit Löschen von Schlüssel und Eintrag –, Experten-Terminal für Einzelbefehle).
+- **Anbieter-Keys & Modelle auf dem Klon:** Tab 4 sendet einen Key (Hugging Face, OpenRouter, Groq, Mistral, eigener Endpunkt)
+  direkt an den Klon oder löscht ihn dort (`clone_set_provider_key` / `clone_delete_provider_key`); der Klon lädt seine Modelle
+  sofort neu, die Modell-Auswahl zeigt alle (A–Z). Bei `HTTP 429` weicht ein Headless-Klon selbst auf die nächsten freien
+  Modelle aus (auch lokale). Tab 1 zeigt die echte Container-CPU (cgroup bzw. `ps`), wichtig in Proxmox-LXC.
 - **MCP-Werkzeuge jedes Klons:** `clone_status` (inkl. Ports), `clone_exec`, `clone_shutdown`, `clone_services` (list/start/stop/restart; ohne Rechte zweiter Versuch mit `sudo -n`), `clone_logs`, `clone_read_file`, `clone_write_file` (≤ 1 MB, atomar, Rechte bleiben, `expected_modified_ms` gegen Überschreiben), `clone_control` (set_workspace, restart – unter systemd per Exit 75), `clone_get_models` / `clone_set_model` (aktives LLM sehen und live umschalten – im Admin-Overlay Tab 4 mit Auswahl und „Modell wechseln“). Kennt ein älterer Klon-Build ein Werkzeug noch nicht, zeigt das Overlay „Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren“. Abgesicherte Klone führen sie mit gültigem Schlüssel direkt aus; eine normale CLAUDiA fragt vorher ihren Menschen (headless ohne Mensch: abgelehnt). Für das LLM: `clone_admin` (Befehle und Beenden nur nach Freigabe). Hinweis: Dienste starten/stoppen und Systemdateien schreiben braucht auf dem Server die nötigen Rechte – der Dienst-Nutzer `claudia-clone` hat sie nicht ohne passende sudoers-Regel.
 - **amd64:** `.tar.gz` mit gebündelter Java-Laufzeit (eigene jlink-Laufzeit mit `bin/java`; passt sie nicht zur glibc des Servers, nimmt das Startskript das System-Java ≥ 17); optional zusätzlich `.deb` (`claudia-clone-<name>`, nur `libc6` als Abhängigkeit).
 - **arm64:** `.tar.gz` ohne Laufzeit – auf dem Server `openjdk-17-jre-headless` (oder neuer) installieren.

@@ -1,5 +1,9 @@
 package app.claudia.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Keyboard
@@ -70,6 +74,8 @@ const val HELP_SEARCH = "Hilfe durchsuchen"
 const val HELP_ENTRY = "Hilfe-Eintrag "
 const val HELP_HANDBOOK = "Handbuch"
 const val SLASH_SUGGEST = "Befehl vorschlagen "
+const val HANDBOOK_TOC = "Inhalt: Kapitel "
+const val HANDBOOK_CHAPTER = "Kapitel "
 
 /**
  * Hilfe-Overlay über dem Gespräch („?“ oben rechts, F1, Esc schließt): links die Abschnitte (eigene /befehle,
@@ -98,7 +104,7 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
                 Text(tr("Alle Befehle, Werkzeuge, Tastenkürzel und das Handbuch"), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Suchfeld auf eigener heller/dunkler Fläche – auf der Farbleiste gut lesbar
-            OutlinedTextField(query, { query = it }, singleLine = true, shape = Square, colors = fieldColors(),
+            CompactField(query, { query = it }, singleLine = true, shape = Square, colors = fieldColors(),
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Suchen …"), fontSize = 12.sp) },
                 modifier = Modifier.width(260.dp).padding(vertical = 6.dp).background(MaterialTheme.colorScheme.surface).semantics { contentDescription = HELP_SEARCH })
             BarButton(tr("Fertig"), bar, Modifier.padding(horizontal = 10.dp).semantics { contentDescription = HELP_CLOSE }) { app.closeHelp() }
@@ -122,7 +128,7 @@ fun HelpLayer(app: Claudia, modifier: Modifier = Modifier) {
                         when {
                             q.isNotEmpty() -> SearchResults(sections, handbook, q)
                             tab < sections.size -> SectionContent(sections[tab])
-                            else -> Handbook(handbook)
+                            else -> Handbook(handbook, scroll)
                         }
                     }
                 }
@@ -190,12 +196,31 @@ private fun SearchResults(sections: List<Help.Section>, handbook: String?, q: St
 
 /** HANDBUCH.md gesetzt: Überschriften, Absätze mit **fett** und `Code`, Tabellen als Spalten, Code-Blöcke in Festbreite. */
 @Composable
-private fun Handbook(text: String?) {
+private fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollState? = null) {
     val b = LocalBauhaus.current
     if (text == null) { Text(tr("Handbuch nicht im Paket – siehe HANDBUCH.md in den Quellen."), fontSize = 12.sp, color = b.muted); return }
+    val scope = rememberCoroutineScope()
+    // Position jedes Kapitels („## 7. …“) im Scroll-Inhalt – Ziel der anklickbaren Einträge im Inhaltsverzeichnis
+    val chapterY = remember { mutableMapOf<Int, Int>() }
     var code = false
+    var inToc = false
     text.lines().forEach { l ->
+        val chapter = Regex("""^## (\d+)\. """).find(l)?.groupValues?.get(1)?.toIntOrNull()
+        val tocEntry = if (inToc) Regex("""^(\d+)\. (.+)$""").find(l.trim()) else null
         when {
+            l.startsWith("## ") && l.removePrefix("## ").trim() == "Inhalt" -> { inToc = true
+                Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)) }
+            tocEntry != null -> {
+                val n = tocEntry.groupValues[1].toInt()
+                Text("$n. " + tocEntry.groupValues[2], fontSize = 12.sp, lineHeight = 17.sp, color = b.blue,
+                    modifier = Modifier.semantics { contentDescription = HANDBOOK_TOC + n }.clickable {
+                        chapterY[n]?.let { y -> scope.launch { scroll?.animateScrollTo(y) } }
+                    })
+            }
+            chapter != null -> { inToc = false
+                Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)
+                    .semantics { contentDescription = HANDBOOK_CHAPTER + chapter }
+                    .onGloballyPositioned { chapterY[chapter] = it.positionInParent().y.toInt() }) }
             l.trimStart().startsWith("```") -> code = !code
             code -> Text(l, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp, color = b.ink,
                 modifier = Modifier.fillMaxWidth().background(b.line.copy(alpha = 0.25f)).padding(horizontal = 8.dp))

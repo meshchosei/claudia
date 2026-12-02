@@ -144,7 +144,8 @@ class ExcludedModelsTest {
         header.performClick(); waitForIdle()
         header.assert(selected(true)).assert(hasText("▾ ", substring = true))
         onNodeWithContentDescription(MODEL_ROW + "llm7-io:beta-chat").performScrollTo()
-            .assert(hasText("beta-chat")).assert(hasText("Vision")).assert(hasText("32K")).assert(hasText("Anonym"))
+            .assert(hasText("Vision")).assert(hasText("32K")).assert(hasText("Anonym"))
+        onNodeWithContentDescription(app.claudia.ui.MODEL_PICK_ROW + "llm7-io:beta-chat").assert(hasText("beta-chat"))
         // Aktiv → Ausgeschlossen (gespeichert), Zähler im Kopf
         onNodeWithContentDescription(MODEL_EXCLUDE + "llm7-io:beta-chat").assert(selected(true)).assert(hasText("Aktiv")).performClick(); waitForIdle()
         assertEquals(setOf("llm7-io:beta-chat"), c.excluded.value)

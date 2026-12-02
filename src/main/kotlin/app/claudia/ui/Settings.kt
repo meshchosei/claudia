@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.claudia.agent.AgentLoop
 import app.claudia.Claudia
 import app.claudia.core.SetupBackup
 import app.claudia.peer.CloneBuild
@@ -72,13 +74,11 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.SECURITY -> "Freigaben & Regeln"
 }
 
-/** Linke Menü-Spalte (meshchōsei): Einträge oben, die dreifarbige Bauhaus-Linie unten am Rand. */
+/** Linke Menü-Spalte (meshchōsei): zweizeilige Einträge, ruhiger Abschluss ohne Zierlinie. */
 @Composable
 fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.width(NAV_WIDTH).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), content = content)
-        TriLine(Modifier.fillMaxWidth())
-        Spacer(Modifier.height(2.dp))           // Platz für den 2-dp-Rahmen des Overlays – die Linie bleibt voll sichtbar
     }
 }
 
@@ -119,8 +119,8 @@ fun SettingsButton(app: Claudia) {
     val b = LocalBauhaus.current
     Tip(tr("Einstellungen ({0})", Shortcut.SETTINGS.keys)) {
         // Ruhig wie eine Karte (meshchōsei): Kartenfläche, feiner Rahmen, 4-dp-Akzentbalken links – kein heller Block
-        Row(Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).height(IntrinsicSize.Min).border(1.dp, b.line, Square)
-            .background(MaterialTheme.colorScheme.surface).clickable { if (app.settings.value != null) app.closeSettings() else app.openSettings() }
+        Row(Modifier.fillMaxWidth().padding(end = SIDE_SCROLLBAR_GAP).height(IntrinsicSize.Min).border(1.dp, b.line, CALM_SHAPE)
+            .background(calmFill(), CALM_SHAPE).clip(CALM_SHAPE).clickable { if (app.settings.value != null) app.closeSettings() else app.openSettings() }
             .semantics { contentDescription = SETTINGS_BUTTON; role = androidx.compose.ui.semantics.Role.Button }, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
             Row(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -295,6 +295,24 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
 const val SETTINGS_CONTENT = "Einstellungen-Inhalt"
 
 /** 4. Sicherheit: Schalter Auto-Freigabe und die Regeln im Überblick. */
+/** Schritt-Limit je Auftrag (Werkzeug-Schleife), Standard 80. */
+@Composable
+private fun StepLimitRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    var steps by remember { mutableStateOf(app.config.maxToolSteps) }
+    Text(tr("SCHRITT-LIMIT JE AUFTRAG"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        AgentLoop.STEP_CHOICES.forEach { n ->
+            val sel = n == steps
+            Text("$n", fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) onColor(b.accent) else b.ink,
+                modifier = Modifier.semantics { contentDescription = STEP_LIMIT + n; selected = sel }.border(1.dp, if (sel) b.accent else b.line, CALM_SHAPE)
+                    .background(if (sel) b.accent else Color.Transparent, CALM_SHAPE).clickable { steps = n; app.config.maxToolSteps = n }.padding(horizontal = 9.dp, vertical = 3.dp))
+        }
+        Text("  " + tr("Werkzeug-Schritte, bevor CLAUDiA nachfragt („weiter“)"), fontSize = 11.sp, color = b.muted)
+    }
+}
+const val STEP_LIMIT = "Schritt-Limit: "
+
 @Composable
 private fun SecuritySection(app: Claudia) {
     val b = LocalBauhaus.current
@@ -305,6 +323,8 @@ private fun SecuritySection(app: Claudia) {
             Box(Modifier.padding(end = 8.dp).size(14.dp).border(1.5.dp, b.muted).background(if (auto) b.green else Color.Transparent))
             Text(tr("Im Nutzerverzeichnis automatisch erlauben"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(10.dp))
+        StepLimitRow(app)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             RuleColumn(tr("OHNE DIALOG"), b.green, Modifier.weight(1f), if (auto) listOf(
@@ -361,7 +381,7 @@ internal fun SetupSection(app: Claudia) {
             Text(tr(SETUP_WITH_KEYS), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text("  " + tr(if (withKeys) "(AES-256, Passwort nötig)" else "(ohne Keys und Tokens)"), fontSize = 12.sp, color = b.muted)
         }
-        androidx.compose.material3.OutlinedTextField(password, { password = it; msg = null }, singleLine = true, shape = Square, colors = fieldColors(),
+        CompactField(password, { password = it; msg = null }, singleLine = true, shape = Square, colors = fieldColors(),
             label = { Text(tr(SETUP_PASSWORD), fontSize = 12.sp) },
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             modifier = Modifier.width(320.dp).semantics { contentDescription = SETUP_PASSWORD })
@@ -432,7 +452,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
             fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))
-        androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, shape = Square, colors = fieldColors(),
+        CompactField(name, { name = it }, singleLine = true, shape = Square, colors = fieldColors(),
             label = { Text(tr(CLONE_NAME), fontSize = 12.sp) }, placeholder = { Text("hetzner-1", fontSize = 12.sp) },
             modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_NAME })
         Spacer(Modifier.height(6.dp))

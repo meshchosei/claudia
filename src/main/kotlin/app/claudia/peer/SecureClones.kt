@@ -11,7 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * Ein gebauter abgesicherter Headless-Klon: eincompilierter Schlüssel, Ablauf, Ziel-Architektur und der lokale Port,
- * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -N -L <localPort>:127.0.0.1:<remotePort> …`).
+ * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -f -o ServerAliveInterval=30 -N -L <localPort>:127.0.0.1:<remotePort> …`).
  */
 data class SecureClone(val name: String, val secret: String, val expiresAt: Long, val arch: String, val localPort: Int,
                        val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis(),
@@ -23,7 +23,7 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
     /** Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). */
-    val sshCommand: String get() = "ssh -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
+    val sshCommand: String get() = "ssh -f -o ServerAliveInterval=30 -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
     /** Ordner mit dem Paket (Anzeige mit ~), Standard ~/claudia-clones. */
     val packageDir: String get() = packagePaths().first().substringBeforeLast('/', "~/claudia-clones")
     /** Startbefehl auf dem Server: entpacken, `start.sh` (Hintergrund, `--daemon`; belegter Port → nächster freier). */

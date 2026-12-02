@@ -53,7 +53,7 @@ class CloneCommandsTest {
         assertEquals(listOf("~/claudia-clones/claudia-clone-hetzner-1.tar.gz", "~/claudia-clones/claudia-clone-hetzner-1.deb"), srv.packagePaths())
         assertEquals("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh", srv.startCommand)
         assertEquals("./claudia-clone-hetzner-1/stop.sh", srv.stopCommand)
-        assertEquals("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", srv.sshCommand)
+        assertEquals("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", srv.sshCommand)
         assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1", srv.serviceCommand)
         val loc = SecureClone("testbox", secret, 0, "amd64", 47923, remotePort = 47923, local = true)
         assertEquals(listOf("~/claudia-clones/claudia-clone-testbox.tar.gz"), loc.packagePaths())               // ältere Einträge ohne Liste
@@ -79,10 +79,10 @@ class CloneCommandsTest {
         onNodeWithText("~/claudia-clones/claudia-clone-hetzner-1.deb").assertExists()
         onNodeWithText("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh").assertExists()
         onNodeWithText("./claudia-clone-hetzner-1/stop.sh").assertExists()
-        onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
+        onNodeWithText("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
         onNodeWithText("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1").assertExists()
         onNodeWithContentDescription(CLONE_COPY + "SSH-Tunnel: hetzner-1").performScrollTo().performClick(); waitForIdle()
-        assertEquals("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", clip)
+        assertEquals("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", clip)
         onNodeWithContentDescription(CLONE_COPY + "Start: hetzner-1").performScrollTo().performClick(); waitForIdle()
         assertTrue(clip!!.endsWith("/start.sh"))
         onNodeWithContentDescription(CLONE_COPY + "Stopp: hetzner-1").performScrollTo().performClick(); waitForIdle()
@@ -109,7 +109,7 @@ class CloneCommandsTest {
         add(s, SecureClone("hetzner-1", secret, 0, "amd64", 47950))
         setContent { ClaudiaTheme(false) { ClaudiaApp(s, "LIGHT", {}, { null }) } }
         s.openSettings(SettingsPage.CLONES); waitForIdle()
-        onNodeWithText("ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
+        onNodeWithText("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "hetzner-1").assertIsNotEnabled()
     }
 }

@@ -57,6 +57,12 @@ exit
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → „Disclaimer erneut anzeigen“.
+- **Starter-Paket („Nicht nackt starten“):** Findet CLAUDiA danach noch keinen Online-Key, bietet ein Dialog einmalig
+  (`starter_offered=true`) an: **„Freie Quellen & Starter-Setup laden“** aktiviert die freien Katalog-Quellen (anonyme Anbieter
+  sofort nutzbar), schließt Platzhalter-, Test- und Nicht-Chat-Modelle per Muster aus (`re:`-Zeilen in
+  `excluded_models.txt`; einzelne lassen sich wieder einschalten), legt die CLI-Vorlage und die Befehle `/review`, `/status`,
+  `/git-summary`, `/explain`, `/tests`, `/fix` an – oder **„Selbst einrichten“**. Dieselbe Konfiguration liegt als
+  `claudia-starter-config.zip` im Projektstamm und im Release bei; einspielen über „Setup importieren“.
 
 ## 3. Kommandozeile
 
@@ -100,7 +106,10 @@ alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
 
-**Eingabe:** `Strg+Enter` sendet, `Esc` bricht eine laufende Antwort ab. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
+**Eingabe:** startet einzeilig und wächst mit mehrzeiligem Text nach oben; `Strg+Enter` sendet, `Esc` bricht eine laufende
+Antwort ab. Während einer Antwort zeigt eine kompakte Zeile über der Eingabe den aktuellen Schritt (`▸ Denke nach … (Schritt
+3/80)`, `▸ Lese …`, `▸ Bearbeite …`, `▸ Führe aus …`, `▸ Delegiere an Klon …`). Alle Eingabefelder der App sind einheitlich
+38–40 dp hoch, alle Knöpfe ruhig mit hauchfeiner 1-dp-Kontur und einer Füllung eine Nuance neben der Kartenfläche. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 6); passende
 Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an:
 
 - Text, Code, Logs (bis 5 MB, ab 100 000 Zeichen gekürzt) gehen als markierte Blöcke mit.
@@ -195,7 +204,7 @@ Aufruf: `/deb /mnt/bunker/`.
 - **MCP-Werkzeuge dieser Instanz (eingehend)** – was andere Programme über MCP aufrufen können.
 - **Kommandozeile** – alle Optionen wie bei `claudia --help`.
 - **Dateien & Orte**.
-- **Handbuch** – dieses Dokument.
+- **Handbuch** – dieses Dokument; die Einträge im Inhaltsverzeichnis sind anklickbar und springen zum Kapitel.
 
 Das Suchfeld oben durchsucht alle Abschnitte und das Handbuch auf einmal.
 
@@ -235,6 +244,9 @@ gewartet. Lokale und kostenpflichtige Modelle weichen nie aus.
 **Erreichbarkeits-Check (3 Strikes → ★):** Intervall Aus/7/14/30 Tage oder „Jetzt prüfen“. Nach 3 echten Ausfällen in
 Folge (404, 410, keine Verbindung, nicht mehr gelistet; nicht 429) wandert ein Modell nach unten in „Nicht erreichbar“
 und wird weder vorgewählt noch als Ausweichmodell genutzt – bis es wieder antwortet (`model_health.json`).
+
+**Modelle je Anbieter:** Die aufgeklappte Liste ist alphabetisch (A–Z); ein Klick auf den Modellnamen übernimmt es sofort als
+aktives LLM oben. Das Modell-Menü oben merkt sich seine Position und öffnet beim aktiven Modell.
 
 **Modelle ausschließen:** Klick auf einen Anbieternamen klappt seine Modelle auf (`▸`/`▾`, „14 Modelle · 2
 ausgeschlossen“) mit Kennzeichen `Tools`, `Vision`, Kontext, `Anonym` bzw. `★ Nicht erreichbar` und dem Schalter
@@ -285,6 +297,8 @@ Gespräch, GitHub-Seiten:
   `127.0.0.0/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (inkl. Cloud-Metadaten), `100.64/10`, `0.0.0.0`,
   `fc00::/7`, `fe80::/10`, Multicast und IPv4-gemappte Varianten. Jede Weiterleitung wird erneut geprüft; ein lokales
   Ziel wird nie angefragt.
+- **Schritt-Limit:** Eine Aufgabe darf standardmäßig bis zu 80 Werkzeug-Schritte machen (Einstellungen → Sicherheit: 30, 50,
+  80, 120, 200); danach fragt CLAUDiA („weiter“ setzt fort).
 - **Freigabe:** einmal je Host („Web-Seite abrufen: …“), mit „Für diese Aufgabe erlauben“ für weitere Seiten desselben
   Hosts. Grund: Auch eine Lese-URL kann Daten nach außen tragen. Headless-Klone lehnen den Abruf ab (niemand kann freigeben).
 
@@ -424,8 +438,8 @@ tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh
 ./claudia-clone-hetzner-1/stop.sh                    # beenden
 # dauerhaft als systemd-Dienst (legt Nutzer claudia-clone an, kopiert nach /opt/claudia-clone-<name>)
 sudo ./claudia-clone-hetzner-1/install-service.sh [--port 47920] && sudo systemctl enable --now claudia-clone-hetzner-1
-# auf diesem Rechner
-ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
+# auf diesem Rechner (-f: im Hintergrund, ServerAliveInterval: Tunnel bleibt offen)
+ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
 - `start.sh` startet im Hintergrund auf dem Bau-Port; weitere Optionen werden durchgereicht (`./start.sh --strict-port`).
@@ -444,8 +458,13 @@ ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 1. **System & Ressourcen** – Hostname, OS, Uptime, CPU-Last, RAM, Festplatte, lauschende Ports (live alle 5 s).
 2. **Dienste & Prozesse** – systemd-Dienste mit Start/Stopp/Neustart nach Bestätigung, Top-Prozesse.
 3. **Logs & Remote-Dateien** – `journalctl` bzw. Log-Dateien; Dateien vom Server im Editor öffnen und atomar speichern.
-4. **Klon-Steuerung** – Port, Arbeitsordner, Restlaufzeit, aktives Modell wechseln, Neustart, sofort widerrufen &
-   beenden, Experten-Terminal.
+4. **Klon-Steuerung** – Port, Arbeitsordner, Restlaufzeit, aktives Modell wechseln (alle Modelle des Klons, A–Z),
+   **Anbieter-Key an den Klon senden oder dort löschen**, Neustart, sofort widerrufen & beenden, Experten-Terminal.
+
+Tab 1 zeigt neben der Systemlast die echte CPU-Auslastung des Containers/Prozesses (cgroup `cpu.stat`, sonst `ps -eo pcpu`) –
+wichtig in Proxmox-LXC-Containern, deren Lastanzeige sonst den Host zeigt. Liefert ein LLM auf einem Headless-Klon `HTTP 429`,
+weicht der Klon automatisch auf die nächsten freien Modelle seines Katalogs aus (auch lokale wie Ollama oder das
+FreeLLMAPI-Gateway; nie kostenpflichtige oder CLI-Modelle).
 
 | MCP-Werkzeug des Klons | Zweck |
 |---|---|
@@ -456,7 +475,8 @@ ssh -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 | `clone_logs` | Journal bzw. Log-Datei lesen |
 | `clone_read_file`, `clone_write_file` | Datei lesen bzw. atomar schreiben (≤ 1 MB, `expected_modified_ms`) |
 | `clone_control` | Arbeitsordner wechseln, Neustart (unter systemd per Exit 75) |
-| `clone_get_models`, `clone_set_model` | aktives LLM sehen bzw. live umschalten |
+| `clone_get_models`, `clone_set_model` | aktives LLM sehen (alle Modelle des Klons) bzw. live umschalten |
+| `clone_set_provider_key`, `clone_delete_provider_key` | Anbieter-Key (Hugging Face, OpenRouter, Groq, Mistral, eigener Endpunkt) im `config.properties` des Klons setzen bzw. löschen – der Klon lädt seine Modelle sofort neu |
 
 Ältere Klon-Builds ohne ein Werkzeug melden „Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu
 bauen/aktualisieren“.
@@ -518,6 +538,8 @@ bauen/aktualisieren“.
 ./gradlew run                     # starten
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.5_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
+./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
+./build-release.sh                # Tests + .deb + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
 Für ältere Zielsysteme die gebündelte Laufzeit aus einem portablen JDK nehmen: `claudia.jdk=/pfad/zum/jdk` in

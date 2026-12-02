@@ -19,7 +19,7 @@ import javax.crypto.spec.SecretKeySpec
  * Setup exportieren/importieren (.zip) – für den Umzug auf einen anderen Rechner oder eine TV-Box mit CLAUDiA-Klon.
  *
  * Inhalt: `config.properties` (Einstellungen samt externer MCP-Server), `catalog_sources.txt`, `cli_backends.txt`,
- * `memory.md` (globales Gedächtnis) und `setup.json` (Version, Datum, Key-Modus).
+ * `memory.md` (globales Gedächtnis), `excluded_models.txt`, eigene `/befehle` (`commands/…`) und `setup.json`.
  *
  * Geheimnisse (Anbieter-Keys, FreeLLMAPI-Token, Team-Secret, Tokens externer MCP-Server) wahlweise
  * - [KeyMode.OMIT]: nicht im Archiv (Standard, z. B. zum Weitergeben),
@@ -35,8 +35,11 @@ object SetupBackup {
     const val CONFIG = "config.properties"
     const val SECRETS = "secrets.enc"
     /** Dateien aus dem Konfig-Ordner, die mitwandern. */
-    val FILES = listOf("catalog_sources.txt", "cli_backends.txt", "memory.md")
+    val FILES = listOf("catalog_sources.txt", "cli_backends.txt", "memory.md", "excluded_models.txt")
     private val ALLOWED = setOf(MANIFEST, CONFIG, SECRETS) + FILES
+    /** Eigene /befehle: `commands/<name>.md|txt` (nur einfache Namen – kein Pfad, kein Zip-Slip). */
+    private val COMMAND = Regex("""^commands/[a-z0-9][a-z0-9_-]{0,39}\.(md|txt)$""")
+    private fun allowed(name: String) = name in ALLOWED || COMMAND.matches(name)
 
     /** Nie exportiert und beim Import nie überschrieben. */
     val LOCAL_ONLY = setOf("mcp_token", "workspace")
@@ -52,7 +55,8 @@ object SetupBackup {
         val all = config.all()
         val plain = Properties(); val secret = Properties()
         all.forEach { (k, v) -> when { k in LOCAL_ONLY -> {}; isSecret(k) -> secret[k] = v; else -> plain[k] = v } }
-        val files = FILES.filter { File(config.dir, it).isFile }
+        val files = FILES.filter { File(config.dir, it).isFile } +
+            (File(config.dir, "commands").listFiles()?.filter { it.isFile && COMMAND.matches("commands/" + it.name) }?.sortedBy { it.name }?.map { "commands/" + it.name } ?: emptyList())
         target.absoluteFile.parentFile?.mkdirs()
         ZipOutputStream(target.outputStream()).use { z ->
             fun put(name: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry() }
@@ -83,12 +87,12 @@ object SetupBackup {
         } ?: Properties()
         // erst alles prüfen, dann schreiben
         plain.stringPropertyNames().filter { isSecret(it) }.forEach { plain.remove(it) }      // Keys nur aus secrets.enc
-        val files = FILES.filter { entries.containsKey(it) }
+        val files = (FILES + entries.keys.filter { COMMAND.matches(it) }.sorted()).filter { entries.containsKey(it) }
         (plain.stringPropertyNames() + secret.stringPropertyNames()).filter { it !in LOCAL_ONLY }.forEach { k ->
             config[k] = (secret.getProperty(k) ?: plain.getProperty(k))
         }
         config.dir.mkdirs()
-        files.forEach { File(config.dir, it).writeBytes(entries.getValue(it)) }
+        files.forEach { File(config.dir, it).apply { parentFile.mkdirs() }.writeBytes(entries.getValue(it)) }
         File(config.dir, "memory.md").takeIf { it.isFile }?.let { it.setReadable(false, false); it.setReadable(true, true) }
         return Summary(plain.size, secret.size, files,
             if (entries.containsKey(SECRETS)) KeyMode.ENCRYPTED else KeyMode.OMIT)
@@ -100,7 +104,7 @@ object SetupBackup {
         ZipInputStream(zip.inputStream()).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                if (e.isDirectory || e.name !in ALLOWED) continue
+                if (e.isDirectory || !allowed(e.name)) continue
                 val buf = ByteArrayOutputStream(); val chunk = ByteArray(8192); var n: Int
                 while (z.read(chunk).also { n = it } > 0) { buf.write(chunk, 0, n); require(buf.size() <= 5 * 1024 * 1024) { "${e.name} zu groß" } }
                 out[e.name] = buf.toByteArray()

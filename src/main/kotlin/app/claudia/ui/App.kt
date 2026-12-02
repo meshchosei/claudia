@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -173,6 +174,8 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         }
     }
     ConfirmDialog(app)
+    val starter by app.starterOffer.collectAsState()
+    if (starter) StarterDialog(app)
 }
 
 // ------------------------------------------------------------------ Kopfzeile: Logo, Modell-Leiste, Design
@@ -188,6 +191,10 @@ private fun TopBar(app: Claudia) {
     val excluded by app.excluded.collectAsState()
     var open by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    val menuScroll = rememberScrollState()
+    // Koordinaten des aktiven Eintrags und des Menü-Sichtfensters → beim Öffnen dorthin scrollen
+    var selectedCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    var viewportCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -212,16 +219,25 @@ private fun TopBar(app: Claudia) {
                 Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
-              // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste)
-              val menuScroll = rememberScrollState()
-              Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT)) {
+              // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
+              // Position bleibt über das Schließen hinaus erhalten, beim Öffnen steht das aktive Modell im Blick
+              LaunchedEffect(Unit) {
+                  kotlinx.coroutines.delay(30)
+                  val item = selectedCoords?.takeIf { it.isAttached }; val view = viewportCoords?.takeIf { it.isAttached }
+                  if (item != null && view != null) {
+                      val inContent = item.localPositionOf(view, androidx.compose.ui.geometry.Offset.Zero).let { -it.y }.toInt() + menuScroll.value
+                      menuScroll.scrollTo((inContent - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue))
+                  }
+              }
+              Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
                 ModelGroups(models, down, excluded).forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
                         // Zweizeilig: 1. vollständiger Name (bricht weich um, nie abgeschnitten), 2. Anbieter · Zugang · alle Kennzeichen
                         DropdownMenuItem(text = {
-                            Column(Modifier.padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }) {
+                            Column(Modifier.padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }
+                                .let { mod -> if (m.key == model?.key) mod.onGloballyPositioned { c -> selectedCoords = c } else mod }) {
                                 Text(if (m.key in down) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal,
                                     color = if (m.key in down) b.muted else Color.Unspecified, softWrap = true)
                                 ModelInfoRow(m)
@@ -269,6 +285,7 @@ private fun ModelInfoRow(m: LlmModel) {
 /** Kennungen der Kopfleiste (Tests, Barrierefreiheit). */
 const val TOP_BAR = "Kopfleiste"
 const val MODEL_FIELD = "Modell-Auswahl"
+const val MENU_SCROLL_MARGIN_PX = 60
 const val MODEL_ITEM = "Modell-Eintrag "
 const val TOP_BAR_ACCENT = "Kopfleisten-Akzentlinie"
 val TOP_BAR_LINE = 2.dp
@@ -285,7 +302,7 @@ private fun QuietButton(text: String, desc: String, keys: String? = null, enable
     // Kürzel nur im Tooltip – keine Kästchen im Knopf
     Tip(if (keys != null) "$text (${tr(keys)})" else text) {
         OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface, containerColor = calmFill()), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
             modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) {
             Text(text, fontSize = 13.sp, maxLines = 1)
         }
@@ -371,6 +388,22 @@ private fun Badge(text: String) {
 
 // ------------------------------------------------------------------ Chat
 
+/** Kompakte Live-Zeile über der Eingabe, solange eine Antwort läuft: aktueller Schritt (`▸ Lese …`, `▸ Führe aus …`). */
+@Composable
+private fun ActivityTicker(app: Claudia) {
+    val b = LocalBauhaus.current
+    val busy by app.busy.collectAsState()
+    val act by app.activity.collectAsState()
+    val text = act ?: return
+    if (!busy) return
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp).semantics { contentDescription = ACTIVITY_TICKER }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(b.accent)); Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+const val ACTIVITY_TICKER = "Aktivität"
+
+const val CHAT_INPUT = "Chat-Eingabe"
 const val INPUT_HINT = "Aufgabe für CLAUDiA … (Strg+Enter sendet)"
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -450,23 +483,25 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
         if (attached.isNotEmpty() || attachErrors.isNotEmpty()) AttachmentChips(attached, attachErrors, onRemove = { app.detach(it) })
         SlashSuggestions(app, input) { input = it }
+        ActivityTicker(app)
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
             // Büroklammer: Dateien/Bilder anhängen
-            Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(FIELD_HEIGHT), contentAlignment = Alignment.Center) {
                 SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, enabled = !busy, size = 20.dp) { addFiles(FilePickers.attach()) }
             }
             Spacer(Modifier.width(4.dp))
             // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
             Box(Modifier.weight(1f)) {
-                OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 180.dp)
+                // startet einzeilig (40 dp) und wächst bei mehrzeiligem Text bis 180 dp nach oben mit
+                CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).semantics { contentDescription = CHAT_INPUT }
                     .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
-                    shape = Square, colors = fieldColors())
+                    textStyle = LocalTextStyle.current.copy(fontSize = 14.sp), shape = Square, colors = fieldColors())
                 if (input.isEmpty()) Text(tr(INPUT_HINT), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 11.dp))
             }
             Spacer(Modifier.width(10.dp))
-            if (busy) Button(onClick = { app.stop() }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.red, contentColor = onColor(b.red)), modifier = Modifier.height(56.dp)) { Text(tr("Stopp")) }
-            else Button(onClick = { send() }, shape = Square, enabled = input.isNotBlank() || attached.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)), modifier = Modifier.height(56.dp)) { Text(tr("Senden")) }
+            if (busy) CalmButton(tr("Stopp"), b.red, Modifier.height(FIELD_HEIGHT), strong = true) { app.stop() }
+            else CalmButton(tr("Senden"), b.blue, Modifier.height(FIELD_HEIGHT), strong = true, enabled = input.isNotBlank() || attached.isNotEmpty()) { send() }
         }
     }
 }
@@ -727,31 +762,25 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
     val b = LocalBauhaus.current
     val dark = b.paper.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Ruhige quadratische Bauhaus-Kacheln (4-dp-Ecken, aktiv mit feinem Akzent-Rahmen) wie im meshchōsei-Menü-Fuß
+        // Ruhig: Design-Icons und Flaggen ohne Rahmen – die aktive Wahl voll deckend, die übrigen abgeblasst
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             THEME_OPTIONS.forEach { (k, l, icon) ->
                 val sel = theme == k
-                Tip(tr(l)) {
-                    FooterTile(tr("Design: {0}", tr(l)), sel, { onTheme(k) }) {
-                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA), modifier = Modifier.size(14.dp))
-                    }
-                }
+                SmallIcon(icon, tr("Design: {0}", tr(l)), MaterialTheme.colorScheme.onBackground, size = 14.dp,
+                    alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel) { onTheme(k) }
             }
-            // Sprache: Flaggen-Kacheln rechts daneben, etwas abgesetzt
+            // Sprache: zwei kleine Flaggen rechts daneben, etwas abgesetzt
             Spacer(Modifier.width(LANG_GAP))
             Lang.values().forEach { l ->
                 val sel = l == lang
                 Tip(l.label) {
-                    FooterTile("Sprache: ${l.label}", sel, { onLang(l) }) {
-                        Flag(l, Modifier.size(width = 16.dp, height = 11.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
+                    Box(Modifier.semantics { contentDescription = "Sprache: ${l.label}"; selected = sel }.clickable { onLang(l) }.padding(4.dp)) {
+                        Flag(l, Modifier.size(width = 18.dp, height = 12.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
                     }
                 }
             }
         }
-        // Dreifarbige Bauhaus-Abschlusslinie (Rot · Gelb · Blau)
-        Spacer(Modifier.height(3.dp))
-        TriLine(Modifier.width(FOOTER_LINE_WIDTH))
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Palette.values().forEach { p ->
                 val sel = p == palette
@@ -912,7 +941,7 @@ internal fun McpServersCard(app: Claudia) {
     tokenFor?.let { name ->
         var t by remember { mutableStateOf("") }
         BauhausDialog(onDismissRequest = { tokenFor = null }, shape = Square, title = { Text(tr("Token für „{0}“", name)) },
-            text = { OutlinedTextField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
+            text = { CompactField(t, { t = it }, singleLine = true, shape = Square, colors = fieldColors(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()) },
             confirmButton = { CalmButton(tr("Speichern"), b.blue, strong = true, enabled = t.isNotBlank()) { app.mcp.setToken(name, t); tokenFor = null; scope.launch { app.mcp.refresh() } } },
             dismissButton = { CalmButton(tr("Abbrechen")) { tokenFor = null } })
     }
@@ -940,11 +969,11 @@ private fun McpServerDialog(app: Claudia, existing: String, onClose: () -> Unit)
         title = { Text(if (editing) tr("MCP-Server „{0}“ ändern", existing) else tr("MCP-Server hinzufügen")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(420.dp)) {
-                OutlinedTextField(name, { name = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(32); result = null }, enabled = !editing,
+                CompactField(name, { name = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(32); result = null }, enabled = !editing,
                     label = { Text(tr("Name")) }, placeholder = { Text("meshchosei-android") }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(url, { url = it.trim(); result = null }, label = { Text(tr("URL")) }, placeholder = { Text("http://192.168.178.163:47913/mcp") },
+                CompactField(url, { url = it.trim(); result = null }, label = { Text(tr("URL")) }, placeholder = { Text("http://192.168.178.163:47913/mcp") },
                     singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(token, { token = it.trim(); result = null }, label = { Text(tr("Bearer-Token")) },
+                CompactField(token, { token = it.trim(); result = null }, label = { Text(tr("Bearer-Token")) },
                     placeholder = { Text(if (editing && app.config.serverToken(existing) != null) tr("leer = bisheriges behalten") else tr("optional")) },
                     singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
@@ -983,9 +1012,9 @@ internal fun EditRemoteDialog(app: Claudia, r: RemoteInstance, onClose: () -> Un
     BauhausDialog(onDismissRequest = onClose, shape = Square, title = { Text(tr("Klon „{0}“ bearbeiten", r.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(380.dp)) {
-                OutlinedTextField(host, { host = it.trim(); error = null }, label = { Text(tr(REMOTE_HOST)) }, placeholder = { Text("127.0.0.1") },
+                CompactField(host, { host = it.trim(); error = null }, label = { Text(tr(REMOTE_HOST)) }, placeholder = { Text("127.0.0.1") },
                     singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = REMOTE_HOST })
-                OutlinedTextField(port, { v -> port = v.filter { it.isDigit() }.take(5); error = null }, label = { Text(tr(REMOTE_PORT)) },
+                CompactField(port, { v -> port = v.filter { it.isDigit() }.take(5); error = null }, label = { Text(tr(REMOTE_PORT)) },
                     placeholder = { Text("47921") }, singleLine = true, shape = Square, colors = fieldColors(),
                     modifier = Modifier.width(140.dp).semantics { contentDescription = REMOTE_PORT })
                 Text(tr("Token und Name bleiben. Für lokale Tests ohne SSH-Tunnel z. B. 127.0.0.1 und den Port des Klons."), fontSize = 11.sp, color = b.muted)
@@ -1084,7 +1113,7 @@ internal fun ModelNotesCard(app: Claudia) {
                 Text(src?.let { tr("Key aus: {0}", sourceLabel(it)) } ?: tr("Variable: {0}", (FreeCatalog.KEY_ENV[p.slug] ?: p.keyEnv.take(1)).joinToString(" / ")), fontSize = 10.sp, color = b.muted)
                 p.apiKeyUrl?.let { u -> Text(tr("Key holen: {0}", u), fontSize = 10.sp, color = b.blue, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { copy(u) }) }
-                OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+                CompactField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(if (p.slug == FreeCatalog.HF_SLUG) "hf_…" else "API-Key", fontSize = 12.sp) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1152,12 +1181,20 @@ private fun ProviderModelList(app: Claudia, own: List<LlmModel>, down: Set<Strin
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 2.dp, bottom = 6.dp).border(1.dp, b.line, Square).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (own.isEmpty()) Text(tr("Keine Modelle erkannt (Key fehlt, Anbieter aus oder nicht erreichbar)"), fontSize = 11.sp, color = b.muted)
-        LlmModel.sortByCapability(own).forEach { m ->
+        // alphabetisch A–Z; Klick auf ein aktives Modell übernimmt es sofort als aktives LLM oben
+        val current by app.model.collectAsState()
+        sortModelsAz(own).forEach { m ->
             val off = m.key in excluded
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = MODEL_ROW + m.key }) {
+            val isCurrent = m.key == current?.key
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                .background(if (isCurrent) b.accent.copy(alpha = 0.12f) else Color.Transparent)
+                .semantics(mergeDescendants = true) { contentDescription = MODEL_ROW + m.key; selected = isCurrent }) {
+                // Klick auf den Namen übernimmt das Modell (eigene Klickfläche – nicht verschachtelt mit dem Schalter rechts)
                 Text(m.id, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                     textDecoration = if (off) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                    color = if (off) b.muted else Color.Unspecified, modifier = Modifier.weight(1f))
+                    color = if (off) b.muted else Color.Unspecified, modifier = Modifier.weight(1f).semantics { contentDescription = MODEL_PICK_ROW + m.key }
+                        .clickable(enabled = !off) { app.selectModel(m) })
                 modelStatusBadges(m, m.key in down).forEach { Badge(it) }
                 Spacer(Modifier.width(6.dp))
                 val c = if (off) b.red else b.green
@@ -1170,6 +1207,9 @@ private fun ProviderModelList(app: Claudia, own: List<LlmModel>, down: Set<Strin
     }
 }
 
+/** Modelle einer Anbieter-Untergruppe alphabetisch (A–Z, ohne Groß-/Kleinschreibung). */
+fun sortModelsAz(models: List<LlmModel>): List<LlmModel> = models.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.id })
+
 /** Kompakte Kennzeichen einer Modellzeile: Tools, Vision, Kontext, Anonym bzw. ★ Nicht erreichbar. */
 internal fun modelStatusBadges(m: LlmModel, down: Boolean): List<String> = listOfNotNull(
     "Tools".takeIf { m.tools }, "Vision".takeIf { m.vision }, m.contextLength?.let { LlmModel.contextLabel(it) },
@@ -1178,6 +1218,7 @@ internal fun modelStatusBadges(m: LlmModel, down: Boolean): List<String> = listO
 /** Kennungen für Tests. */
 const val PROVIDER_EXPAND = "Modelle von "
 const val MODEL_ROW = "Modell "
+const val MODEL_PICK_ROW = "Modell übernehmen "
 const val MODEL_EXCLUDE = "Ausschließen "
 
 /** Erreichbarkeits-Check: Intervall (Aus / 7 / 14 / 30 Tage), „Jetzt prüfen“ mit Fortschritt, Stand. */
@@ -1236,7 +1277,7 @@ private fun FreeLlmApiRow(app: Claudia) {
             modifier = Modifier.semantics { contentDescription = FREELLMAPI_TOKEN }.clickable { keyOpen = !keyOpen; key = "" }.padding(start = 6.dp))
     }
     if (on) Row(Modifier.padding(start = 16.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(url, { url = it; urlErr = null }, singleLine = true, shape = Square, colors = fieldColors(),
+        CompactField(url, { url = it; urlErr = null }, singleLine = true, shape = Square, colors = fieldColors(),
             textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
             placeholder = { Text(Provider.FREELLMAPI_DEFAULT_URL, fontSize = 11.sp) },
             modifier = Modifier.weight(1f).semantics { contentDescription = FREELLMAPI_URL })
@@ -1248,7 +1289,7 @@ private fun FreeLlmApiRow(app: Claudia) {
     if (on) urlErr?.let { Text(tr(it), fontSize = 11.sp, color = b.red, modifier = Modifier.padding(start = 16.dp)) }
     if (on && keyOpen) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(tr("Optional – nur nötig, wenn das Gateway ein Token verlangt (freellmapi-…)."), fontSize = 10.sp, color = b.muted)
-        OutlinedTextField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+        CompactField(key, { key = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text("freellmapi-…", fontSize = 12.sp) },
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1300,7 +1341,7 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
-            OutlinedTextField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+            CompactField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
         field(name, { name = it }, tr("Name (optional)"))
@@ -1376,7 +1417,7 @@ internal fun InstancesCard(app: Claudia) {
             Text(tr("Team-Secret gesetzt") + " ✓", fontSize = 11.sp, color = b.green, modifier = Modifier.weight(1f))
             Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.setTeamSecret(null); hasSecret = false })
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
+            CompactField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Team-Secret"), fontSize = 12.sp) },
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
             TextButton(onClick = { app.setTeamSecret(secret); secret = ""; hasSecret = true }, enabled = secret.length >= Team.MIN_LEN) { Text(tr("Speichern"), fontSize = 12.sp) }
@@ -1404,8 +1445,8 @@ internal fun InstancesCard(app: Claudia) {
 internal fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, (color ?: b.muted).copy(alpha = if (enabled) 1f else 0.4f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = color ?: MaterialTheme.colorScheme.onSurface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, (color ?: b.line).copy(alpha = if (enabled) 1f else 0.4f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = color ?: MaterialTheme.colorScheme.onSurface, containerColor = calmFill()),
         modifier = Modifier.heightIn(min = 34.dp).semantics { contentDescription = desc }) { Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
 }
 
@@ -1486,7 +1527,7 @@ private fun LanPairRow(app: Claudia, f: LanInstance) {
         }
         Text((f.announce.model ?: tr("kein Modell")) + if (f.sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
         if (!f.sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(token, { token = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Token dieser Instanz") + " " + f.id },
+            CompactField(token, { token = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Token dieser Instanz") + " " + f.id },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Token dieser Instanz"), fontSize = 11.sp) },
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
             TextButton(onClick = {
@@ -1514,7 +1555,7 @@ private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
     fun build() = runCatching { RemoteInstance.of(host, port.trim().toIntOrNull() ?: -1, token) }
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false, mod: Modifier = Modifier.fillMaxWidth()) =
-            OutlinedTextField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = mod.semantics { contentDescription = hint },
+            CompactField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = mod.semantics { contentDescription = hint },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1586,6 +1627,32 @@ private fun ConfirmDialog(app: Claudia) {
 
 // ------------------------------------------------------------------ Start-Hinweis (erster Start je Version)
 
+const val STARTER_DIALOG = "Starter-Setup"
+const val STARTER_APPLY = "Freie Quellen & Starter-Setup laden"
+const val STARTER_SELF = "Selbst einrichten"
+
+/** Einmaliger Einrichtungs-Dialog nach dem ersten Start ohne Online-Keys („Nicht nackt starten“). */
+@Composable
+fun StarterDialog(app: Claudia) {
+    val b = LocalBauhaus.current
+    BauhausDialog(onDismissRequest = {}, color = b.green, maxWidth = 620.dp, modifier = Modifier.width(600.dp).semantics { contentDescription = STARTER_DIALOG },
+        title = { Text(tr("EINRICHTEN – NICHT NACKT STARTEN")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("Frisch installiert kennt CLAUDiA zunächst nur lokale LLMs (Ollama, LM Studio) – noch kein Online-Anbieter hat einen Key."), fontSize = 13.sp)
+                Text(tr("Mit einem Klick aktivierst du eine kuratierte Grundkonfiguration:"), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                listOf("freie Katalog-Quellen und anonyme Anbieter (ohne Key sofort nutzbar)", "bekannte Platzhalter-, Test- und Nicht-Chat-Modelle automatisch ausgeschlossen",
+                    "lokale Ollama-, LM-Studio- und CLI-Erkennung aktiv", "nützliche /befehle: /review, /status, /git-summary, /explain, /tests, /fix").forEach { p ->
+                    Row { Box(Modifier.padding(top = 6.dp).size(6.dp).background(b.green)); Spacer(Modifier.width(10.dp)); Text(tr(p), fontSize = 13.sp) }
+                }
+                Text(tr("Keys trägst du später unter Einstellungen → Modelle & Katalog ein. Dieselbe Konfiguration gibt es als claudia-starter-config.zip zum Importieren."),
+                    fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { CalmButton(tr(STARTER_APPLY), b.green, Modifier.semantics { contentDescription = STARTER_APPLY }, strong = true) { app.applyStarter() } },
+        dismissButton = { CalmButton(tr(STARTER_SELF), null, Modifier.semantics { contentDescription = STARTER_SELF }) { app.declineStarter() } })
+}
+
 const val DISCLAIMER_ACCEPT = "Verstanden & starten"
 const val DISCLAIMER_CARD = "Start-Hinweis"
 const val DISCLAIMER_CLOSE = "Hinweis schließen"
@@ -1653,15 +1720,10 @@ const val DISCLAIMER_QUIT = "Hinweis: Beenden"
 const val DISCLAIMER_ACCEPT_ID = "Hinweis: Verstanden & starten"
 val DISCLAIMER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
-/** Kantiger Kontur-Knopf (4 dp) des Start-Hinweises; [strong] = Akzent (2 dp, fett), sonst ruhig (1,5 dp). */
+/** Knopf des Start-Hinweises – der einheitliche [CalmButton]. */
 @Composable
-private fun DisclaimerButton(text: String, color: Color, desc: String, strong: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, shape = DISCLAIMER_SHAPE, border = androidx.compose.foundation.BorderStroke(if (strong) 2.dp else 1.5.dp, color),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = color, containerColor = if (strong) color.copy(alpha = 0.08f) else Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = desc }) {
-        Text(text, fontWeight = if (strong) FontWeight.Black else FontWeight.Bold, maxLines = 1)
-    }
-}
+private fun DisclaimerButton(text: String, color: Color, desc: String, strong: Boolean, onClick: () -> Unit) =
+    CalmButton(text, if (strong) color else null, Modifier.semantics { contentDescription = desc }, strong = strong, onClick = onClick)
 
 /**
  * Einmaliger Erststart-Splash (eigenes ruhiges Fenster vor dem Hauptfenster, siehe Main.kt): erst „Verstanden & starten“
@@ -1739,11 +1801,11 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 if (s is UpdateCheck.Status.Available) Text(s.release.url + " ↗", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.blue,
                     modifier = Modifier.clickable { openLink(s.release.url) }.semantics { contentDescription = UPDATE_OPEN })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    RowButton(tr("Jetzt nach Updates suchen"), ABOUT_CHECK, enabled = !checking) {
+                    CalmButton(tr("Jetzt nach Updates suchen"), null, Modifier.semantics { contentDescription = ABOUT_CHECK }, enabled = !checking) {
                         checking = true
                         scope.launch { status = runCatching { app.checkUpdateNow() }.getOrElse { UpdateCheck.Status.Unreachable(it.message ?: "Fehler") }; checking = false }
                     }
-                    RowButton(tr("Disclaimer erneut anzeigen"), ABOUT_DISCLAIMER) { showDisclaimer = true }
+                    CalmButton(tr("Disclaimer erneut anzeigen"), null, Modifier.semantics { contentDescription = ABOUT_DISCLAIMER }) { showDisclaimer = true }
                 }
             }
         },

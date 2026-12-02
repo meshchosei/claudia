@@ -65,6 +65,10 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         set(v) { this["health_interval_days"] = v.toString() }
 
     /** „Im Nutzerverzeichnis automatisch erlauben“ (Standard an): Schreiben/Befehle im Arbeitsordner und unter ~ ohne Dialog. */
+    /** Höchstzahl der Werkzeug-Schritte je Auftrag (Einstellungen → Sicherheit), Standard 80. */
+    var maxToolSteps: Int
+        get() = this["max_tool_steps"]?.toIntOrNull()?.coerceIn(5, 500) ?: app.claudia.agent.AgentLoop.DEFAULT_MAX_STEPS
+        set(v) { this["max_tool_steps"] = v.coerceIn(5, 500).toString() }
     var autoAllowHome: Boolean get() = this["auto_allow_home"] != "off"; set(v) { this["auto_allow_home"] = if (v) null else "off" }
 
     /** Bearer-Token des eigenen MCP-Servers (beim ersten Zugriff zufällig erzeugt). */

@@ -27,10 +27,33 @@ class AgentLoop(
     private val maxSteps: Int = DEFAULT_MAX_STEPS,
     /** Nachrichten im Volltext je Anfrage (gleitendes Fenster, ältere → Rolling Summary); siehe [ContextWindow]. */
     private val window: Int = ContextWindow.WINDOW,
+    /** Schritt-Limit zur Laufzeit (Einstellungen → Sicherheit); null = [maxSteps]. */
+    private val steps: (() -> Int)? = null,
+    /** Live-Aktivität für den Ticker über der Eingabe (`▸ Lese …`); null = fertig. */
+    private val onActivity: (String?) -> Unit = {},
 ) {
     companion object {
-        /** Modell-Runden je Nutzerauftrag – genug für Lesen → Schreiben → Bauen/Testen → Nachbessern (mindestens 25). */
-        const val DEFAULT_MAX_STEPS = 30
+        /** Modell-Runden je Nutzerauftrag – genug auch für größere Umbauten mit vielen Lese-/Bau-/Testschritten. */
+        const val DEFAULT_MAX_STEPS = 80
+        /** Wählbare Schritt-Limits in den Einstellungen. */
+        val STEP_CHOICES = listOf(30, 50, 80, 120, 200)
+
+        /** Kurzer Live-Text zu einem Werkzeugaufruf, z. B. `▸ Lese src/Main.kt`, `▸ Führe aus ./gradlew test`. */
+        fun activityText(tool: String, args: JSONObject): String {
+            fun a(vararg k: String) = k.firstNotNullOfOrNull { args.optString(it).takeIf { v -> v.isNotBlank() } }?.replace(Regex("\\s+"), " ")?.take(70) ?: ""
+            val verb = when {
+                tool in setOf("read_file", "list_dir", "search_files", "search_history") || tool.startsWith("git_") -> tr("Lese") + " " + a("path", "query", "pattern", "args")
+                tool == "fetch_url" -> tr("Lese") + " " + a("url")
+                tool in setOf("write_file", "edit_file") -> tr("Bearbeite") + " " + a("path")
+                tool in setOf("run_shell", "analyze") -> tr("Führe aus") + " " + a("command", "code")
+                tool == "delegate_task" -> tr("Delegiere an Klon") + " " + a("peer", "peer_id", "instance_id")
+                tool == "delegate_result" -> tr("Hole Ergebnis von Klon") + " " + a("peer", "peer_id")
+                tool.startsWith("mcp_") -> tr("MCP") + " " + listOf(a("server"), a("tool")).filter { it.isNotEmpty() }.joinToString(" → ")
+                tool.startsWith("clone_") -> tr("Klon-Verwaltung") + " " + a("peer_id", "peer")
+                else -> tool
+            }
+            return "▸ " + verb.trim() + " …"
+        }
 
         /**
          * Verbindlicher Coding-Workflow für den System-Prompt: Programmieraufgaben werden im Arbeitsordner umgesetzt, gebaut
@@ -74,8 +97,11 @@ class AgentLoop(
         }
         onChange()
         val schemas = if (model.tools) tools.schemas() else JSONArray()
-        repeat(maxSteps) {
+        val limit = steps?.invoke()?.coerceAtLeast(1) ?: maxSteps
+        try {
+        repeat(limit) { step ->
             coroutineContext.ensureActive()
+            onActivity("▸ " + tr("Denke nach") + " … (" + tr("Schritt {0}/{1}", step + 1, limit) + ")")
             val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
                 Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
             val reply = llm.complete(model, msgs, schemas).let { r ->
@@ -100,6 +126,7 @@ class AgentLoop(
             for (call in reply.toolCalls) {
                 coroutineContext.ensureActive()
                 history.add(HistoryEvent.Kind.TOOL_CALL, call.arguments.toString(), tool = call.name)
+                onActivity(activityText(call.name, call.arguments))
                 onChange()
                 val out = execute(call.name, call.arguments)
                 out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, tr("geändert: {0}", it), tool = call.name, file = it) }
@@ -109,10 +136,11 @@ class AgentLoop(
                 onChange()
             }
         }
-        val msg = "Abgebrochen: mehr als $maxSteps Schritte ohne abschließende Antwort. Mit „weiter“ setzt CLAUDiA die Aufgabe fort."
+        val msg = "Abgebrochen: mehr als $limit Schritte ohne abschließende Antwort. Mit „weiter“ setzt CLAUDiA die Aufgabe fort."
         history.add(HistoryEvent.Kind.ERROR, msg)
         onChange()
         return msg
+        } finally { onActivity(null) }
     }
 
     /** Ein Werkzeug ausführen – mit Freigabe-Prüfung. */

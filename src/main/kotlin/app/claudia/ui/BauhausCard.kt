@@ -99,14 +99,8 @@ fun BauhausCard(title: String, color: Color, modifier: Modifier = Modifier, barK
 
 /** Ruhiger Kontur-Knopf in Kopfzeilen: Rahmen und Schrift in der Kontrastfarbe von [bar] (neutrale Fläche → Textfarbe). */
 @Composable
-fun BarButton(text: String, bar: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    val fg = onColor(bar)
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = Square, border = BorderStroke(1.5.dp, fg.copy(alpha = if (enabled) 1f else 0.4f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = fg, disabledContentColor = fg.copy(alpha = 0.4f)),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp), modifier = modifier.heightIn(min = 32.dp)) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
+fun BarButton(text: String, @Suppress("UNUSED_PARAMETER") bar: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    CalmButton(text, null, modifier, strong = true, enabled = enabled, onClick = onClick)
 
 /**
  * Dialog im Karten-Stil: dieselbe farbige Titelleiste wie [BauhausCard], darunter Text und rechtsbündig die Knöpfe.
@@ -134,21 +128,25 @@ fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () ->
     }
 }
 
-/** Kantige Ecken (4 dp) aller Kontur-Knöpfe (meshchōsei-Stil). */
+/** Kantige Ecken (4 dp) aller Knöpfe (meshchōsei-Stil). */
 val CALM_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
+/** Knopf-Füllung: eine Nuance abgesetzt von der Kartenfläche (hell: etwas dunkleres Creme, dunkel: etwas heller). */
+@Composable
+fun calmFill(): Color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface, 0.06f)
+
 /**
- * Ruhiger kantiger Kontur-Knopf für Dialoge (meshchōsei): nie Vollfläche. [color] = Rahmen und Schrift (null = neutral in
- * Textfarbe); [strong] = Hauptaktion (2-dp-Rahmen, zarte Tönung, fette Schrift).
+ * Der eine ruhige Bauhaus-Knopf der App: Füllung [calmFill], hauchfeine 1-dp-Kontur, 4-dp-Ecken. [color] färbt Schrift und
+ * Kontur (null = neutral in Textfarbe); [strong] = Hauptaktion (fette Schrift, Kontur in voller Farbe).
  */
 @Composable
 fun CalmButton(text: String, color: Color? = null, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = color ?: MaterialTheme.colorScheme.onSurface
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE,
-        border = BorderStroke(if (strong) 2.dp else 1.dp, c.copy(alpha = if (!enabled) 0.35f else if (color == null) 0.5f else 1f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = c, containerColor = if (strong && color != null) c.copy(alpha = 0.08f) else Color.Transparent,
-            disabledContentColor = c.copy(alpha = 0.4f)),
+    val line = if (color != null && strong) c else LocalBauhaus.current.line
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, border = BorderStroke(1.dp, line.copy(alpha = if (enabled) 1f else 0.4f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = c, containerColor = calmFill(), disabledContentColor = c.copy(alpha = 0.4f),
+            disabledContainerColor = calmFill().copy(alpha = 0.5f)),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), modifier = modifier.heightIn(min = 38.dp)) {
-        Text(text, fontWeight = if (strong) FontWeight.Black else FontWeight.Medium, maxLines = 1)
+        Text(text, fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }

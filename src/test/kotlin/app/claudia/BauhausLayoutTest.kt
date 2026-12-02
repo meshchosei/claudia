@@ -136,28 +136,23 @@ class BauhausLayoutTest {
         assertEquals(listOf(BauhausDark.blue, BauhausDark.yellow, BauhausDark.red, BauhausDark.green),
             Claudia.SettingsPage.entries.map { app.claudia.ui.settingsNavIcon(it, BauhausDark).second })
     }
-    /** meshchōsei-Menü: zweizeilige Einträge mit Icon, dreifarbige Linie unten, Kachel-Fuß, ruhige Kontur-Knöpfe in Dialogen. */
+    /** meshchōsei-Menü: zweizeilige Einträge mit Icon, ruhiger Fuß ohne Rahmen und Zierlinien, ruhige Knöpfe in Dialogen. */
     @OptIn(ExperimentalTestApi::class)
-    @Test fun meshchoseiMenuFooterTilesAndCalmDialogButtons() = runDesktopComposeUiTest(width = 1360, height = 860) {
+    @Test fun meshchoseiMenuCalmFooterAndCalmDialogButtons() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
         waitForIdle()
-        // Fuß: quadratische Kacheln (26 dp), aktive markiert, darunter die dreifarbige Linie
-        val tile = onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot()
-        assertEquals(26.dp, tile.right - tile.left); assertEquals(26.dp, tile.bottom - tile.top)
+        // Fuß wieder ruhig: Design-Icons und Flaggen ohne Kachel-Rahmen, keine dreifarbigen Zierlinien
+        val icon = onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot()
+        assertTrue("kein 26-dp-Kachelrahmen: $icon", icon.right - icon.left < 26.dp)
         onNodeWithContentDescription("Sprache: Deutsch").assertExists()
         val lines = { onAllNodes(androidx.compose.ui.test.hasContentDescription(app.claudia.ui.TRI_LINE)).fetchSemanticsNodes() }
-        assertEquals(1, lines().size)
-        val tri = lines().single().boundsInRoot
-        assertTrue("Linie unter den Kacheln", tri.top / density.density >= tile.bottom.value)
-        val px = onAllNodes(androidx.compose.ui.test.hasContentDescription(app.claudia.ui.TRI_LINE))[0].captureToImage().toPixelMap()
-        assertEquals(listOf(BauhausDark.red, BauhausDark.yellow, BauhausDark.blue).map { it.value },
-            listOf(px.width / 6, px.width / 2, px.width * 5 / 6).map { px[it, 1].copy(alpha = 1f).value })
+        assertEquals(0, lines().size)
         // Einstellungs-Menü: zweizeilig (Untertitel), aktiv hinterlegt; Linie unten in der Navigation
         c.openSettings(Claudia.SettingsPage.MCP); waitForIdle()
         onNodeWithText("Eingehender Server & externe Server").assertExists()
         onNodeWithText("Anbieter, Keys, Katalog, Erreichbarkeit").assertExists()
-        assertEquals(2, lines().size)
+        assertEquals("auch links unten keine Zierlinie", 0, lines().size)
         val nav = onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "MCP & Vernetzung").captureToImage().toPixelMap()
         val off = onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Sicherheit").captureToImage().toPixelMap()
         assertTrue("aktiv hinterlegt", nav[nav.width - 4, 4].luminance() > off[off.width - 4, 4].luminance())
@@ -173,5 +168,6 @@ class BauhausLayoutTest {
         onNodeWithContentDescription(app.claudia.ui.CLONE_DELETE + "probe").performClick(); waitForIdle()
         val del = onNodeWithContentDescription(app.claudia.ui.CLONE_DELETE_CONFIRM).captureToImage().toPixelMap()
         assertTrue("keine rote Vollfläche", del[del.width / 2, 3].luminance() < 0.12f)
+        assertTrue("ruhige Füllung statt Rot", kotlin.math.abs(del[del.width / 2, 3].red - del[del.width / 2, 3].blue) < 0.08f)
     }
 }

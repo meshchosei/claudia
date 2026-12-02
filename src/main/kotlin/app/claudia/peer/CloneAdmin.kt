@@ -29,6 +29,10 @@ object CloneAdmin {
     const val CONTROL = "clone_control"
     const val GET_MODELS = "clone_get_models"
     const val SET_MODEL = "clone_set_model"
+    const val SET_PROVIDER_KEY = "clone_set_provider_key"
+    const val DELETE_PROVIDER_KEY = "clone_delete_provider_key"
+    /** Anbieter, deren Key Mutter direkt im Admin-Overlay an einen Klon senden kann (Slug → Anzeigename); `custom` = eigener Endpunkt. */
+    val KEY_PROVIDERS = linkedMapOf("hugging-face" to "Hugging Face", "openrouter" to "OpenRouter", "groq" to "Groq", "mistral-ai" to "Mistral", "custom" to "Eigener Endpunkt")
     val TOOLS = listOf(STATUS, EXEC, SHUTDOWN, SERVICES, LOGS, READ_FILE, WRITE_FILE, CONTROL, GET_MODELS, SET_MODEL)
     /** Höchstens so viele Zeichen je stdout/stderr. */
     const val MAX_OUTPUT = 100_000
@@ -48,6 +52,8 @@ object CloneAdmin {
             ?: ManagementFactory.getOperatingSystemMXBean().systemLoadAverage.takeIf { it >= 0 }?.let { listOf(it) }
         load?.let { o.put("cpu_load", org.json.JSONArray(it)) }
         o.put("cpus", Runtime.getRuntime().availableProcessors())
+        // Echte CPU-Auslastung des Containers/Prozesses (Proxmox-LXC zeigt sonst oft die Last des Hosts)
+        containerCpu()?.let { (pct, src) -> o.put("cpu_percent", Math.round(pct * 10) / 10.0).put("cpu_source", src) }
         runCatching {
             val mem = File(procDir, "meminfo").readLines().associate { l -> l.substringBefore(':') to (l.substringAfter(':').trim().split(' ')[0].toLongOrNull() ?: 0L) * 1024 }
             mem["MemTotal"]?.let { o.put("mem_total_bytes", it) }
@@ -56,6 +62,30 @@ object CloneAdmin {
         val disk = workdir.takeIf { it.exists() } ?: File("/")
         o.put("disk_path", disk.path).put("disk_free_bytes", disk.usableSpace).put("disk_total_bytes", disk.totalSpace)
         return o
+    }
+
+    /**
+     * CPU-Auslastung in Prozent der verfügbaren Kerne: cgroup v2 (`cpu.stat` usage_usec, zwei Messungen im Abstand
+     * [sampleMs], Kerne aus `cpu.max`), sonst cgroup v1 (`cpuacct.usage`), sonst Summe aus `ps -eo pcpu`.
+     * Liefert (Prozent, Quelle) oder null.
+     */
+    fun containerCpu(cgroup: File = File("/sys/fs/cgroup"), sampleMs: Long = 300, cores: Int = Runtime.getRuntime().availableProcessors(),
+                     ps: () -> String? = { runCatching { ProcessBuilder("ps", "-eo", "pcpu=").redirectErrorStream(true).start().let { p ->
+                         val t = p.inputStream.bufferedReader().readText(); if (p.waitFor() == 0) t else null } }.getOrNull() }): Pair<Double, String>? {
+        fun usageUsec(): Long? = runCatching { File(cgroup, "cpu.stat").readLines().firstOrNull { it.startsWith("usage_usec ") }?.substringAfter(' ')?.trim()?.toLong() }.getOrNull()
+            ?: runCatching { File(cgroup, "cpuacct/cpuacct.usage").readText().trim().toLong() / 1000 }.getOrNull()
+        val limit = runCatching { File(cgroup, "cpu.max").readText().trim().split(' ').let { (q, p) -> if (q == "max") null else q.toDouble() / p.toDouble() } }.getOrNull()
+        val n = (limit ?: cores.toDouble()).coerceAtLeast(0.01)
+        val a = usageUsec()
+        if (a != null) {
+            val t0 = System.nanoTime()
+            runCatching { Thread.sleep(sampleMs) }
+            val b = usageUsec()
+            val dt = (System.nanoTime() - t0) / 1000.0
+            if (b != null && dt > 0) return ((b - a) / (dt * n) * 100).coerceIn(0.0, 100.0) to (if (limit != null) "cgroup (%.1f Kerne)".format(java.util.Locale.ROOT, limit) else "cgroup")
+        }
+        val sum = ps()?.lines()?.mapNotNull { it.trim().replace(',', '.').toDoubleOrNull() }?.sum() ?: return null
+        return (sum / cores).coerceIn(0.0, 100.0) to "ps"
     }
 
     /** Restlaufzeit des Schlüssels: null = unbegrenzt. */

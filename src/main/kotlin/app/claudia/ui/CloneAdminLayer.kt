@@ -218,6 +218,8 @@ private fun SystemTab(app: Claudia, p: Peer) {
         val load = st.optJSONArray("cpu_load")?.let { a -> (0 until a.length()).map { a.getDouble(it) } } ?: emptyList()
         val cpus = st.optInt("cpus", 1).coerceAtLeast(1)
         UsageBar(tr("CPU-Last"), (load.firstOrNull() ?: 0.0) / cpus, load.joinToString(" ") { "%.2f".format(it) } + " · " + tr("{0} Kerne", cpus))
+        if (st.has("cpu_percent")) UsageBar(tr("CPU (Prozesse/Container)"), st.optDouble("cpu_percent") / 100.0,
+            "%.0f %%".format(st.optDouble("cpu_percent")) + " · " + st.optString("cpu_source"))
         val mt = st.optLong("mem_total_bytes"); val mf = st.optLong("mem_free_bytes")
         if (mt > 0) UsageBar(tr("RAM"), (mt - mf).toDouble() / mt, tr("{0} von {1} belegt", gb(mt - mf), gb(mt)))
         val dt = st.optLong("disk_total_bytes"); val df = st.optLong("disk_free_bytes")
@@ -317,11 +319,11 @@ private fun LogsTab(app: Claudia, p: Peer) {
     var fileMsg by remember(p.id) { mutableStateOf<String?>(null) }
     AdminBlock(tr("LOGS (journalctl)"), b.red) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(unit, { unit = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Dienst (leer = alle)"), fontSize = 11.sp) },
+            CompactField(unit, { unit = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Dienst (leer = alle)"), fontSize = 11.sp) },
                 placeholder = { Text("nginx", fontSize = 12.sp) }, modifier = Modifier.width(220.dp).semantics { contentDescription = LOGS_UNIT })
-            OutlinedTextField(grep, { grep = it }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Filter"), fontSize = 11.sp) },
+            CompactField(grep, { grep = it }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Filter"), fontSize = 11.sp) },
                 modifier = Modifier.width(180.dp).semantics { contentDescription = "Log-Filter" })
-            OutlinedTextField(logFile, { logFile = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("oder Log-Datei"), fontSize = 11.sp) },
+            CompactField(logFile, { logFile = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("oder Log-Datei"), fontSize = 11.sp) },
                 placeholder = { Text("/var/log/syslog", fontSize = 12.sp) }, modifier = Modifier.width(240.dp).semantics { contentDescription = "Log-Datei" })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -352,7 +354,7 @@ private fun LogsTab(app: Claudia, p: Peer) {
     AdminBlock(tr("REMOTE-DATEIEN"), b.yellow) {
         Text(tr("Text-/Konfigurationsdatei vom Server im großen Editor öffnen und zurückspeichern (atomar; abgelehnt, falls sie inzwischen geändert wurde)."), fontSize = 11.sp, color = b.muted)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            OutlinedTextField(path, { path = it; fileMsg = null }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Pfad auf dem Server"), fontSize = 11.sp) },
+            CompactField(path, { path = it; fileMsg = null }, singleLine = true, shape = Square, colors = fieldColors(), label = { Text(tr("Pfad auf dem Server"), fontSize = 11.sp) },
                 placeholder = { Text("/etc/nginx/nginx.conf", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
                 modifier = Modifier.width(420.dp).semantics { contentDescription = REMOTE_PATH })
             Button(onClick = {
@@ -411,7 +413,7 @@ private fun ControlTab(app: Claudia, target: Claudia.AdminTarget, p: Peer?, conf
     if (p == null) return
     AdminBlock(tr("ARBEITSORDNER"), b.yellow) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(ws, { ws = it }, singleLine = true, shape = Square, colors = fieldColors(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+            CompactField(ws, { ws = it }, singleLine = true, shape = Square, colors = fieldColors(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
                 modifier = Modifier.width(420.dp).semantics { contentDescription = CONTROL_WORKSPACE })
             RowButton(tr("Wechseln"), CONTROL_SET_WS, enabled = ws.isNotBlank()) {
                 scope.launch {
@@ -458,7 +460,7 @@ private fun ControlTab(app: Claudia, target: Claudia.AdminTarget, p: Peer?, conf
             modifier = Modifier.semantics { contentDescription = TERMINAL_TOGGLE }.clickable { termOpen = !termOpen }.padding(vertical = 6.dp))
         if (termOpen) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(cmd, { cmd = it }, singleLine = true, shape = Square, colors = fieldColors(), placeholder = { Text("df -h", fontSize = 12.sp) },
+                CompactField(cmd, { cmd = it }, singleLine = true, shape = Square, colors = fieldColors(), placeholder = { Text("df -h", fontSize = 12.sp) },
                     textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), modifier = Modifier.weight(1f).semantics { contentDescription = TERMINAL_INPUT })
                 Button(onClick = {
                     val c = cmd.trim(); if (c.isEmpty()) return@Button
@@ -554,6 +556,65 @@ val HANDOVER_BUTTON_HEIGHT = 40.dp
 val HANDOVER_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
 
+const val KEY_PROVIDER = "Klon-Anbieter: "
+const val KEY_FIELD = "Klon-Anbieter-Key"
+const val KEY_URL = "Klon-Endpunkt-URL"
+const val KEY_MODEL = "Klon-Endpunkt-Modell"
+const val KEY_SEND = "Key an Klon senden"
+const val KEY_DELETE = "Key auf Klon löschen"
+const val KEY_MESSAGE = "Key-Meldung"
+
+/**
+ * Anbieter-Key direkt an den Klon senden bzw. dort löschen (`clone_set_provider_key` / `clone_delete_provider_key`):
+ * Hugging Face, OpenRouter, Groq, Mistral oder ein eigener Endpunkt (URL + Modell). Der Klon lädt danach seine Modelle neu.
+ */
+@Composable
+private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var provider by remember { mutableStateOf(CloneAdmin.KEY_PROVIDERS.keys.first()) }
+    var key by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val custom = provider == "custom"
+    Text(tr("ANBIETER-KEY AUF DEM KLON"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+        CloneAdmin.KEY_PROVIDERS.forEach { (slug, label) -> TabChip(tr(label), provider == slug, KEY_PROVIDER + slug) { provider = slug; msg = null } }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        CompactField(key, { key = it.trim() }, Modifier.width(300.dp).semantics { contentDescription = KEY_FIELD }, singleLine = true,
+            placeholder = { Text(if (provider == "hugging-face") "hf_…" else "API-Key") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        if (custom) {
+            CompactField(url, { url = it.trim() }, Modifier.width(240.dp).semantics { contentDescription = KEY_URL }, singleLine = true, placeholder = { Text("https://…/v1") })
+            CompactField(model, { model = it.trim() }, Modifier.width(160.dp).semantics { contentDescription = KEY_MODEL }, singleLine = true, placeholder = { Text(tr("Modell")) })
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        CalmButton(tr("An Klon senden"), b.blue, Modifier.semantics { contentDescription = KEY_SEND }, strong = true,
+            enabled = !busy && key.length >= 8 && (!custom || (url.isNotBlank() && model.isNotBlank()))) {
+            busy = true
+            scope.launch {
+                val args = JSONObject().put("providerId", provider).put("key", key).apply { if (custom) put("url", url).put("model", model) }
+                msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_PROVIDER_KEY, args) }
+                    .fold({ tr("✓ Key gesetzt – {0} Modelle auf dem Klon", it.optInt("models")) to true }, { ("✕ " + it.message) to false })
+                if (msg?.second == true) { key = ""; onChanged() }
+                busy = false
+            }
+        }
+        CalmButton(tr("Key löschen"), b.red, Modifier.semantics { contentDescription = KEY_DELETE }, enabled = !busy && !custom) {
+            busy = true
+            scope.launch {
+                msg = runCatching { app.cloneCall(p.id, CloneAdmin.DELETE_PROVIDER_KEY, JSONObject().put("providerId", provider)) }
+                    .fold({ (if (it.optBoolean("removed")) tr("✓ Key gelöscht") else tr("Kein Key gespeichert")) to true }, { ("✕ " + it.message) to false })
+                onChanged(); busy = false
+            }
+        }
+    }
+    msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = KEY_MESSAGE }) }
+}
+
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val MODEL_PICK = "Klon-Modell wählen"
 const val MODEL_SWITCH = "Modell wechseln"
@@ -582,7 +643,8 @@ private fun ModelSection(app: Claudia, p: Peer) {
             Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 16.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
             active?.let { Text("  " + it.optString("provider"), fontSize = 12.sp, color = b.muted) }
         }
-        val models = d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+        // alle geladenen Modelle des Klons, A–Z
+        val models = (d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()).sortedBy { it.optString("id").lowercase() }
         val chosen = models.firstOrNull { it.optString("key") == pick }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             Box {
@@ -594,17 +656,17 @@ private fun ModelSection(app: Claudia, p: Peer) {
                     }
                 }
             }
-            Button(onClick = {
-                val k = pick ?: return@Button
+            CalmButton(tr("Modell wechseln"), b.blue, Modifier.semantics { contentDescription = MODEL_SWITCH }, strong = true, enabled = pick != null && pick != active?.optString("key")) {
+                val k = pick ?: return@CalmButton
                 scope.launch {
                     msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
                         .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
                     reload++
                 }
-            }, enabled = pick != null && pick != active?.optString("key"), shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
-                modifier = Modifier.semantics { contentDescription = MODEL_SWITCH }) { Text(tr("Modell wechseln"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            }
             Text(tr("{0} Modelle auf dem Klon", models.size), fontSize = 11.sp, color = b.muted)
         }
         msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Modell-Meldung" }) }
+        ProviderKeyForm(app, p) { reload++ }
     }
 }

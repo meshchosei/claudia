@@ -21,6 +21,11 @@ class FallbackChat(
     /** Nennt ein Anbieter eine kurze Wartezeit („retry in 45 seconds“), wird bis zu so lange gewartet und einmal erneut versucht. */
     private val maxWaitS: Long = 60,
     private val sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    /**
+     * Headless-Klon: auch lokale Modelle (Ollama, FreeLLMAPI-Gateway …) weichen bei 429 aus und sind Ausweichziele –
+     * auf dem Server soll eine Aufgabe nie an einem einzelnen Rate-Limit hängen bleiben. Nie CLI- oder kostenpflichtige Modelle.
+     */
+    private val includeLocal: () -> Boolean = { false },
 ) : ChatBackend {
     private val sticky = ConcurrentHashMap<String, LlmModel>()
 
@@ -33,9 +38,10 @@ class FallbackChat(
         try {
             return inner.complete(first, messages, tools)
         } catch (e: LlmException) {
-            if (!(rateLimited(e) || authRequired(e, first)) || !eligible(first)) throw e
+            val wide = includeLocal()
+            if (!(rateLimited(e) || authRequired(e, first)) || !eligible(first, wide)) throw e
             val tried = mutableSetOf(first.key, model.key)
-            val candidates = alternatives(models(), tried, failed = first).take(maxAlternatives)
+            val candidates = alternatives(models(), tried, failed = first, includeLocal = wide).take(maxAlternatives)
             if (candidates.isEmpty()) throw LlmException(if (rateLimited(e)) "${first.id}: Rate-Limit (HTTP 429) – kein anderes kostenloses Modell verfügbar."
                 else "${first.id}: verlangt eine Anmeldung (HTTP ${e.status}) – kein anderes kostenloses Modell verfügbar.", e.status ?: 429)
             var last: LlmException = e
@@ -85,16 +91,16 @@ class FallbackChat(
 
         fun rateLimited(e: LlmException) = e.status == 429 || Regex("""(?i)\b429\b|rate.?limit""").containsMatchIn(e.message ?: "")
         fun isFreeOpenRouter(m: LlmModel) = m.provider == Provider.OPENROUTER && m.free
-        /** Darf ausweichen bzw. Ausweichziel sein: kostenlos und nicht lokal. */
-        fun eligible(m: LlmModel) = m.free && !m.local
+        /** Darf ausweichen bzw. Ausweichziel sein: kostenlos und nicht lokal ([includeLocal]: auch lokal, nie CLI). */
+        fun eligible(m: LlmModel, includeLocal: Boolean = false) = m.free && !m.cli && (includeLocal || !m.local)
 
         /**
          * Kostenlose Cloud-Modelle außer [exclude] in Ausweich-Reihenfolge: erst alle Werkzeug-fähigen, dann (Notnagel) die
          * ohne Tools. Innerhalb: Gruppe (mit Key → anonym → weitere), Bevorzugung, Coder. Danach reihum je Anbieter –
          * andere Anbieter vor dem von [failed], damit ein anbieterweites Rate-Limit nicht alle Versuche kostet.
          */
-        fun alternatives(all: List<LlmModel>, exclude: Set<String>, failed: LlmModel? = null): List<LlmModel> {
-            val sorted = all.filter { eligible(it) && it.key !in exclude }
+        fun alternatives(all: List<LlmModel>, exclude: Set<String>, failed: LlmModel? = null, includeLocal: Boolean = false): List<LlmModel> {
+            val sorted = all.filter { eligible(it, includeLocal) && it.key !in exclude }
                 .sortedWith(compareBy<LlmModel> { it.tier.ordinal }
                     .thenBy { m -> PREFERRED.indexOfFirst { it.containsMatchIn(m.id) }.let { if (it < 0) PREFERRED.size else it } }
                     .thenByDescending { it.preferred }

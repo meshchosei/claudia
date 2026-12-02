@@ -10,6 +10,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 
 /** Bauhaus-Grundfarben – kräftig, wenige, mit klarer Bedeutung. */
 data class Bauhaus(val red: Color, val blue: Color, val yellow: Color, val ink: Color, val paper: Color, val panel: Color, val line: Color, val muted: Color, val green: Color,
@@ -105,4 +109,40 @@ fun fieldColors(): androidx.compose.material3.TextFieldColors {
         focusedPlaceholderColor = c.onSurfaceVariant, unfocusedPlaceholderColor = c.onSurfaceVariant,
         focusedContainerColor = c.surfaceVariant, unfocusedContainerColor = c.surfaceVariant, disabledContainerColor = c.surfaceVariant,
     )
+}
+
+/** Einheitliche Höhe aller Eingabefelder (einzeilig). */
+val FIELD_HEIGHT = 40.dp
+
+/**
+ * Kompaktes Eingabefeld für die ganze App (38–40 dp statt der 56 dp von Material): gleiche Parameter wie
+ * `OutlinedTextField`, ruhige 1-dp-Kontur, 4-dp-Ecken, Fläche `surfaceVariant`. Mehrzeilig ([singleLine] = false) startet
+ * es einzeilig und wächst mit dem Text.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+                 textStyle: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
+                 label: (@Composable () -> Unit)? = null, placeholder: (@Composable () -> Unit)? = null,
+                 visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+                 singleLine: Boolean = false, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+                 @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = Square,
+                 colors: androidx.compose.material3.TextFieldColors = fieldColors()) {
+    val c = MaterialTheme.colorScheme
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val style = textStyle.merge(androidx.compose.ui.text.TextStyle(color = if (enabled) c.onSurface else c.onSurfaceVariant,
+        fontSize = if (textStyle.fontSize == androidx.compose.ui.unit.TextUnit.Unspecified) 13.sp else textStyle.fontSize))
+    androidx.compose.foundation.text.BasicTextField(value, onValueChange, modifier.heightIn(min = FIELD_HEIGHT), enabled = enabled, textStyle = style,
+        singleLine = singleLine, maxLines = maxLines, visualTransformation = visualTransformation, interactionSource = interaction,
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.onSurface)) { inner ->
+        androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = inner, enabled = enabled, singleLine = singleLine,
+            visualTransformation = visualTransformation, interactionSource = interaction,
+            label = label?.let { l -> { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.ui.text.TextStyle(fontSize = 11.sp)) { l() } } },
+            placeholder = placeholder?.let { p -> { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.ui.text.TextStyle(fontSize = style.fontSize)) { p() } } },
+            colors = colors, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            container = {
+                androidx.compose.material3.OutlinedTextFieldDefaults.ContainerBox(enabled, false, interaction, colors,
+                    androidx.compose.foundation.shape.RoundedCornerShape(4.dp), focusedBorderThickness = 1.dp, unfocusedBorderThickness = 1.dp)
+            })
+    }
 }
