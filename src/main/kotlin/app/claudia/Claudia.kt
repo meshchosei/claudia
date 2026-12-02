@@ -258,7 +258,7 @@ class Claudia(
     private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (lock.active || !server.running || !server.boundLan) null else
         app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
             if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis(), role = roleName(),
-            since = if (isMother) motherSince else 0)
+            since = if (isMother) motherSince else 0, noAuth = lanNoAuth)
 
     private fun roleName(): String = when (_role.value) { app.claudia.peer.Role.MOTHER -> app.claudia.peer.ROLE_MOTHER
         app.claudia.peer.Role.SISTER -> app.claudia.peer.ROLE_SISTER; app.claudia.peer.Role.CLONE -> app.claudia.peer.ROLE_CLONE }

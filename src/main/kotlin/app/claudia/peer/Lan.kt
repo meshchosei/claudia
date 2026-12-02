@@ -45,7 +45,9 @@ class Team(secret: String) {
 /** Inhalt einer UDP-Ankündigung – bewusst ohne Token. */
 data class LanAnnounce(val id: String, val host: String, val port: Int, val model: String?, val status: String, val ts: Long, val team: String? = null,
                        /** mother / sister / clone; `gone` = Abmeldung beim Beenden. [since] = Mutter seit (Epoch-ms). */
-                       val role: String? = null, val since: Long = 0) {
+                       val role: String? = null, val since: Long = 0,
+                       /** Klon nimmt aus privaten Netzen Anfragen ohne Token an (`--no-auth`) – Hinweis für „Verbinden“ ohne Token-Feld. */
+                       val noAuth: Boolean = false) {
     val mother: Boolean get() = role == ROLE_MOTHER
     val gone: Boolean get() = role == ROLE_GONE
 }
@@ -70,7 +72,7 @@ object LanPacket {
 
     fun encode(a: LanAnnounce, team: Team?): ByteArray = JSONObject().put("magic", MAGIC).put("id", a.id).put("host", a.host.take(64)).put("port", a.port)
         .putOpt("model", a.model?.take(120)).put("status", a.status).put("ts", a.ts).putOpt("team", team?.proof(a.id, a.port, a.ts, a.role, a.since))
-        .putOpt("role", a.role).apply { if (a.since > 0) put("since", a.since) }
+        .putOpt("role", a.role).apply { if (a.since > 0) put("since", a.since); if (a.noAuth) put("no_auth", true) }
         .toString().toByteArray().also { require(it.size <= MAX_BYTES) { "Ankündigung zu groß" } }
 
     /** Paket prüfen und lesen; alles Fremde/Kaputte → null. */
@@ -84,7 +86,8 @@ object LanPacket {
         val ts = o.optLong("ts", -1).takeIf { it > 0 } ?: return null
         return LanAnnounce(id, o.optString("host").takeIf { it.matches(HOST) } ?: "?", port, o.optString("model").takeIf { it.matches(MODEL) }, status, ts,
             o.optString("team").takeIf { it.matches(Regex("[0-9a-f]{32}")) },
-            o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE, ROLE_GONE) }, o.optLong("since").coerceAtLeast(0))
+            o.optString("role").takeIf { it in setOf(ROLE_MOTHER, ROLE_SISTER, ROLE_CLONE, ROLE_GONE) }, o.optLong("since").coerceAtLeast(0),
+            noAuth = o.optBoolean("no_auth", false))
     }
 
     /** Stammt die Ankündigung von einem Team-Mitglied (gleiches Secret, Zeit im Fenster)? */

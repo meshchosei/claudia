@@ -1417,49 +1417,76 @@ internal fun InstancesCard(app: Claudia) {
     Card(cloneCardTitle(entries.size), b.green, key = "CLAUDiA-KLONE", trailing = {
         Text("↻", modifier = Modifier.clickable { scope.launch { runCatching { app.peers.refresh() } } }.padding(horizontal = 6.dp))
     }) {
-        MotherLine(app, 12.sp)
-        SisterNotice(app)
-        if (entries.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
-            "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
-        entries.forEach { e -> CloneEntryRow(app, e, role == Role.MOTHER) { editRemote = it } }
-        Spacer(Modifier.height(4.dp))
-        Text(tr("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben."), fontSize = 10.sp, color = b.muted)
-
-        // ---- LAN
-        Spacer(Modifier.height(8.dp))
-        Text(tr("LAN"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = tr("Im LAN erreichbar"); selected = lanOn }
-            .clickable { lanOn = !lanOn; app.setLanMode(lanOn) }) {
-            Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (lanOn) b.green else Color.Transparent))
-            Text(if (lanOn) tr("Im LAN erreichbar") else tr("Nur lokal (127.0.0.1)"), fontSize = 12.sp)
-        }
-        if (lanOn) app.lanUrl()?.let { Text(tr("LAN-Adresse: {0}", it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted) }
-        Text(if (copied) tr("Token kopiert.") else tr("Eigenen Token kopieren"), fontSize = 11.sp, color = if (copied) b.green else b.blue,
-            modifier = Modifier.clickable { copied = copy(app.config.mcpToken) })
-        if (hasSecret) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Team-Secret gesetzt") + " ✓", fontSize = 11.sp, color = b.green, modifier = Modifier.weight(1f))
-            Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.setTeamSecret(null); hasSecret = false })
-        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            CompactField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
-                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Team-Secret"), fontSize = 12.sp) },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-            TextButton(onClick = { app.setTeamSecret(secret); secret = ""; hasSecret = true }, enabled = secret.length >= Team.MIN_LEN) { Text(tr("Speichern"), fontSize = 12.sp) }
-        }
-        // Im LAN gefunden, aber (noch) nicht gekoppelt: Token einmalig eingeben
-        val unpaired = found.filter { f -> peers.none { it.id == f.id } }
-        if (unpaired.isNotEmpty()) Text(tr("Im LAN gefunden"), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-        unpaired.forEach { f -> LanPairRow(app, f) }
-
-        // ---- Aktionen (aufklappbar)
-        Spacer(Modifier.height(8.dp))
         val mother = role == Role.MOTHER
-        Text((if (addOpen) "▲ " else "") + tr(ADD_REMOTE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
-            modifier = Modifier.semantics { contentDescription = ADD_REMOTE_TOGGLE }.clickable(enabled = mother) { addOpen = !addOpen })
-        if (addOpen && mother) RemoteForm(app) { addOpen = false }
-        Spacer(Modifier.height(4.dp))
-        Text((if (buildOpen) "▲ " else "") + tr(BUILD_CLONE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
-            modifier = Modifier.semantics { contentDescription = BUILD_CLONE_TOGGLE }.clickable(enabled = mother) { buildOpen = !buildOpen })
-        if (buildOpen && mother) SecureCloneBuildForm(app)
+        // ---- 1. Diese Instanz (Mutter)
+        CloneSubBlock(tr("DIESE INSTANZ (MUTTER)"), b.green, CLONE_BLOCK_SELF) {
+            MotherLine(app, 12.sp)
+            SisterNotice(app)
+        }
+        // ---- 2. Lokales Netzwerk: LAN-Modus, Team-Secret, gefundene Instanzen koppeln, Subnetz-Suche
+        CloneSubBlock(tr("LOKALES NETZWERK"), b.yellow, CLONE_BLOCK_LAN) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = tr("Im LAN erreichbar"); selected = lanOn }
+                .clickable { lanOn = !lanOn; app.setLanMode(lanOn) }) {
+                Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (lanOn) b.green else Color.Transparent))
+                Text(if (lanOn) tr("Im LAN erreichbar") else tr("Nur lokal (127.0.0.1)"), fontSize = 12.sp)
+            }
+            if (lanOn) app.lanUrl()?.let { Text(tr("LAN-Adresse: {0}", it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted) }
+            Text(if (copied) tr("Token kopiert.") else tr("Eigenen Token kopieren"), fontSize = 11.sp, color = if (copied) b.green else b.blue,
+                modifier = Modifier.clickable { copied = copy(app.config.mcpToken) })
+            if (hasSecret) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Team-Secret gesetzt") + " ✓", fontSize = 11.sp, color = b.green, modifier = Modifier.weight(1f))
+                Text(tr("Entfernen"), fontSize = 11.sp, color = b.red, modifier = Modifier.clickable { app.setTeamSecret(null); hasSecret = false })
+            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                CompactField(secret, { secret = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Team-Secret") },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Team-Secret"), fontSize = 12.sp) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                TextButton(onClick = { app.setTeamSecret(secret); secret = ""; hasSecret = true }, enabled = secret.length >= Team.MIN_LEN) { Text(tr("Speichern"), fontSize = 12.sp) }
+            }
+            // Im LAN gefunden, aber (noch) nicht gekoppelt: ohne Token (--no-auth) direkt „Verbinden“, sonst Token einmalig eingeben
+            val paired = remotes.map { it.host to it.port }.toSet()
+            val unpaired = found.filter { f -> peers.none { it.id == f.id } && (f.address to f.announce.port) !in paired }
+            if (unpaired.isNotEmpty()) Text(tr("Im LAN gefunden"), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+            unpaired.forEach { f -> LanPairRow(app, f.id, f.announce.host, f.address, f.announce.port, f.announce.model, f.announce.noAuth, f.sameTeam,
+                ready = f.announce.status == STATUS_READY, enabled = mother) }
+            LanScanSection(app, mother)
+        }
+        // ---- 3. Verbundene & gebaute Klone
+        CloneSubBlock(tr("VERBUNDENE & GEBAUTE KLONE"), b.blue, CLONE_BLOCK_CLONES) {
+            if (entries.isEmpty()) Text(tr("Noch kein Klon. Ein weiterer CLAUDiA-Klon nimmt automatisch den nächsten freien Port ({0}) und meldet sich hier per claudia_hello.",
+                "${McpServer.DEFAULT_PORT}–${McpServer.DEFAULT_PORT + McpServer.RANGE_SIZE - 1}"), fontSize = 11.sp, color = b.muted)
+            entries.forEach { e -> CloneEntryRow(app, e, mother) { editRemote = it } }
+            Spacer(Modifier.height(4.dp))
+            Text(tr("CLAUDiA kann freien Schwestern mit delegate_task Teilaufträge geben."), fontSize = 10.sp, color = b.muted)
+            Spacer(Modifier.height(8.dp))
+            Text((if (addOpen) "▲ " else "") + tr(ADD_REMOTE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
+                modifier = Modifier.semantics { contentDescription = ADD_REMOTE_TOGGLE }.clickable(enabled = mother) { addOpen = !addOpen })
+            if (addOpen && mother) RemoteForm(app) { addOpen = false }
+            Spacer(Modifier.height(4.dp))
+            Text((if (buildOpen) "▲ " else "") + tr(BUILD_CLONE_TOGGLE), fontSize = 12.sp, color = if (mother) b.blue else b.muted,
+                modifier = Modifier.semantics { contentDescription = BUILD_CLONE_TOGGLE }.clickable(enabled = mother) { buildOpen = !buildOpen })
+            if (buildOpen && mother) SecureCloneBuildForm(app)
+        }
+    }
+}
+
+const val CLONE_BLOCK_SELF = "Block: Diese Instanz"
+const val CLONE_BLOCK_LAN = "Block: Lokales Netzwerk"
+const val CLONE_BLOCK_CLONES = "Block: Verbundene Klone"
+const val LAN_CONNECT = "LAN verbinden: "
+const val LAN_PAIR_TOKEN = "Token dieser Instanz "
+
+/** Ruhiger Unter-Container der Klon-Karte: feiner Rahmen, schmaler Farbbalken links, kleine Überschrift. */
+@Composable
+private fun CloneSubBlock(title: String, color: Color, desc: String, content: @Composable ColumnScope.() -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, b.line, CALM_SHAPE).background(calmFill().copy(alpha = 0.45f), CALM_SHAPE)
+        .semantics { contentDescription = desc }) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(color))
+            Text(title, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = b.muted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.5f)))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), content = content)
     }
 }
 
@@ -1486,10 +1513,11 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
     var confirmDelete by remember(e.name) { mutableStateOf(false) }
     val p = e.peer
     if (confirmDelete) BauhausDialog(onDismissRequest = { confirmDelete = false }, shape = Square, color = b.red,
-        title = { Text(tr("Klon löschen")) },
-        text = { Text(tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
+        title = { Text(tr(if (e.secure != null) "Klon löschen" else "Klon entfernen")) },
+        text = { Text(if (e.secure != null) tr("Klon ‚{0}‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)", e.name)
+            else tr("Klon ‚{0}‘ aus der Liste entfernen? (Der Klon selbst läuft weiter.)", e.name), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_QUESTION }) },
         confirmButton = {
-            CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }, strong = true) { confirmDelete = false; app.deleteClone(e) }
+            CalmButton(tr(if (e.secure != null) "Löschen" else "Entfernen"), b.red, Modifier.semantics { contentDescription = CLONE_DELETE_CONFIRM }, strong = true) { confirmDelete = false; app.deleteClone(e) }
         },
         dismissButton = { CalmButton(tr("Abbrechen"), modifier = Modifier.semantics { contentDescription = CLONE_DELETE_CANCEL }) { confirmDelete = false } })
     Spacer(Modifier.height(8.dp))
@@ -1520,7 +1548,7 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
             Spacer(Modifier.weight(1f))
             if (e.deletable) {
                 Spacer(Modifier.width(24.dp))
-                RowButton(tr("Löschen"), CLONE_DELETE + e.name, color = b.red, enabled = admin) { confirmDelete = true }
+                RowButton(tr(if (e.secure != null) "Löschen" else "Entfernen"), CLONE_DELETE + e.name, color = b.red, enabled = admin) { confirmDelete = true }
             }
         }
         checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1536,32 +1564,69 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
 }
 
 
+/**
+ * Gefundene LAN-Instanz koppeln. Klon ohne Token (`--no-auth`) → nur „Verbinden“ (kein Token-Feld); sonst ist das Token
+ * optional: leer versucht CLAUDiA ohne Token zu verbinden, sonst mit dem eingetragenen. Erfolg → dauerhaft in der Klon-Liste.
+ */
 @Composable
-private fun LanPairRow(app: Claudia, f: LanInstance) {
+private fun LanPairRow(app: Claudia, id: String, name: String, address: String, port: Int, model: String?, noAuth: Boolean, sameTeam: Boolean,
+                       ready: Boolean = true, enabled: Boolean = true) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    Column(Modifier.padding(top = 2.dp)) {
+    fun connect(t: String) {
+        val r = runCatching { RemoteInstance.of(address, port, t, name) }
+        r.onFailure { msg = tr("Fehler: {0}", it.message) to false }
+        r.onSuccess { ri -> busy = true; scope.launch {
+            app.testRemote(ri).onSuccess { app.addRemote(ri); token = ""; msg = tr("✓ verbunden – jetzt in „Verbundene & gebaute Klone“") to true }
+                .onFailure { msg = (if (t.isEmpty()) tr("Dieser Klon verlangt einen Token") else tr("Fehler: {0}", it.message)) to false }
+            busy = false
+        } }
+    }
+    Column(Modifier.padding(top = 4.dp).semantics { contentDescription = LAN_ROW + "$address:$port" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(if (f.announce.status == STATUS_READY) b.green else b.yellow))
+            Box(Modifier.size(8.dp).background(if (ready) b.green else b.yellow))
             Spacer(Modifier.width(6.dp))
-            Text("${f.announce.host} · ${f.address}:${f.announce.port}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$name · $address:$port", fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (noAuth) Text("  " + tr("ohne Token"), fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
         }
-        Text((f.announce.model ?: tr("kein Modell")) + if (f.sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
-        if (!f.sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            CompactField(token, { token = it }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = tr("Token dieser Instanz") + " " + f.id },
-                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Token dieser Instanz"), fontSize = 11.sp) },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-            TextButton(onClick = {
-                val r = runCatching { RemoteInstance.of(f.address, f.announce.port, token, f.announce.host) }
-                r.onFailure { msg = tr("Fehler: {0}", it.message) to false }
-                r.onSuccess { ri -> scope.launch {
-                    app.testRemote(ri).onSuccess { app.addRemote(ri); token = "" }.onFailure { msg = tr("Fehler: {0}", it.message) to false }
-                } }
-            }, enabled = token.length >= 16) { Text(tr("Koppeln"), fontSize = 12.sp) }
+        Text((model ?: tr("kein Modell")) + if (sameTeam) " · " + tr("Team ✓") else "", fontSize = 10.sp, color = b.muted)
+        if (!sameTeam) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
+            if (noAuth) {
+                CalmButton(tr("Verbinden"), b.blue, Modifier.semantics { contentDescription = LAN_CONNECT + id }, strong = true, enabled = enabled && !busy) { connect("") }
+            } else {
+                CompactField(token, { token = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.weight(1f).semantics { contentDescription = LAN_PAIR_TOKEN + id },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(tr("Token dieser Instanz (optional bei --no-auth)"), fontSize = 11.sp) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                CalmButton(tr("Koppeln"), b.blue, Modifier.semantics { contentDescription = LAN_CONNECT + id }, enabled = enabled && !busy && (token.isEmpty() || token.length >= 16)) { connect(token) }
+            }
         }
         msg?.let { (m, ok) -> Text(m, fontSize = 10.sp, color = if (ok) b.green else b.red) }
+    }
+}
+const val LAN_ROW = "LAN-Instanz "
+
+/** „LAN-Klone suchen“ im eigenen Subnetz (47920..47935); Treffer koppeln wie gefundene Instanzen. */
+@Composable
+private fun LanScanSection(app: Claudia, enabled: Boolean) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    val remotes by app.remotes.list.collectAsState()
+    var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var found by remember { mutableStateOf<List<app.claudia.peer.LanScan.Found>?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        CalmButton(tr("LAN-Klone suchen"), null, Modifier.semantics { contentDescription = LAN_SCAN }, enabled = enabled && scanning == null) {
+            scanning = 0 to 1; found = null
+            scope.launch { found = app.scanLan { d, t -> scanning = d to t }; scanning = null }
+        }
+        scanning?.let { (d, t) -> Text(tr("Suche im Subnetz … {0}/{1}", d, t), fontSize = 11.sp, color = b.muted) }
+    }
+    found?.let { list ->
+        val fresh = list.filter { f -> remotes.none { it.host == f.host && it.port == f.port } }
+        if (fresh.isEmpty()) Text(tr("Keine CLAUDiA im Subnetz gefunden (Ports 47920–47935)."), fontSize = 11.sp, color = b.muted)
+        fresh.forEach { f -> LanPairRow(app, "${f.host}:${f.port}", f.name?.takeIf { it != "claudia" } ?: "LAN ${f.host}", f.host, f.port, null, f.open, false, enabled = enabled) }
     }
 }
 
@@ -1602,30 +1667,6 @@ private fun RemoteForm(app: Claudia, onDone: () -> Unit) {
             }
         }
         msg?.let { (m, ok) -> Text(m, fontSize = 11.sp, color = if (ok) b.green else b.red) }
-        // „LAN-Klone suchen“: eigenes Subnetz, Ports 47920..47935 – gefundene Klone ohne Token direkt eintragen
-        var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-        var found by remember { mutableStateOf<List<app.claudia.peer.LanScan.Found>?>(null) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            CalmButton(tr("LAN-Klone suchen"), null, Modifier.semantics { contentDescription = LAN_SCAN }, enabled = scanning == null) {
-                scanning = 0 to 1; found = null
-                scope.launch { found = app.scanLan { d, t -> scanning = d to t }; scanning = null }
-            }
-            scanning?.let { (d, t) -> Text(tr("Suche im Subnetz … {0}/{1}", d, t), fontSize = 11.sp, color = b.muted) }
-        }
-        found?.let { list ->
-            if (list.isEmpty()) Text(tr("Keine CLAUDiA im Subnetz gefunden (Ports 47920–47935)."), fontSize = 11.sp, color = b.muted)
-            list.forEach { f ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = LAN_FOUND + "${f.host}:${f.port}" }) {
-                    Text("${f.host}:${f.port}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                    Text(if (f.open) tr("ohne Token") else tr("Token nötig"), fontSize = 11.sp, color = if (f.open) b.green else b.yellow, modifier = Modifier.padding(end = 8.dp))
-                    RowButton(tr("Eintragen"), LAN_ADD + "${f.host}:${f.port}") {
-                        if (f.open) runCatching { app.addRemote(RemoteInstance.of(f.host, f.port, "", "LAN ${f.host}")) }.onSuccess { onDone() }
-                            .onFailure { msg = tr("Fehler: {0}", it.message) to false }
-                        else { host = f.host; port = f.port.toString(); msg = tr("Token für {0} eintragen", "${f.host}:${f.port}") to true }
-                    }
-                }
-            }
-        }
         if (!host.trim().startsWith("https://")) Text(tr("Unverschlüsselt (HTTP): übers Internet nur per VPN/SSH-Tunnel oder als https://-Adresse hinter einem TLS-Proxy."),
             fontSize = 10.sp, color = b.muted)
     }

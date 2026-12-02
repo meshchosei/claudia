@@ -511,9 +511,15 @@ sudo systemctl enable --now claudia-headless
   auch mit gültigem Token. Abgesicherte Klone verlangen immer ihren Schlüssel. **Achtung:** Ohne Token darf jedes Gerät im
   LAN dem Klon Aufgaben geben und lesend auf seine Dateien zugreifen – nur in vertrauenswürdigen Netzen nutzen.
 - Laufzeit unbegrenzt (kein Ablaufdatum), Port wie gewohnt 47920 (belegt → nächster freier).
-- **In der Mutter:** *Einstellungen → 3 Klone & Gedächtnis → + Remote-Klon hinzufügen*: Token leer lassen trägt einen
-  LAN-Klon ohne Token ein (nur private Adressen). **„LAN-Klone suchen“** prüft das eigene Subnetz (`x.y.z.1–254`, Ports
-  47920–47935) und listet gefundene CLAUDiAs („ohne Token“ → direkt eintragen, „Token nötig“ → Adresse übernehmen).
+- **In der Mutter:** Die Karte *Einstellungen → 3 Klone & Gedächtnis → CLAUDiA-KLONE* hat drei Blöcke:
+  **Diese Instanz (Mutter)**, **Lokales Netzwerk** (LAN-Modus, Team-Secret, „Im LAN gefunden“, „LAN-Klone suchen“) und
+  **Verbundene & gebaute Klone** (Klon-Karten, „+ Remote-Klon hinzufügen“, „+ Abgesicherten Headless-Klon bauen“).
+- Ein gefundener Klon mit `--no-auth` trägt die Marke **„ohne Token“** und hat statt des Token-Felds nur **„Verbinden“**.
+  Andere gefundene Klone haben ein optionales Token-Feld und **„Koppeln“** (leer = ohne Token versuchen). Nach dem
+  Verbinden steht der Klon dauerhaft unter „Verbundene & gebaute Klone“ mit **Prüfen**, **Admin** (4-Tab-Overlay) und
+  **Entfernen** (nur aus der Liste; der Klon läuft weiter).
+- **„LAN-Klone suchen“** prüft das eigene Subnetz (`x.y.z.1–254`, Ports 47920–47935); Treffer lassen sich genauso
+  verbinden. Unter *+ Remote-Klon hinzufügen* trägt ein leerer Token ebenfalls einen LAN-Klon ohne Token ein (nur private Adressen).
 
 ## 16. Setup umziehen, Update-Hinweis, Sprache und Design
 
