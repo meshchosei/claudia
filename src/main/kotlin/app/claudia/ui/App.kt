@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -360,13 +363,25 @@ val MODEL_FIELD_MAX = 500.dp
 val MODEL_MENU_MIN_WIDTH = 520.dp
 val MODEL_MENU_MAX_WIDTH = 760.dp
 
-/** Quadratischer Icon-Knopf der Kopfleiste (38 dp, ruhige Kontur) – nur Zeichen, Bedeutung im Tooltip. */
+/** Ruhige Hover-Fläche der Icon-Knöpfe (etwas kräftiger als [calmFill]). */
+@Composable
+fun hoverFill(): Color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, 0.10f)
+val ICON_BUTTON_SIZE = 38.dp
+const val ICON_HOVERED = "hervorgehoben"
+
+/** Quadratischer Icon-Knopf der Kopfleiste (38 dp, ohne Rahmen, Hover-Highlight) – nur Zeichen, Bedeutung im Tooltip. */
 @Composable
 private fun IconButtonQuiet(glyph: String, tooltip: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     Tip(tooltip) {
-        Box(Modifier.size(38.dp).border(1.dp, b.line.copy(alpha = if (enabled) 1f else 0.4f), CALM_SHAPE).background(calmFill(), CALM_SHAPE)
-            .clickable(enabled = enabled, onClick = onClick)
+        // ohne Rahmen und Grundfläche; nur beim Überfahren ein ruhiges Highlight – die Klickfläche bleibt 38 × 38 dp
+        val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val hovered by hover.collectIsHoveredAsState()
+        Box(Modifier.size(ICON_BUTTON_SIZE).clip(CALM_SHAPE)
+            .background(if (hovered && enabled) hoverFill() else Color.Transparent, CALM_SHAPE)
+            .hoverable(hover, enabled)
+            .clickable(interactionSource = hover, indication = null, enabled = enabled, onClick = onClick)
+            .semantics { if (hovered && enabled) stateDescription = ICON_HOVERED }
             .semantics { contentDescription = desc; role = androidx.compose.ui.semantics.Role.Button; if (!enabled) disabled() },
             contentAlignment = Alignment.Center) {
             Text(glyph, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))

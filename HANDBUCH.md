@@ -105,7 +105,8 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 0.9
 **Modell-Auswahl** (ein Klick öffnet das gruppierte Modell-Menü; jeder Eintrag zweizeilig: vollständiger Name, darunter
 Anbieter · Zugang · alle Kennzeichen) mit dem Icon **↻** direkt rechts daneben (Modelle neu suchen) · mittig das Icon **⏰** (Zeitplan; Tooltip nennt die
 aktiven Aufgaben) · rechts **?** (Hilfe & Handbuch, auch F1) und **Über** (Version, Lizenz, Updates, Disclaimer). Die
-Icons tragen keinen Text, ihre Bedeutung steht im Tooltip.
+Icons tragen keinen Text, ihre Bedeutung steht im Tooltip; sie haben keinen Rahmen, alle die gleiche 38-dp-Klickfläche und
+heben sich nur beim Überfahren mit der Maus ruhig ab.
 
 **Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
 Git-Repositories der Festplatte werden nicht aufgelistet.

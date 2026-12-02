@@ -8,6 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.agent.HistoryEvent
@@ -217,6 +221,33 @@ class Release09Test {
             app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.EN; try { app.claudia.i18n.tr(k) } finally { app.claudia.i18n.I18n.lang = app.claudia.i18n.Lang.DE } })
         onNodeWithContentDescription(app.claudia.ui.ABOUT_CLOSE).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_DIALOG).assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun topBarIconButtonsHaveNoBorderSameSizeAndHoverHighlight() = runDesktopComposeUiTest(width = 1360, height = 900) {
+        val c = instance(tmp.newFolder())
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        val ids = listOf(app.claudia.ui.REFRESH_MODELS, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON)
+        val sizes = ids.map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.size }
+        assertTrue("gleich groß: $sizes", sizes.all { kotlin.math.abs(it.width - sizes[0].width) < 0.5f && kotlin.math.abs(it.height - sizes[0].height) < 0.5f })
+        assertTrue("38 dp", kotlin.math.abs(sizes[0].width - 38f) < 1f)
+        val bar = onNodeWithContentDescription(app.claudia.ui.TOP_BAR).captureToImage().toPixelMap()[2, 2]
+        ids.forEach { id ->
+            val px = onNodeWithContentDescription(id).captureToImage().toPixelMap()
+            // Ränder (Mitte jeder Kante) und Ecken haben die Farbe der Kopfleiste – keine Kontur, keine eigene Fläche
+            listOf(0 to px.height / 2, px.width - 1 to px.height / 2, px.width / 2 to 0, px.width / 2 to px.height - 1, 3 to 3).forEach { (x, y) ->
+                assertEquals("$id ohne Rahmen bei $x,$y", bar, px[x, y])
+            }
+        }
+        // Hover: ruhiges Highlight, danach wieder neutral
+        val node = onNodeWithContentDescription(app.claudia.ui.SCHEDULE_BUTTON)
+        node.performMouseInput { enter(center) }; waitForIdle()
+        node.assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.claudia.ui.ICON_HOVERED))
+        val hovered = node.captureToImage().toPixelMap()[3, 3]
+        assertTrue("Highlight sichtbar: $hovered / $bar", hovered != bar)
+        node.performMouseInput { exit() }; waitForIdle()
+        assertEquals(bar, node.captureToImage().toPixelMap()[3, 3])
     }
 
     @Test fun unifiedConnectMessagesWithNameTypeAddressAndModel() = runBlocking {
