@@ -628,7 +628,7 @@ sudo systemctl enable --now claudia-headless
   (zeigt `THIRD-PARTY-LICENSES.md` und `LICENSE`), Repository https://github.com/meshchosei/claudia,
   unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v0.9 ist aktuell“, neuere Version mit
   Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**. Die Fenster **Drittanbieter-Lizenzen** und
-  **Datenschutz** haben rechts neben dem Text einen gut sichtbaren, 10 dp breiten Scrollbalken auf eigener Schiene
+  **Datenschutz** haben rechts neben dem Text dieselbe schlanke Bildlaufleiste wie Chat, Einstellungen und Handbuch
   (zum Ziehen; beim Überfahren in der Akzentfarbe).
 - **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 - **Sprache:** Deutsch/Englisch über die Flaggen unten rechts (`language`); beim ersten Start die Systemsprache.

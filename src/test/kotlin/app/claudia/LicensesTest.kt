@@ -137,14 +137,18 @@ class LicensesTest {
         } finally { c.shutdown() }
     }
 
-    /** Sichtbarer, greifbarer Scrollbalken rechts neben dem Text; Ziehen nach unten scrollt den Inhalt. */
+    /** Schlanke Bildlaufleiste wie in Chat, Einstellungen und Handbuch rechts neben dem Text; Ziehen nach unten scrollt den Inhalt. */
     @OptIn(ExperimentalTestApi::class)
     private fun androidx.compose.ui.test.ComposeUiTest.checkDocScrollbar(dialog: String, anchorText: String) {
         val bar = onNodeWithContentDescription(dialog + app.claudia.ui.DOC_SCROLLBAR, useUnmergedTree = true).assertExists()
         val r = bar.fetchSemanticsNode().boundsInRoot
         val anchor = onNodeWithText(anchorText, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val box = onNodeWithContentDescription(dialog).fetchSemanticsNode().boundsInRoot
-        assertTrue("gut greifbar (≥ 10 dp breit, hoch): $r", r.width >= 9.5f && r.height >= 200f)
+        assertTrue("schlank wie die übrigen Leisten (4 dp), hoch: $r", kotlin.math.abs(r.width - 4f) < 0.5f && r.height >= 200f)
+        // identischer Stil im Quelltext: dieselbe bauhausScrollbarStyle(), kein Sonderstil, keine eigene Schiene
+        val src = File("src/main/kotlin/app/claudia/ui/App.kt").readText()
+        val dlg = src.substringAfter("private fun DocInfoDialog(").substringBefore("confirmButton")
+        assertTrue(dlg.contains("style = bauhausScrollbarStyle()")); assertFalse(src.contains("docScrollbarStyle")); assertFalse(dlg.contains("b.line.copy"))
         assertTrue("rechts neben dem Text: $r / $anchor", r.left >= anchor.right - 1f && r.right <= box.right && box.right - r.right < 60f)
         // Griff deutlich sichtbar: Pixel in der Balkenmitte oben unterscheidet sich vom Dialoghintergrund links daneben
         val px = onNodeWithContentDescription(dialog).captureToImage().toPixelMap()
