@@ -54,6 +54,12 @@ object Banner {
     /** UTF-8-Ausgabe unabhängig von der Terminal-Locale (©, 🄯, ∆, Ð, Þ, µ, ⌊). */
     fun print(text: String) {
         val out = PrintStream(FileOutputStream(FileDescriptor.out), true, Charsets.UTF_8)
-        out.print(text); out.flush()
+        out.print(console(text)); out.flush()
     }
+
+    /**
+     * Konsolen-Ausgabe: beginnt sie mit dem ASCII-Banner, steht davor ein Zeilenumbruch – so landet die erste Banner-Zeile
+     * nie neben dem Shell-Prompt, sondern das ganze Banner steht ab Zeile 1 linksbündig untereinander.
+     */
+    fun console(text: String): String = if (text.startsWith(TEXT)) "\n" + text else text
 }

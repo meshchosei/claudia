@@ -113,6 +113,11 @@ class LanConnectTest {
         onNodeWithContentDescription(LAN_CONNECT + "cbunker1").performScrollTo().performClick()
         waitUntil(10_000) { mother.remotes.list.value.isNotEmpty() }
         val r = mother.remotes.list.value.single()
+        // neu verbundener Klon steht oben in der Klon-Liste
+        mother.remotes.add(app.claudia.peer.RemoteInstance.of("127.0.0.1", 47999, "", "aelter"))
+        mother.remotes.add(r)
+        assertEquals("bunker", app.claudia.peer.CloneList.of(emptyList(), mother.remotes.list.value, emptyList()).first().name)
+        mother.remotes.remove(app.claudia.peer.RemoteInstance.of("127.0.0.1", 47999, "", "aelter").url)
         assertEquals("127.0.0.1" to port, r.host to r.port); assertEquals("", r.token)
         waitForIdle()
         // dauerhaft gekoppelt: Klon-Karte mit Prüfen, Admin, Entfernen; gefundene Zeile verschwindet

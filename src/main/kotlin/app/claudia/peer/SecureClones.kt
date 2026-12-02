@@ -161,11 +161,11 @@ data class CloneEntry(val name: String, val kind: PeerKind, val url: String, val
 }
 
 object CloneList {
-    /** Alle Klone einmal: gespeicherte (Remote + gebaut) in ihrer Reihenfolge, dann verbundene lokale/LAN-Schwestern. */
+    /** Alle Klone einmal: gespeicherte (Remote + gebaut), zuletzt hinzugefügte zuerst, dann verbundene lokale/LAN-Schwestern. */
     fun of(peers: List<Peer>, remotes: List<RemoteInstance>, secure: List<SecureClone>): List<CloneEntry> {
         // (lokale Test-Klone stehen wie Tunnel-Klone als „Abgesichert“ in der Liste)
         val byUrl = secure.associateBy { it.url }
-        val saved = remotes.map { r ->
+        val saved = remotes.asReversed().map { r ->
             val s = byUrl[r.url]
             CloneEntry(s?.pkg ?: r.name, if (s != null) PeerKind.SECURE else PeerKind.REMOTE, r.url, peers.firstOrNull { it.url == r.url }, r, s)
         }

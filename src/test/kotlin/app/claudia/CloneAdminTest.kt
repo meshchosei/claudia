@@ -94,8 +94,8 @@ class CloneAdminTest {
         val lan = Peer("c0ffee1", 47920, "qwen", "/srv", STATUS_READY, "0.2", now, url = "http://192.168.1.9:47920/mcp", kind = PeerKind.LAN)
         val tunnelPeer = Peer("cabc123", 47920, null, "/srv", STATUS_READY, "0.2", now, url = sc.url, kind = PeerKind.SECURE)
         val list = CloneList.of(listOf(lan, tunnelPeer), ctrl.remotes.list.value, ctrl.secureClones.list.value)
-        assertEquals(listOf("claudia-clone-hetzner-1", "nas", "claudia-clone-alt", "c0ffee1"), list.map { it.name })   // jeder genau einmal
-        val (secure, remote, old, lanE) = list
+        assertEquals(listOf("nas", "claudia-clone-hetzner-1", "claudia-clone-alt", "c0ffee1"), list.map { it.name })   // jeder genau einmal
+        val (remote, secure, old, lanE) = list
         assertEquals(PeerKind.SECURE, secure.kind); assertTrue(secure.connected); assertTrue(secure.badge(now).startsWith("Abgesichert · Restzeit 3 T 5 h"))
         assertEquals("Remote", remote.badge()); assertEquals("LAN", lanE.badge()); assertFalse(lanE.deletable)
         assertEquals("Abgesichert · unbegrenzt", old.badge()); assertEquals("Abgesichert · abgelaufen", secure.copy(secure = sc.copy(expiresAt = now - 1)).badge(now))
