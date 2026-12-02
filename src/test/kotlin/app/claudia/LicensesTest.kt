@@ -54,10 +54,17 @@ class LicensesTest {
             waitForIdle()
             onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
             onNodeWithText("Lizenz: MIT (Open Source)").assertExists()
-            onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE").assertExists()
+            onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).assertExists()
+            // zwei ruhige Zeilen im Sekundärgrau, untereinander, kein Link-Blau
+            val mit = onNodeWithText("Lizenz: MIT (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val tp = onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("$mit / $tp", tp.top >= mit.bottom - 1 && kotlin.math.abs(tp.left - mit.left) < 1f)
+            val src = File("src/main/kotlin/app/claudia/ui/App.kt").readText()
+            val block = src.substringAfter("ABOUT_LICENSE_BLOCK }").substringBefore("REPO_URL, fontSize")
+            org.junit.Assert.assertFalse("kein Link-Blau", block.contains("b.blue")); org.junit.Assert.assertTrue(block.contains("color = b.muted"))
             onNodeWithContentDescription(ABOUT_THIRD_PARTY).performClick(); waitForIdle()
             onNodeWithContentDescription(LICENSES_DIALOG).assertExists()
-            onNodeWithText("Drittanbieter-Lizenzen / Third-party licenses").assertExists()
+            onNodeWithText("Drittanbieter-Lizenzen / Third-party licenses", useUnmergedTree = true).assertExists()
             assertFalse(onAllNodes(androidx.compose.ui.test.hasText("Skiko", substring = true)).fetchSemanticsNodes().isEmpty())
         } finally { c.shutdown() }
     }

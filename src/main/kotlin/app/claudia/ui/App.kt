@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1869,6 +1870,7 @@ fun updateStatusText(s: UpdateCheck.Status): String = when (s) {
 }
 
 const val ABOUT_THIRD_PARTY = "Drittanbieter-Lizenzen"
+const val ABOUT_LICENSE_BLOCK = "Lizenz-Angaben"
 const val LICENSES_DIALOG = "Lizenzen"
 
 /** Lizenztexte aus dem Paket: CLAUDiA (MIT) und Drittanbieter (THIRD-PARTY-LICENSES.md); null = nicht eingebettet. */
@@ -1879,15 +1881,12 @@ fun bundledLicense(name: String): String? = Claudia::class.java.getResourceAsStr
 fun LicensesDialog(onClose: () -> Unit) {
     val b = LocalBauhaus.current
     val scroll = rememberScrollState()
-    BauhausDialog(onDismissRequest = onClose, color = b.blue, maxWidth = 820.dp, modifier = Modifier.width(800.dp).semantics { contentDescription = LICENSES_DIALOG },
-        title = { Text(tr("LIZENZEN")) },
+    // kleines, ruhiges Info-Fenster: neutraler Balken, nur THIRD-PARTY-LICENSES.md (MIT-Text liegt als LICENSE im Paket)
+    BauhausDialog(onDismissRequest = onClose, color = b.muted, maxWidth = 740.dp, modifier = Modifier.width(720.dp).semantics { contentDescription = LICENSES_DIALOG },
+        title = { Text(tr("Drittanbieter-Lizenzen"), fontSize = 15.sp) },
         text = {
-            Box(Modifier.heightIn(max = 520.dp).verticalScroll(scroll)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Handbook(bundledLicense("THIRD-PARTY-LICENSES.md") ?: tr("Lizenzübersicht nicht im Paket – siehe THIRD-PARTY-LICENSES.md in den Quellen."), scroll)
-                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(b.line))
-                    Text(bundledLicense("LICENSE") ?: "MIT License", fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
-                }
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Handbook(bundledLicense("THIRD-PARTY-LICENSES.md") ?: tr("Lizenzübersicht nicht im Paket – siehe THIRD-PARTY-LICENSES.md in den Quellen."), scroll)
             }
         },
         confirmButton = { CalmButton(tr("Schließen")) { onClose() } })
@@ -1917,11 +1916,14 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(tr("Persönliche KI-Coding- & System-Schwester für Linux"), fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Lizenz: MIT (Open Source)"), fontSize = 13.sp)
-                    Text("  ·  ", fontSize = 13.sp, color = b.muted)
-                    Text(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), fontSize = 12.sp, color = b.blue,
-                        modifier = Modifier.semantics { contentDescription = ABOUT_THIRD_PARTY }.clickable { showLicenses = true })
+                // Lizenzen: zwei ruhige Zeilen im Sekundärgrau; „Drittanbieter …“ öffnet ein kleines Info-Fenster
+                Column(Modifier.padding(top = 4.dp).semantics { contentDescription = ABOUT_LICENSE_BLOCK }) {
+                    Text(tr("Lizenz: MIT (Open Source)"), fontSize = 12.sp, color = b.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = ABOUT_THIRD_PARTY }
+                        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).clickable { showLicenses = true }) {
+                        Text(tr("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE"), fontSize = 12.sp, color = b.muted)
+                        Text("  ⓘ", fontSize = 11.sp, color = b.muted)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(REPO_URL, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = b.blue,

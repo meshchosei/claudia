@@ -337,6 +337,7 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "Drittanbieter-Lizenzen" to "Third-party licenses",
         "Headless: „{0}“ freigegeben (Admin-Werkzeug)" to "Headless: “{0}” allowed (admin tool)",
         "DIESE INSTANZ (MUTTER)" to "THIS INSTANCE (MOTHER)",
         "LOKALES NETZWERK" to "LOCAL NETWORK",

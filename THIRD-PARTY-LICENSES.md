@@ -1,14 +1,10 @@
 # Drittanbieter-Lizenzen / Third-party licenses
 
-CLAUDiA selbst steht unter der **MIT-Lizenz** (siehe [`LICENSE`](LICENSE), Copyright (c) 2026 meshchosei (Andreas)).
-Die Pakete (`claudia_0.5_amd64.deb`, `claudia-headless_0.5_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten
-zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem
-Überblick.
+CLAUDiA selbst steht unter der **MIT-Lizenz** (siehe `LICENSE`, Copyright (c) 2026 meshchosei (Andreas)). Die Pakete (`claudia_0.5_amd64.deb`, `claudia-headless_0.5_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
 
-CLAUDiA itself is licensed under the **MIT License** (see `LICENSE`). The packages additionally contain the following
-third-party components, which remain under their own licenses.
+CLAUDiA itself is licensed under the **MIT License** (see `LICENSE`). The packages additionally contain the following third-party components, which remain under their own licenses.
 
-## Bibliotheken (in `lib/` bzw. `/opt/claudia/lib/app/`)
+## Bibliotheken (in lib/ bzw. /opt/claudia/lib/app/)
 
 | Komponente | Version | Lizenz | Quelle |
 |---|---|---|---|
@@ -24,35 +20,27 @@ third-party components, which remain under their own licenses.
 | JetBrains Java Annotations (`org.jetbrains:annotations`) | 23.0.0 | Apache License 2.0 | https://github.com/JetBrains/java-annotations |
 | JSON in Java (`org.json:json`) | 20240303 | Public Domain | https://github.com/stleary/JSON-java |
 
-Skia bringt in `libskiko-linux-x64.so` weitere Bibliotheken mit (u. a. HarfBuzz – MIT/„Old MIT“, ICU – Unicode License,
-FreeType – FreeType License, libpng – PNG Reference Library License, zlib – zlib License, Expat – MIT). Maßgeblich sind die
-Lizenzangaben der jeweiligen Skia-/Skiko-Version.
+Skia bringt in `libskiko-linux-x64.so` weitere Bibliotheken mit (u. a. HarfBuzz – MIT/„Old MIT“, ICU – Unicode License, FreeType – FreeType License, libpng – PNG Reference Library License, zlib – zlib License, Expat – MIT). Maßgeblich sind die Lizenzangaben der jeweiligen Skia-/Skiko-Version.
 
 Kotlinx Serialization wird **nicht** verwendet.
 
-Nur zum Bauen und Testen, **nicht** in den Paketen: Gradle (Apache 2.0), Kotlin-Compiler (Apache 2.0), JUnit 4.13.2
-(Eclipse Public License 1.0), kotlinx-coroutines-test (Apache 2.0), Compose UI Test (Apache 2.0).
+Nur zum Bauen und Testen, **nicht** in den Paketen: Gradle (Apache 2.0), Kotlin-Compiler (Apache 2.0), JUnit 4.13.2 (Eclipse Public License 1.0), kotlinx-coroutines-test (Apache 2.0), Compose UI Test (Apache 2.0).
 
-## Java-Laufzeit (in `runtime/` bzw. `/opt/claudia/lib/runtime/`)
+## Java-Laufzeit (in runtime/ bzw. /opt/claudia/lib/runtime/)
 
 | Komponente | Version | Lizenz |
 |---|---|---|
 | OpenJDK-Laufzeit (mit `jpackage` bzw. `jlink` aus dem Paket-JDK erzeugt) | 21.0.13 | GNU General Public License, Version 2, mit Classpath Exception (GPLv2+CE) |
 
-Die vollständigen Lizenz- und Hinweistexte der OpenJDK-Module liegen in jedem Paket unter **`runtime/legal/`**
-(Desktop: `/opt/claudia/lib/runtime/legal/`, Headless: `/opt/claudia-headless/runtime/legal/`). Der Quellcode von OpenJDK
-ist unter https://openjdk.org bzw. beim jeweiligen JDK-Anbieter verfügbar. Durch die Classpath Exception erstreckt sich
-die GPL nicht auf CLAUDiA, das die Laufzeit nur nutzt.
+Die vollständigen Lizenz- und Hinweistexte der OpenJDK-Module liegen in jedem Paket unter **`runtime/legal/`** (Desktop: `/opt/claudia/lib/runtime/legal/`, Headless: `/opt/claudia-headless/runtime/legal/`). Der Quellcode von OpenJDK ist unter https://openjdk.org bzw. beim jeweiligen JDK-Anbieter verfügbar. Durch die Classpath Exception erstreckt sich die GPL nicht auf CLAUDiA, das die Laufzeit nur nutzt.
 
 ## Lizenztexte
 
 - **Apache License 2.0:** https://www.apache.org/licenses/LICENSE-2.0
 - **BSD-3-Clause:** https://opensource.org/license/bsd-3-clause
 - **GPLv2 mit Classpath Exception:** https://openjdk.org/legal/gplv2+ce.html (sowie `runtime/legal/java.base/LICENSE`)
-- **MIT (CLAUDiA):** [`LICENSE`](LICENSE)
+- **MIT (CLAUDiA):** `LICENSE` im Paket
 
 ## Online-Dienste
 
-CLAUDiA kann sich auf Wunsch mit KI-Diensten Dritter verbinden (z. B. OpenRouter, Groq, Hugging Face, Mistral, anonyme
-Anbieter aus dem Free-LLM-Katalog). Deren Nutzungsbedingungen gelten unabhängig von dieser Software; die Kataloglisten
-stammen aus den öffentlichen Projekten `open-free-llm-api/awesome-freellm-apis` und `mnfst/awesome-free-llm-apis`.
+CLAUDiA kann sich auf Wunsch mit KI-Diensten Dritter verbinden (z. B. OpenRouter, Groq, Hugging Face, Mistral, anonyme Anbieter aus dem Free-LLM-Katalog). Deren Nutzungsbedingungen gelten unabhängig von dieser Software; die Kataloglisten stammen aus den öffentlichen Projekten `open-free-llm-api/awesome-freellm-apis` und `mnfst/awesome-free-llm-apis`.
