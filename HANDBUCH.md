@@ -430,6 +430,13 @@ gefundenen Port ein.
 **Bauen:** „Einstellungen → Klone & Gedächtnis → + Abgesicherten Headless-Klon bauen“: Name, Zeitlimit (Unbegrenzt,
 1 Stunde, 24 Stunden, 7 Tage, 30 Tage), Architektur (amd64 mit gebündelter Java-Laufzeit, arm64 mit System-Java ≥ 17),
 optional `.deb`, Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**. Von Hand:
+- **Direkt-Upload per SSH (optional, nur Ziel „Server“):** Feld *SSH-Ziel (optional, z. B. root@server)* ausfüllen und
+  *Nach dem Bau direkt hochladen, installieren & Tunnel starten* anhaken. Nach dem Bau lädt CLAUDiA das `.tar.gz` per `scp`
+  ins Home des Ziels, entpackt es, führt `install-service.sh` aus (als root direkt, sonst `sudo -n`), startet
+  `systemctl enable --now claudia-clone-<name>`, entfernt die Paketkopie mit dem eingebauten Schlüssel wieder aus dem Home
+  und öffnet den Tunnel `ssh -f -o ServerAliveInterval=30 -N -L <lokal>:127.0.0.1:47920 <ziel>`. Voraussetzung:
+  SSH-Schlüssel ohne Passwortabfrage (`BatchMode`) und root bzw. sudo ohne Passwort. Jeder Schritt erscheint im
+  Bau-Protokoll; schlägt einer fehl, bleibt der gebaute Klon eingetragen und lässt sich wie bisher von Hand hochladen.
 
 ```bash
 CLONE_SECRET=<64 hex> ./build-secure-clone.sh --name hetzner-1 --expires 7d --arch amd64 [--deb] [--port 47920]

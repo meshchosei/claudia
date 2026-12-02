@@ -133,6 +133,33 @@ object CloneBuild {
         (config["clone_source_dir"]?.trim()?.takeIf { it.isNotEmpty() }?.let(::File) ?: File(home, "claudia"))
             .takeIf { File(it, SCRIPT).isFile && File(it, "build.gradle.kts").isFile }
 
+    /** SSH-Ziel prüfen (`nutzer@host`, `host` oder Alias aus ~/.ssh/config); null = ungültig (Leerzeichen, führendes „-“ …). */
+    fun sshTarget(s: String): String? = s.trim().takeIf { it.matches(Regex("""[A-Za-z0-9._][A-Za-z0-9._-]*(@[A-Za-z0-9._][A-Za-z0-9._:-]*)?""")) && it.length <= 200 }
+
+    /** Gemeinsame SSH-Optionen: nie nach Passwörtern fragen (keine Konsole), kurzer Verbindungs-Timeout. */
+    private val SSH_OPTS = listOf("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
+
+    /**
+     * Direkt-Upload eines Server-Klons: `scp` des `.tar.gz` ins Home des Ziels, dort entpacken, `install-service.sh`
+     * (als root direkt, sonst `sudo -n`), `systemctl enable --now claudia-clone-<name>`, dann Hintergrund-Tunnel
+     * `ssh -f -o ServerAliveInterval=30 -N -L <lokal>:127.0.0.1:<remote>`. Der Tunnel läuft über `sh`, damit die
+     * Ausgabe-Pipe nach dem Abkoppeln geschlossen ist (sonst wartet der Runner ewig).
+     */
+    fun deployCommands(c: SecureClone, tarGz: File, target: String, log: File): List<List<String>> {
+        val pkg = c.pkg
+        val portArg = if (c.remotePort != 47920) " --port ${c.remotePort}" else ""
+        val remote = "set -e; cd \"\$HOME\"; tar xzf $pkg.tar.gz; if [ \"\$(id -u)\" = 0 ]; then S=; else S='sudo -n'; fi; " +
+            "\$S ./$pkg/install-service.sh$portArg; \$S systemctl enable --now $pkg; " +
+            // Paket liegt jetzt geschützt in /opt/<pkg> – Kopie mit eingebautem Schlüssel aus dem Home entfernen
+            "rm -rf ./$pkg $pkg.tar.gz; echo \"Dienst $pkg: \$(\$S systemctl is-active $pkg)\""
+        val tunnel = listOf("ssh", "-f") + SSH_OPTS + listOf("-o", "ServerAliveInterval=30", "-o", "ExitOnForwardFailure=yes", "-N",
+            "-L", "${c.localPort}:127.0.0.1:${c.remotePort}", target)
+        return listOf(
+            listOf("scp") + SSH_OPTS + listOf(tarGz.path, "$target:"),
+            listOf("ssh") + SSH_OPTS + listOf(target, remote),
+            listOf("sh", "-c", "\"\$@\" >\"$0\" 2>&1; c=\$?; cat \"$0\"; exit \$c", log.path) + tunnel)
+    }
+
     fun command(src: File, name: String, expiresAt: Long, arch: String, deb: Boolean, out: File, port: Int = 47920): List<String> =
         listOf("bash", File(src, SCRIPT).path, "--name", name, "--expires", if (expiresAt == 0L) "never" else expiresAt.toString(),
             "--arch", arch, "--out", out.path) + (if (port != 47920) listOf("--port", port.toString()) else emptyList()) + (if (deb) listOf("--deb") else emptyList())

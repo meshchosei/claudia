@@ -439,6 +439,10 @@ private fun PickChip(text: String, selected: Boolean, desc: String, enabled: Boo
  * „+ Abgesicherten Headless-Klon bauen“ (in der Klon-Karte): Name, Zeitlimit, Architektur → Paket mit eincompiliertem
  * 256-Bit-Schlüssel (MCP nur damit, nur 127.0.0.1, keine LAN-Discovery, stille Ausgabe). Der fertige Klon erscheint in der Liste.
  */
+const val CLONE_SSH_TARGET = "SSH-Ziel (optional, z. B. root@server)"
+const val CLONE_DEPLOY = "Nach dem Bau direkt hochladen, installieren & Tunnel starten"
+const val CLONE_DEPLOY_RESULT = "Direkt-Upload-Ergebnis"
+
 @Composable
 internal fun SecureCloneBuildForm(app: Claudia) {
     val b = LocalBauhaus.current
@@ -447,6 +451,8 @@ internal fun SecureCloneBuildForm(app: Claudia) {
     var arch by remember { mutableStateOf("amd64") }
     var deb by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(CloneBuild.Target.SERVER) }
+    var sshTarget by remember { mutableStateOf("") }
+    var deploy by remember { mutableStateOf(false) }
     val state by app.cloneBuild.collectAsState()
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
@@ -472,8 +478,23 @@ internal fun SecureCloneBuildForm(app: Claudia) {
             PickChip(tr(CLONE_DEB), deb, CLONE_DEB, enabled = arch == "amd64") { deb = !deb }
         }
         if (arch == "arm64") Text(tr("arm64: .tar.gz ohne gebündelte Laufzeit – auf dem Server Java 17+ nötig (openjdk-17-jre-headless)."), fontSize = 11.sp, color = b.muted)
+        // optional: nach dem Bau direkt per SSH hochladen, als Dienst installieren/starten und Tunnel öffnen (nur Server-Ziel)
+        if (target == CloneBuild.Target.SERVER) {
+            Spacer(Modifier.height(6.dp))
+            CompactField(sshTarget, { sshTarget = it.trim(); if (it.isBlank()) deploy = false }, singleLine = true, shape = Square, colors = fieldColors(),
+                placeholder = { Text(tr(CLONE_SSH_TARGET), fontSize = 12.sp) }, modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_SSH_TARGET })
+            val canDeploy = sshTarget.isNotBlank()
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)
+                .semantics { contentDescription = CLONE_DEPLOY; selected = deploy && canDeploy }.clickable(enabled = canDeploy) { deploy = !deploy }) {
+                Box(Modifier.padding(end = 8.dp).size(12.dp).border(1.5.dp, if (canDeploy) b.muted else b.line).background(if (deploy && canDeploy) b.green else Color.Transparent))
+                Text(tr(CLONE_DEPLOY), fontSize = 12.sp, color = if (canDeploy) MaterialTheme.colorScheme.onSurface else b.muted)
+            }
+            if (deploy && canDeploy) Text(tr("Per SSH-Schlüssel ohne Passwort (BatchMode); auf dem Ziel root oder sudo ohne Passwort. Tunnel: 127.0.0.1 → Ziel:47920."),
+                fontSize = 11.sp, color = b.muted)
+        }
         Spacer(Modifier.height(6.dp))
-        Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target) }, enabled = !state.running, shape = Square,
+        Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target,
+            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }) }, enabled = !state.running, shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
         if (state.running || state.error != null) {
@@ -482,6 +503,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
             state.error?.let { Text(it, fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = "Klon-Meldung" }) }
         }
         state.done?.let { Text(tr("Fertig: {0} – steht oben in der Liste.", it.pkg), fontSize = 12.sp, color = b.green) }
+        state.deployed?.let { Text(it, fontSize = 12.sp, color = if (it.startsWith("✓")) b.green else b.muted, modifier = Modifier.semantics { contentDescription = CLONE_DEPLOY_RESULT }) }
     }
 }
 
