@@ -155,6 +155,8 @@ class Claudia(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
     private var job: Job? = null
+    /** Frist nach Abbrechen/Esc, bis ein nicht reagierender Lauf abgekoppelt wird. */
+    var STOP_GRACE_MS = 1500L
 
     /** Oberfläche fragt den Menschen; Tests ersetzen das. */
     var gate: ConfirmationGate = ConfirmationGate { req ->
@@ -933,11 +935,17 @@ class Claudia(
         _busy.value = true
         runningDelegated = delegated
         // ATOMIC: auch ein sofortiger Abbruch (Esc direkt nach dem Senden) läuft durch catch/finally – sonst bliebe busy hängen
+        // Jeder Lauf hat eine Nummer; ein per Abbrechen abgekoppelter Lauf (siehe [stop]) darf danach nichts mehr verändern
+        val gen = runGen.incrementAndGet()
+        val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val result: (String?, String?) -> Unit = { a, e -> if (answered.compareAndSet(false, true)) onResult?.invoke(a, e) }
+        runResult = result
         job = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
-            try { val a = agent.run(prompt.trim(), m, attachments = attachments); onResult?.invoke(a, null) }
-            catch (e: kotlinx.coroutines.CancellationException) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); onResult?.invoke(null, "abgebrochen") }
-            catch (e: Exception) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); onResult?.invoke(null, e.message ?: e.javaClass.simpleName) }
-            finally { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
+            val current = { runGen.get() == gen }
+            try { val a = agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null) }
+            catch (e: kotlinx.coroutines.CancellationException) { if (current()) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); result(null, "abgebrochen") } }
+            catch (e: Exception) { if (current()) { history.add(HistoryEvent.Kind.ERROR, e.message ?: e.javaClass.simpleName); result(null, e.message ?: e.javaClass.simpleName) } }
+            finally { if (current()) finishRun() }
         }
         return true
     }
@@ -1226,7 +1234,29 @@ class Claudia(
         if (_busy.value) followUps += p else send(p)
     }
 
-    fun stop() { job?.cancel(); _pending.value?.second?.complete(false) }
+    /**
+     * Abbrechen / Esc: laufenden Agenten-Job hart abbrechen (`job.cancel()` → laufende HTTP-Anfrage per `cancel(true)` bzw.
+     * Interrupt verworfen, Prozesse per `destroyForcibly()` beendet). Reagiert der Lauf trotzdem nicht binnen
+     * [STOP_GRACE_MS] (z. B. hängender Anbieter), wird er abgekoppelt und die Oberfläche sofort wieder freigegeben.
+     */
+    fun stop() {
+        _pending.value?.second?.complete(false)
+        val j = job ?: return
+        if (!j.isActive) return
+        val gen = runGen.get()
+        j.cancel()
+        scope.launch {
+            if (kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { j.join() } == null && runGen.compareAndSet(gen, gen + 1)) {
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen – der Anbieter reagiert nicht, die Anfrage wurde verworfen."))
+                runResult?.invoke(null, "abgebrochen")
+                finishRun()
+            }
+        }
+    }
+
+    private suspend fun finishRun() { runningDelegated = false; _busy.value = false; refreshWorkspace(); followUps.poll()?.let { scope.launch { send(it) } } }
+    private val runGen = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var runResult: ((String?, String?) -> Unit)? = null
 
     /** Freigabe beantworten; [forTask] = gleichartige Aktionen bis zum Ende der Aufgabe ohne weitere Rückfrage. */
     fun answer(allow: Boolean, forTask: Boolean = false) {

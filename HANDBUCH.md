@@ -666,6 +666,7 @@ sudo systemctl enable --now claudia-headless
 | Problem | Lösung |
 |---|---|
 | „Kein Modell gefunden“ | Ollama/LM Studio starten, einen kostenlosen Key eintragen oder **↻** neben der Modell-Auswahl – anonyme Anbieter brauchen Netz |
+| Anbieter hängt (HTTP 502, Timeout, keine Antwort) | **Abbrechen** bzw. `Esc` bricht hart ab: laufende HTTP-Anfrage wird verworfen (Verbindung gekappt), MCP-/Klon-Aufrufe unterbrochen, Shell- und CLI-Prozesse samt Kindprozessen beendet. Reagiert ein Aufruf trotzdem nicht, ist die Oberfläche nach spätestens 1,5 s wieder frei („Abgebrochen – der Anbieter reagiert nicht …“) |
 | Modell antwortet mit 429 | CLAUDiA weicht selbst aus; sonst ein anderes Modell wählen oder kurz warten |
 | Modell mit ★ | 3 Fehlversuche in Folge – „Jetzt prüfen“ oder warten, bis es wieder antwortet |
 | MCP-Server „Token nötig“ | „Token eingeben“ bzw. bei meshchōsei „Token aus meshchōsei übernehmen“ |

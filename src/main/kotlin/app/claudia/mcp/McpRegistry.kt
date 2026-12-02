@@ -1,5 +1,8 @@
 package app.claudia.mcp
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+
 import app.claudia.i18n.tr
 import app.claudia.core.Config
 import app.claudia.core.Http
@@ -49,9 +52,11 @@ class McpRegistry(private val http: Http, private val config: Config) {
         _servers.value.firstOrNull { it.name == server && it.status == Status.CONNECTED }?.tools?.firstOrNull { it.name == tool }?.readOnly
 
     /** Werkzeug aufrufen → (Text, Fehler?). */
-    suspend fun call(server: String, tool: String, args: JSONObject): Pair<String, Boolean> = withContext(Dispatchers.IO) {
-        val c = clients[server] ?: return@withContext "Unbekannter MCP-Server „$server“" to true
-        try { c.callTool(tool, args) } catch (e: Exception) { (e.message ?: "Fehler") to true }
+    suspend fun call(server: String, tool: String, args: JSONObject): Pair<String, Boolean> {
+        val c = clients[server] ?: return "Unbekannter MCP-Server „$server“" to true
+        // per Interrupt abbrechbar (Abbrechen/Esc): der blockierende HTTP-Aufruf endet sofort
+        return kotlinx.coroutines.runInterruptible(Dispatchers.IO) { try { c.callTool(tool, args) } catch (e: Exception) { (e.message ?: "Fehler") to true } }
+            .also { currentCoroutineContext().ensureActive() }
     }
 
     private fun candidates(): List<Pair<String, String>> = config.externalServers().map { (n, v) -> n to v.first }

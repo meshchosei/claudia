@@ -58,9 +58,9 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
             }
             if (model.provider == Provider.OPENROUTER) put("X-Title", "CLAUDiA")
         }
-        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            http.post("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)
-        } ?: throw LlmException("${model.provider.label} nicht erreichbar")
+        // abbrechbar: Abbrechen/Esc beendet die laufende Anfrage sofort (auch bei hängendem Anbieter, 502, Timeout)
+        val r = http.postAbortable("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)
+            ?: throw LlmException("${model.provider.label} nicht erreichbar")
         if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
         return parseReply(r.body)
     }

@@ -337,6 +337,7 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "Abgebrochen – der Anbieter reagiert nicht, die Anfrage wurde verworfen." to "Cancelled – the provider is not responding, the request was dropped.",
         "{0} ({1})" to "{0} ({1})",
         "{0} aktiv" to "{0} active",
         "Über-Dialog öffnen" to "Open About dialog",

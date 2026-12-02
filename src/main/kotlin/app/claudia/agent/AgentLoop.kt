@@ -152,6 +152,9 @@ class AgentLoop(
         if (req != null && req.grantable && taskGrants.containsAll(req.grants)) {
             history.add(HistoryEvent.Kind.SYSTEM, tr("Für diese Aufgabe erlaubt: {0}", req.summary), tool = name)
         } else if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
-        return try { tool.run(args) } catch (e: Exception) { ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
+        // Abbruch (Abbrechen/Esc) nie als Werkzeug-Fehler verschlucken – sonst liefe der Agent weiter
+        return try { tool.run(args).also { coroutineContext.ensureActive() } }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { coroutineContext.ensureActive(); ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
     }
 }

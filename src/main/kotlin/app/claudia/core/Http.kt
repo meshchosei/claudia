@@ -1,5 +1,8 @@
 package app.claudia.core
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -13,18 +16,47 @@ data class HttpResult(val status: Int, val body: String, val headers: Map<String
 interface Http {
     fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 2500): HttpResult?
     fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000): HttpResult?
+
+    /**
+     * POST, der beim Abbruch der Coroutine (Abbrechen/Esc) **sofort** endet: Standard = blockierender [post] auf einem
+     * IO-Thread, der per Interrupt abgebrochen wird; [JdkHttp] bricht die Verbindung selbst ab (`future.cancel(true)`).
+     */
+    suspend fun postAbortable(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000): HttpResult? =
+        kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { post(url, body, headers, timeoutMs) }
+            .also { currentCoroutineContext().ensureActive() }
 }
+
+/** Zähler hart abgebrochener HTTP-Anfragen (Diagnose und Tests). */
+object HttpAborts { @JvmField val count = java.util.concurrent.atomic.AtomicInteger() }
 
 /** [followRedirects] = false: Weiterleitungen nicht selbst folgen (`fetch_url` prüft jedes Ziel einzeln gegen private Adressen). */
 class JdkHttp(followRedirects: Boolean = true) : Http {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(2500))
         .followRedirects(if (followRedirects) HttpClient.Redirect.NORMAL else HttpClient.Redirect.NEVER).build()
 
-    private fun send(b: HttpRequest.Builder, headers: Map<String, String>, timeoutMs: Long): HttpResult? = try {
+    private fun request(b: HttpRequest.Builder, headers: Map<String, String>, timeoutMs: Long): HttpRequest {
         headers.forEach { (k, v) -> b.header(k, v) }
-        val r = client.send(b.timeout(Duration.ofMillis(timeoutMs)).build(), HttpResponse.BodyHandlers.ofString())
+        return b.timeout(Duration.ofMillis(timeoutMs)).build()
+    }
+    private fun result(r: HttpResponse<String>) =
         HttpResult(r.statusCode(), r.body() ?: "", r.headers().map().mapKeys { it.key.lowercase() }.mapValues { it.value.firstOrNull() ?: "" })
+
+    private fun send(b: HttpRequest.Builder, headers: Map<String, String>, timeoutMs: Long): HttpResult? = try {
+        result(client.send(request(b, headers, timeoutMs), HttpResponse.BodyHandlers.ofString()))
+    } catch (e: InterruptedException) {
+        // Abbruch per Interrupt: der JDK-Client hat den Austausch bereits verworfen – Interrupt-Status für den Aufrufer erhalten
+        HttpAborts.count.incrementAndGet(); Thread.currentThread().interrupt(); null
     } catch (e: Exception) { null }
+
+    /** Asynchron senden; Abbruch der Coroutine → `cancel(true)` auf dem Future = Verbindung sofort abbrechen. */
+    override suspend fun postAbortable(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? {
+        val req = request(HttpRequest.newBuilder(URI(url)).POST(HttpRequest.BodyPublishers.ofString(body)), mapOf("Content-Type" to "application/json") + headers, timeoutMs)
+        val f = client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { if (f.cancel(true)) HttpAborts.count.incrementAndGet() }
+            f.whenComplete { r, e -> if (cont.isActive) cont.resumeWith(Result.success(if (e == null && r != null) runCatching { result(r) }.getOrNull() else null)) }
+        }
+    }
 
     override fun get(url: String, headers: Map<String, String>, timeoutMs: Long) = send(HttpRequest.newBuilder(URI(url)).GET(), headers, timeoutMs)
 

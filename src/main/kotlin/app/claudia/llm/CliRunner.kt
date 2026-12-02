@@ -213,17 +213,17 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
             // Prompt über stdin – sonst stdin sofort schließen (manche CLIs warten sonst auf Eingabe)
             proc.outputStream.bufferedWriter().use { w -> stdin?.let { w.write(it) } }
             val end = System.currentTimeMillis() + timeoutMs
-            while (!proc.waitFor(100, TimeUnit.MILLISECONDS)) {
+            while (!proc.waitFor(50, TimeUnit.MILLISECONDS)) {
                 if (!coroutineContext.isActive) break
-                if (System.currentTimeMillis() > end) { proc.destroyForcibly(); throw LlmException("$label: Zeitüberschreitung nach ${timeoutMs / 1000} s") }
+                if (System.currentTimeMillis() > end) { app.claudia.tools.killTree(proc); throw LlmException("$label: Zeitüberschreitung nach ${timeoutMs / 1000} s") }
                 delay(1)
             }
-            if (!coroutineContext.isActive) { proc.destroyForcibly(); throw kotlinx.coroutines.CancellationException("abgebrochen") }
+            if (!coroutineContext.isActive) { app.claudia.tools.killTree(proc); throw kotlinx.coroutines.CancellationException("abgebrochen") }
             readers.forEach { it.join(2000) }
             val code = proc.exitValue()
             if (code != 0) throw LlmException("$label (Exit $code): ${err.toString().trim().ifEmpty { out.toString().trim() }.take(500)}")
             ChatReply(out.toString().trim(), emptyList())
-        } finally { if (proc.isAlive) proc.destroyForcibly() }
+        } finally { if (proc.isAlive) app.claudia.tools.killTree(proc) }
     }
 }
 

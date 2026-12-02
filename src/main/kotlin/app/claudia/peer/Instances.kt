@@ -1,5 +1,8 @@
 package app.claudia.peer
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+
 import app.claudia.core.Http
 import app.claudia.i18n.tr
 import app.claudia.mcp.McpClient
@@ -221,7 +224,9 @@ class PeerNetwork(
         val c = find() ?: run { runCatching { refresh() }; find() }
             ?: error("Instanz „$name“ nicht (mehr) erreichbar – Live-Ping/Reconnect erfolglos. Bekannt: " +
                 _peers.value.joinToString { listOfNotNull(it.id, it.label, it.hostname).distinct().joinToString("/") }.ifEmpty { "keine" })
-        val (text, err) = c.callTool(tool, args, timeoutMs)
+        // per Interrupt abbrechbar (Abbrechen/Esc während delegate_task & Co.)
+        val (text, err) = kotlinx.coroutines.runInterruptible { c.callTool(tool, args, timeoutMs) }
+        currentCoroutineContext().ensureActive()
         val o = runCatching { JSONObject(text) }.getOrElse { JSONObject().put("text", text) }
         if (err) error(o.optString("error", text))
         o
