@@ -660,13 +660,15 @@ private fun ProviderKeyForm(app: Claudia, p: Peer, onChanged: () -> Unit) {
                 scope.launch {
                     msg = runCatching { app.pushKeysToClone(p.id, withModel) }.fold({ r ->
                         val sent = r.getJSONArray("sent"); val failed = r.getJSONArray("failed")
-                        val parts = listOfNotNull(
+                        val active = r.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                        val parts = if (r.has("refused")) listOf("✕ " + r.getString("refused")) else listOfNotNull(
                             if (sent.length() == 0) tr("Auf der Mutter sind keine Anbieter-Keys hinterlegt") else tr("✓ Keys übertragen: {0}", (0 until sent.length()).joinToString { sent.getString(it) }),
                             r.optInt("models", -1).takeIf { it >= 0 }?.let { tr("{0} Modelle auf dem Klon", it) },
-                            r.optString("model").takeIf { it.isNotBlank() }?.let { tr("Modell {0} gesetzt", it) },
-                            r.optString("model_error").takeIf { it.isNotBlank() },
+                            active.takeIf { it.isNotEmpty() }?.let { tr("aktive Anbieter: {0}", it.joinToString()) },
+                            r.optString("model").takeIf { it.isNotBlank() }?.let { tr("aktives Modell: {0}", it) },
+                            r.optString("model_error").takeIf { it.isNotBlank() }?.let { "✕ $it" },
                             failed.takeIf { it.length() > 0 }?.let { f -> "✕ " + (0 until f.length()).joinToString("; ") { f.getString(it) } })
-                        parts.joinToString(" · ") to (failed.length() == 0 && sent.length() > 0)
+                        parts.joinToString(" · ") to (!r.has("refused") && failed.length() == 0 && !r.has("model_error") && sent.length() > 0)
                     }, { ("✕ " + it.message) to false })
                     changed(); busy = false
                 }

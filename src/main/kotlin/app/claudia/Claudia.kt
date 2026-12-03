@@ -1587,15 +1587,32 @@ class Claudia(
      * sonst Umgebungsvariable) und eigene Endpunkte (mit URL und Modell). Nur für [pushKeysToClone] – nie angezeigt.
      */
     internal fun motherProviderKeys(env: (String) -> String? = System::getenv): List<JSONObject> {
-        fun key(slug: String): String? = (config["provider.$slug.key"] ?: (if (slug == "openrouter") config["openrouter_api_key"] else null)
-            ?: app.claudia.llm.FreeCatalog.envFor(slug).firstNotNullOfOrNull { env(it)?.trim()?.takeIf { v -> v.isNotEmpty() } })?.trim()?.takeIf { it.length >= 8 }
-        val fixed = app.claudia.peer.CloneAdmin.KEY_PROVIDERS.keys.filter { it != "custom" }.mapNotNull { slug ->
-            key(slug)?.let { JSONObject().put("providerId", slug).put("key", it) }
+        fun key(slug: String, keyEnv: List<String> = emptyList()): String? = (config["provider.$slug.key"] ?: (if (slug == "openrouter") config["openrouter_api_key"] else null)
+            ?: (keyEnv + app.claudia.llm.FreeCatalog.envFor(slug)).distinct().firstNotNullOfOrNull { env(it)?.trim()?.takeIf { v -> v.isNotEmpty() } })
+            ?.trim()?.takeIf { it.length in 8..512 && it.none(Char::isWhitespace) }
+        val out = mutableListOf<JSONObject>()
+        val covered = mutableSetOf<String>()
+        for (p in catalog.providers.value) {
+            val k = key(p.slug, p.keyEnv)
+            val models = JSONArray(p.models.map { it.id })
+            when {
+                // eigene Endpunkte: immer (auch ohne Key) – mit Name, Basis-URL, Key und vollständiger Modellliste
+                p.slug.startsWith("custom-") && p.models.isNotEmpty() -> out += JSONObject().put("providerId", "custom").put("key", k ?: "")
+                    .put("name", p.name).put("url", p.baseUrl).put("model", p.models.first().id).put("models", models)
+                k == null -> continue
+                // eingebaute Anbieter kennt jeder Klon
+                p.source == app.claudia.llm.CatalogProvider.SOURCE_BUILTIN -> out += JSONObject().put("providerId", p.slug).put("key", k).put("name", p.name)
+                // Anbieter aus Katalog-Quellen/eigenen Einträgen (z. B. Anthropic, OpenAI): mit URL und Modellen, falls der Klon sie nicht kennt
+                else -> out += JSONObject().put("providerId", p.slug).put("key", k).put("name", p.name).put("url", p.baseUrl).put("models", models)
+                    .apply { p.models.firstOrNull()?.let { put("model", it.id) } }
+            }
+            covered += p.slug
         }
-        val custom = catalog.providers.value.filter { it.slug.startsWith("custom-") && it.models.isNotEmpty() }.mapNotNull { p ->
-            key(p.slug)?.let { JSONObject().put("providerId", "custom").put("key", it).put("url", p.baseUrl).put("model", p.models.first().id).put("name", p.name) }
-        }
-        return fixed + custom
+        // Keys in der Konfiguration ohne (geladenen) Katalog-Eintrag – der Klon kennt den Anbieter vielleicht trotzdem
+        config.all().keys.mapNotNull { Regex("""^provider\.([a-z0-9][a-z0-9-]{0,63})\.key$""").find(it)?.groupValues?.get(1) }
+            .filter { it !in covered }.sorted().forEach { slug -> key(slug)?.let { out += JSONObject().put("providerId", slug).put("key", it).put("name", slug) } }
+        if ("openrouter" !in covered) key("openrouter")?.let { out += JSONObject().put("providerId", "openrouter").put("key", it).put("name", "OpenRouter") }
+        return out.distinctBy { it.optString("providerId") + "|" + it.optString("url") }
     }
 
     /**
@@ -1606,20 +1623,41 @@ class Claudia(
         requireMother()
         val keys = motherProviderKeys()
         val sent = JSONArray(); val failed = JSONArray()
+        var refused = false
         for (k in keys) {
             val label = k.optString("name").ifBlank { app.claudia.peer.CloneAdmin.KEY_PROVIDERS[k.optString("providerId")] ?: k.optString("providerId") }
-            runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, k, timeoutMs = 120_000) }
-                .onSuccess { sent.put(label) }.onFailure { failed.put("$label: ${it.message}") }
+            // Katalog erst am Ende einmal neu laden (refresh=false) – ältere Klone ignorieren das und laden je Key
+            runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, JSONObject(k.toString()).put("refresh", false), timeoutMs = 120_000) }
+                .onSuccess { sent.put(label) }.onFailure { e -> if (cloneRefused(e)) refused = true; failed.put("$label: ${cloneError(e)}") }
+            if (refused) break                                                  // Klon schreibgeschützt → nicht jeden Key einzeln ablehnen lassen
         }
-        val count = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.REFRESH_MODELS, timeoutMs = 120_000).optInt("count", -1) }.getOrDefault(-1)
-        val out = JSONObject().put("sent", sent).put("failed", failed).put("models", count)
+        val out = JSONObject().put("sent", sent).put("failed", failed)
+        if (refused) out.put("refused", tr("Klon lehnt Schreibzugriffe ab – schreibgeschützt (z. B. --no-auth mit headless_admin=off) oder keine Freigabe am Gerät. Keys und Modell wurden nicht übernommen."))
+        val refresh = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.REFRESH_MODELS, timeoutMs = 180_000) }.getOrNull()
+        out.put("models", refresh?.optInt("count", -1) ?: -1)
+        val active = refresh?.optJSONObject("providers")?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
+        out.put("providers", JSONArray(active))
         val m = _model.value
-        if (setModel && m != null) runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.key)) }
-            .recoverCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.id)) }
-            .onSuccess { out.put("model", m.id) }.onFailure { out.put("model_error", tr("Modell {0} auf dem Klon nicht verfügbar", m.id)) }
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Keys von Mutter an Klon {0} übertragen: {1}", peerId, (0 until sent.length()).joinToString { sent.getString(it) }.ifEmpty { "–" }))
+        when {
+            !setModel || m == null || refused -> {}
+            m.cli -> out.put("model_error", tr("Modell {0} ist ein CLI-Modell der Mutter – auf dem Klon nicht übernommen", m.id))
+            else -> runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.key).put("id", m.id)
+                    .put("provider", m.provider.name).put("provider_label", m.provider.label)) }
+                .onSuccess { r -> out.put("model", r.optJSONObject("active")?.optString("id")?.takeIf { it.isNotBlank() } ?: m.id) }
+                .onFailure { e -> out.put("model_error", if (cloneRefused(e)) tr("Klon lehnt den Modellwechsel ab (schreibgeschützt)") else tr("Modell {0} auf dem Klon nicht verfügbar", m.id) + " (" + cloneError(e) + ")") }
+        }
+        history.add(HistoryEvent.Kind.SYSTEM, when {
+            refused -> tr("Klon {0}: Übernahme abgelehnt – schreibgeschützt (--no-auth/headless_admin=off) oder keine Freigabe am Gerät", peerId)
+            else -> tr("Klon {0}: Keys übertragen: {1} · aktive Anbieter: {2} · aktives Modell: {3}", peerId,
+                (0 until sent.length()).joinToString { sent.getString(it) }.ifEmpty { "–" }, active.joinToString().ifEmpty { "–" },
+                out.optString("model").ifBlank { out.optString("model_error").ifBlank { "unverändert" } })
+        })
         return out
     }
+
+    private fun cloneError(e: Throwable): String = (e.message ?: e.javaClass.simpleName).take(300)
+    /** Klon hat die Schreibaktion abgelehnt (keine Freigabe / schreibgeschützt). */
+    private fun cloneRefused(e: Throwable): Boolean = (e.message ?: "").let { it.contains("abgelehnt") || it.contains("keine Freigabe") || it.contains("HTTP 403") }
 
     /** Beliebiges Admin-Werkzeug eines verbundenen Klons aufrufen. */
     suspend fun cloneCall(peerId: String, tool: String, args: JSONObject = JSONObject(), timeoutMs: Long = 60_000): JSONObject {
@@ -1691,17 +1729,19 @@ class Claudia(
     /** `clone_set_provider_key`: Key eines Katalog-Anbieters oder eines eigenen Endpunkts (`custom`) speichern. */
     private fun setProviderKeyRemote(a: JSONObject): JSONObject {
         val key = a.optString("key").trim()
-        require(key.length in 8..512 && key.none { it.isWhitespace() }) { "key: 8–512 Zeichen ohne Leerzeichen" }
         val id = providerSlug(a.optString("providerId"))
+        // unbekannter Anbieter mit URL (z. B. Anthropic/OpenAI aus den Katalog-Quellen der Mutter) → als eigener Endpunkt anlegen
+        val asEndpoint = id == "custom" || (catalog.providers.value.none { it.slug == id } && a.optString("url").isNotBlank())
+        require((asEndpoint && key.isEmpty()) || (key.length in 8..512 && key.none { it.isWhitespace() })) { "key: 8–512 Zeichen ohne Leerzeichen" }
         if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, tr("Anbieter-Key setzen: {0}", id), critical = true))) error("abgelehnt (keine Freigabe)")
-        val slug = if (id == "custom") {
-            val url = a.optString("url").trim(); val model = a.optString("model").trim()
+        val slug = if (asEndpoint) {
+            val url = a.optString("url").trim()
+            val models = (a.optJSONArray("models")?.let { m -> (0 until m.length()).map { m.optString(it) } }.orEmpty() + a.optString("model")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             require(url.startsWith("http://") || url.startsWith("https://")) { "url: http(s)-Adresse des eigenen Endpunkts" }
-            require(model.isNotEmpty()) { "model: Modell-ID des eigenen Endpunkts" }
-            val p = catalog.addCustom(a.optString("name").trim().ifEmpty { "Eigener Endpunkt" }, url, model, anonymous = false)
-            p.slug
+            require(models.isNotEmpty()) { "model: Modell-ID des eigenen Endpunkts" }
+            catalog.addCustom(a.optString("name").trim().ifEmpty { if (id == "custom") "Eigener Endpunkt" else id }, url, models, anonymous = key.isEmpty()).slug
         } else id
-        applyProviderKey(slug, key)
+        if (a.optBoolean("refresh", true)) applyProviderKey(slug, key) else storeProviderKey(slug, key)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Anbieter-Key für {0} per Fernverwaltung gesetzt", slug))
         return JSONObject().put("ok", true).put("providerId", slug).put("models", _models.value.size)
             .put("provider_models", _models.value.count { it.provider.name.equals(slug, true) })
@@ -1745,8 +1785,14 @@ class Claudia(
                 .put("required", JSONArray(listOf("model"))), readOnly = false) { a ->
             val want = a.optString("model").trim()
             require(want.isNotEmpty()) { "model fehlt" }
-            val m = _models.value.firstOrNull { it.key == want } ?: _models.value.filter { it.id == want }.let { if (it.size == 1) it.single() else null }
-                ?: error(tr("Modell „{0}“ gibt es auf diesem Klon nicht", want))
+            // key → id + Anbieter (Name, dann Anzeigename) → eindeutige id; so klappt es auch, wenn der Anbieter auf dem Klon anders heißt
+            val id = a.optString("id").trim().ifEmpty { want.substringAfter(':') }
+            val sameId = _models.value.filter { it.id == want || it.id == id }
+            val m = _models.value.firstOrNull { it.key == want }
+                ?: sameId.firstOrNull { it.provider.name == a.optString("provider") }
+                ?: sameId.firstOrNull { a.optString("provider_label").isNotBlank() && it.provider.label.equals(a.optString("provider_label"), true) }
+                ?: sameId.distinctBy { it.key }.singleOrNull()
+                ?: error(if (sameId.size > 1) tr("Modell „{0}“ gibt es bei mehreren Anbietern – bitte mit key wählen", want) else tr("Modell „{0}“ gibt es auf diesem Klon nicht", want))
             if (!adminAllowed(ConfirmRequest("clone_set_model", tr("Modell aus der Ferne wechseln: {0}", m.id)))) error("abgelehnt (keine Freigabe)")
             selectModel(m)
             history.add(HistoryEvent.Kind.SYSTEM, tr("Modell aus der Ferne gewechselt: {0}", m.id))

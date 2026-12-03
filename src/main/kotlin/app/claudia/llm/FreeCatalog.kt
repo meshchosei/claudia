@@ -144,13 +144,17 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
     fun setEnabled(slug: String, enabled: Boolean) = update(slug) { it.copy(enabled = enabled) }
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + Modell); der Key liegt in der Konfiguration, nicht hier. */
-    fun addCustom(name: String, baseUrl: String, model: String, anonymous: Boolean): CatalogProvider {
+    fun addCustom(name: String, baseUrl: String, model: String, anonymous: Boolean): CatalogProvider = addCustom(name, baseUrl, listOf(model), anonymous)
+
+    /** Eigener Endpunkt mit mehreren Modellen (z. B. von der Mutter übernommen); erstes Modell = Standard. */
+    fun addCustom(name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
         val url = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
         require(url.startsWith("https://") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) { "URL muss mit https:// beginnen (oder lokal sein)" }
-        require(model.isNotBlank()) { "Modell fehlt" }
+        val ids = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        require(ids.isNotEmpty()) { "Modell fehlt" }
         val slug = "custom-" + slug(name.ifBlank { java.net.URI(url).host ?: "endpunkt" })
         val p = CatalogProvider(slug, name.ifBlank { java.net.URI(url).host ?: slug }, url, anonymous = anonymous,
-            models = listOf(CatalogModel(model.trim())), source = CatalogProvider.SOURCE_USER, edited = true)
+            models = ids.map { CatalogModel(it) }, source = CatalogProvider.SOURCE_USER, edited = true)
         _providers.value = _providers.value.filter { it.slug != slug } + p
         save()
         return p

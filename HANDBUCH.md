@@ -497,11 +497,16 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
   3 Zeichen (`vserver`, `bunker`), jeweils ohne Groß-/Kleinschreibung; ein exakter Treffer geht immer vor. Passt ein
   Teil auf mehrere Klone, nennt CLAUDiA die Kandidaten statt zu raten. Gilt für `delegate_task` (`instance`, mehrere
   parallel mit `instances` oder „alle“) und `clone_admin` (auch `action=models` und `action=set_model`).
-- **Keys & Modell von Mutter übernehmen** (Admin-Tab 4, unter „Anbieter & Keys auf dem Klon“): ein Klick überträgt alle
-  auf der Mutter hinterlegten Anbieter-Keys (Hugging Face, OpenRouter, Groq, Mistral, eigene Endpunkte mit URL und Modell;
-  aus der Konfiguration, sonst aus Umgebungsvariablen) per `clone_set_provider_key`, lädt die Klon-Modelle neu und setzt –
-  wenn „auch Modell der Mutter setzen“ angehakt ist – das aktuelle Modell der Mutter auf dem Klon. Keys erscheinen dabei nie
-  im Klartext.
+- **Keys & Modell von Mutter übernehmen** (Admin-Tab 4, unter „Anbieter & Keys auf dem Klon“): ein Klick überträgt
+  **alle** auf der Mutter hinterlegten Anbieter-Keys – eingebaute Anbieter (OpenRouter, Groq, Mistral, Hugging Face, Gemini …),
+  Anbieter aus Katalog-Quellen (z. B. Anthropic, OpenAI; der Klon legt sie mit URL und Modellen als eigenen Endpunkt an,
+  falls er sie nicht kennt) und **alle eigenen Endpunkte** mit Name, Basis-URL, Key und vollständiger Modellliste. Keys kommen
+  aus der Konfiguration, sonst aus Umgebungsvariablen. Danach lädt der Klon seinen Modellkatalog einmal neu und – wenn
+  „auch Modell der Mutter setzen“ angehakt ist – wird das aktive Modell der Mutter zum aktiven, gespeicherten Standard-Modell
+  des Klons (nicht bei CLI-Modellen; gleiche Modell-ID bei mehreren Anbietern wird über den Anbieter aufgelöst). Die Anzeige
+  „AKTIVES LLM“ aktualisiert sich sofort; im Verlauf steht, welche Keys übertragen wurden, welche Anbieter auf dem Klon aktiv
+  sind und welches Modell gilt. Lehnt der Klon Schreibzugriffe ab (z. B. `--no-auth` mit `headless_admin=off` oder keine
+  Freigabe am Gerät), bricht die Übernahme mit einem klaren Hinweis ab. Keys erscheinen nie im Klartext.
 - `delegate_task` wartet standardmäßig **60 s** (`wait_seconds`, höchstens 900); ist der Klon dann nicht fertig, kommt
   die task_id zurück (`delegate_result`). Auf dem Klon endet ein Teilauftrag bei einem Anbieterfehler (HTTP 401/403 =
   Key/Anmeldung, 5xx = Anbieter gestört) sofort mit klarer Meldung („Teilauftrag abgebrochen auf … Bitte anderes Modell

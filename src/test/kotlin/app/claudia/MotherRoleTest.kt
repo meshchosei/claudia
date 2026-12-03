@@ -377,6 +377,82 @@ class MotherRoleTest {
         onNodeWithContentDescription(REFRESH_CLONE_MODELS).assertExists()
     }
 
+    /**
+     * „Keys & Modell von Mutter übernehmen“ ohne Oberfläche: ALLE Keys (auch OpenRouter, Mistral) und eigene Endpunkte samt
+     * Name, URL, Key und vollständiger Modellliste landen auf dem Klon; danach ist das aktive Modell der Mutter dort aktiv.
+     */
+    @Test fun pushKeysTransfersAllProvidersCustomEndpointsAndActiveModel() = runBlocking {
+        // Klon erreicht den eigenen Endpunkt der Mutter (liefert seine Modellliste) und lokal Ollama
+        // Erkennung mit dem Katalog des Klons (wie im echten Betrieb) – dort landen die übernommenen Endpunkte
+        lateinit var clone: Claudia
+        val chome = tmp.newFolder()
+        clone = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock("cd".repeat(32)),
+            discovery = { LlmDiscovery(app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags,
+                "https://llm.example.org/v1/models" to HttpResult(200, """{"data":[{"id":"modell-a"},{"id":"modell-b"}]}"""))), chome, env = emptyMap(),
+                catalog = { clone.catalog.list() }) })
+        apps += clone; clone.setWorkspace(tmp.newFolder()); clone.discoverModels(); assertTrue(clone.startServer())
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        val or = "sk-or-v1-" + "o".repeat(40); val mi = "mistral" + "m".repeat(30); val gq = "gsk_" + "g".repeat(40); val ck = "ck-" + "c".repeat(30)
+        ctrl.config["openrouter_api_key"] = or                       // Alt-Schlüssel der Mutter (vor provider.openrouter.key)
+        ctrl.config["provider.mistral-ai.key"] = mi
+        ctrl.config["provider.groq.key"] = gq
+        val ep = ctrl.catalog.addCustom("Mein Server", "https://llm.example.org/v1", listOf("modell-a", "modell-b"), anonymous = false)
+        ctrl.config["provider.${ep.slug}.key"] = ck
+        val active = app.claudia.llm.LlmModel(app.claudia.llm.Provider(ep.slug, ep.name, ep.baseUrl), "modell-b", free = true)
+        ctrl.selectModel(active)
+        // gesammelt werden alle – kein Key im Klartext außer im Übertragungs-Objekt
+        val ids = ctrl.motherProviderKeys { null }.map { it.getString("providerId") }
+        listOf("openrouter", "mistral-ai", "groq", "custom").forEach { assertTrue("$it in $ids", it in ids) }
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        ctrl.peers.refresh()
+        val peerId = ctrl.peers.peers.value.single().id
+        val r = ctrl.pushKeysToClone(peerId, setModel = true)
+        assertEquals(r.toString(), 0, r.getJSONArray("failed").length())
+        // Keys auf dem Klon
+        assertEquals(or, clone.config["provider.openrouter.key"])
+        assertEquals(mi, clone.config["provider.mistral-ai.key"])
+        assertEquals(gq, clone.config["provider.groq.key"])
+        // eigener Endpunkt: Name, URL, Key und beide Modelle
+        val cep = clone.catalog.providers.value.single { it.slug == ep.slug }
+        assertEquals("Mein Server", cep.name); assertEquals("https://llm.example.org/v1", cep.baseUrl)
+        assertEquals(listOf("modell-a", "modell-b"), cep.models.map { it.id })
+        assertEquals(ck, clone.config["provider.${ep.slug}.key"])
+        // aktives Modell der Mutter ist jetzt aktives (gespeichertes) Standard-Modell des Klons
+        assertEquals(r.toString(), active.key, clone.model.value?.key)
+        assertEquals(active.key, clone.config.lastModel)
+        assertEquals("modell-b", r.getString("model"))
+        assertTrue(ctrl.history.events.value.any { it.text.contains("aktives Modell: modell-b") && it.text.contains("OpenRouter") && it.text.contains("Mistral") })
+        // keine Keys im Verlauf der Mutter
+        listOf(or, mi, gq, ck).forEach { k -> assertFalse(ctrl.history.events.value.any { it.text.contains(k) }) }
+    }
+
+    /** Klon übernimmt Anbieter, die er nicht kennt (z. B. Anthropic aus den Katalog-Quellen der Mutter), als eigenen Endpunkt. */
+    @Test fun cloneAcceptsUnknownProviderAsEndpointAndResolvesModelByProvider() {
+        val clone = securedCloneWithModels()
+        val (r, err) = mcp(clone, CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "anthropic").put("key", "sk-ant-" + "a".repeat(30))
+            .put("name", "Anthropic").put("url", "https://api.anthropic.com/v1").put("models", org.json.JSONArray(listOf("claude-x", "claude-y"))))
+        assertFalse(r.toString(), err)
+        val p = clone.catalog.providers.value.single { it.slug == "custom-anthropic" }
+        assertEquals(listOf("claude-x", "claude-y"), p.models.map { it.id })
+        assertEquals("sk-ant-" + "a".repeat(30), clone.config["provider.custom-anthropic.key"])
+    }
+
+    /** Klon lehnt Schreibzugriffe ab (schreibgeschützt / keine Freigabe) → klare Meldung, nichts übernommen. */
+    @Test fun pushKeysReportsReadOnlyClone() = runBlocking {
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        ctrl.config["provider.groq.key"] = "gsk_" + "g".repeat(40)
+        val sister = gui(lock = MotherLock(File(tmp.newFolder(), "s.lock"))).also { assertTrue(it.startServer()) }
+        sister.gate = app.claudia.tools.ConfirmationGate { false }          // niemand gibt frei
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", sister.server.actualPort, sister.config.mcpToken, "nur-lesen"))
+        ctrl.peers.refresh()
+        val peerId = ctrl.peers.peers.value.single { it.url.contains(":${sister.server.actualPort}/") }.id
+        val r = ctrl.pushKeysToClone(peerId)
+        assertTrue(r.toString(), r.optString("refused").contains("schreibgeschützt"))
+        assertNull(sister.config["provider.groq.key"])
+        assertTrue(ctrl.history.events.value.any { it.text.contains("Übernahme abgelehnt") })
+    }
+
     /** „Keys & Modell von Mutter übernehmen“: alle Keys der Mutter per clone_set_provider_key auf den Klon, Modelle neu laden. */
     @OptIn(ExperimentalTestApi::class)
     @Test fun copyKeysAndModelFromMotherInOneClick() = runDesktopComposeUiTest(width = 1360, height = 1000) {
