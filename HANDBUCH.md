@@ -304,7 +304,12 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
 6. **Hugging Face Inference Providers** (`https://router.huggingface.co/v1`): Token `hf_…` unter ANBIETER oder als
    `HF_TOKEN`; Chat-Modelle über `GET /v1/models` (nur „live“), Standard-Auswahl Qwen2.5-Coder-32B, Llama-3.3-70B,
    Qwen3-Coder-480B, DeepSeek-V3.
-7. **Eigener Endpunkt:** beliebige OpenAI-kompatible URL + optional Key + Modell.
+7. **Eigener Endpunkt:** beliebige OpenAI-kompatible URL + optional Key + Modell(e) (mehrere IDs mit Komma). Unter
+   *Einstellungen → Modelle & Katalog → ANBIETER* hat jeder eigene Endpunkt zwei Knöpfe: **Bearbeiten** öffnet das
+   vorbelegte Formular (Name, Basis-URL, Modelle; Key-Feld leer = Key bleibt, „Gespeicherten Key entfernen“ löscht ihn),
+   **Löschen** entfernt den Endpunkt nach einer Rückfrage dauerhaft aus `providers.json`, seinen Key aus
+   `config.properties` und seine Modelle sofort aus dem Modell-Menü. Beim Bearbeiten bleibt die interne Kennung
+   (`custom-…`) gleich, damit Key und gespeichertes Modell weiter passen.
 8. **Lokale CLI-Programme** (Claude CLI, Codex, Gemini, eigene Skripte) über `~/.config/claudia/cli_backends.txt`:
    je Zeile `Name | Modelle | Befehl` mit Platzhaltern `{model}`, `{prompt}`, `{dir}`. Mit einem CLI-Modell führt das
    Programm Werkzeuge selbst aus – CLAUDiAs Freigaben gelten dann nicht (CLAUDiA weist beim Umschalten darauf hin).

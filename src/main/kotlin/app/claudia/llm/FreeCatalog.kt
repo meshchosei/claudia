@@ -148,15 +148,35 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
 
     /** Eigener Endpunkt mit mehreren Modellen (z. B. von der Mutter übernommen); erstes Modell = Standard. */
     fun addCustom(name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
-        val url = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
-        require(url.startsWith("https://") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) { "URL muss mit https:// beginnen (oder lokal sein)" }
-        val ids = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        require(ids.isNotEmpty()) { "Modell fehlt" }
+        val (url, ids) = checkCustom(baseUrl, models)
         val slug = "custom-" + slug(name.ifBlank { java.net.URI(url).host ?: "endpunkt" })
         val p = CatalogProvider(slug, name.ifBlank { java.net.URI(url).host ?: slug }, url, anonymous = anonymous,
             models = ids.map { CatalogModel(it) }, source = CatalogProvider.SOURCE_USER, edited = true)
         _providers.value = _providers.value.filter { it.slug != slug } + p
         save()
+        return p
+    }
+
+    /** URL bereinigen und prüfen (https oder lokal), Modell-IDs bereinigen (mind. eine). */
+    private fun checkCustom(baseUrl: String, models: List<String>): Pair<String, List<String>> {
+        val url = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
+        require(url.startsWith("https://") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) { "URL muss mit https:// beginnen (oder lokal sein)" }
+        val ids = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        require(ids.isNotEmpty()) { "Modell fehlt" }
+        return url to ids
+    }
+
+    /**
+     * Eigenen Endpunkt ändern (Name, URL, Modelle, anonym). Der Slug bleibt – Key (`provider.<slug>.key`), gespeichertes
+     * Modell und Ausschlüsse gelten weiter. Nur für eigene Endpunkte (`source: user`).
+     */
+    fun updateCustom(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
+        val old = _providers.value.firstOrNull { it.slug == slug && it.source == CatalogProvider.SOURCE_USER }
+            ?: throw IllegalArgumentException("Eigener Endpunkt nicht gefunden")
+        val (url, ids) = checkCustom(baseUrl, models)
+        val p = old.copy(name = name.trim().ifBlank { java.net.URI(url).host ?: slug }, baseUrl = url, anonymous = anonymous,
+            models = ids.map { id -> old.models.firstOrNull { it.id == id } ?: CatalogModel(id) }, edited = true)
+        update(slug) { p }
         return p
     }
 

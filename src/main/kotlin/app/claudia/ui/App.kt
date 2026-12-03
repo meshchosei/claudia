@@ -66,6 +66,7 @@ import app.claudia.AppVersion
 import app.claudia.agent.Attachments
 import app.claudia.agent.Attachment
 import app.claudia.agent.HistoryEvent
+import app.claudia.llm.CatalogProvider
 import app.claudia.llm.LlmModel
 import app.claudia.core.UpdateCheck
 import app.claudia.llm.FreeCatalog
@@ -1202,6 +1203,8 @@ internal fun ModelNotesCard(app: Claudia) {
     var keyFor by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
     var expanded by remember { mutableStateOf(setOf<String>()) }
@@ -1248,6 +1251,24 @@ internal fun ModelNotesCard(app: Claudia) {
                     PrimaryButton(tr("Speichern"), enabled = key.isNotBlank()) { app.setProviderKey(p.slug, key); key = ""; keyFor = null }
                     if (src == "Konfiguration") DangerButton(tr("Löschen")) { app.setProviderKey(p.slug, ""); keyFor = null }
                 }
+            }
+            if (p.source == CatalogProvider.SOURCE_USER) {
+                // Eigener Endpunkt: zwei klare Aktionen – Bearbeiten (Formular darunter) und Löschen (mit Rückfrage)
+                Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (deleting == p.slug) {
+                        Text(tr("„{0}“ endgültig löschen?", p.name), fontSize = 11.sp, color = b.red)
+                        DangerButton(tr("Ja, löschen"), Modifier.semantics { contentDescription = CUSTOM_DELETE_CONFIRM + p.slug }) {
+                            app.removeCustomEndpoint(p.slug); deleting = null; if (editing == p.slug) editing = null
+                        }
+                        NeutralButton(tr("Abbrechen")) { deleting = null }
+                    } else {
+                        NeutralButton(if (editing == p.slug) tr("Bearbeiten schließen") else tr("Bearbeiten"), Modifier.semantics { contentDescription = CUSTOM_EDIT + p.slug }) {
+                            editing = if (editing == p.slug) null else p.slug; deleting = null
+                        }
+                        CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = CUSTOM_DELETE + p.slug }) { deleting = p.slug }
+                    }
+                }
+                if (editing == p.slug) Box(Modifier.padding(start = 16.dp)) { CustomEndpointForm(app, edit = p) { editing = null } }
             }
             if (p.slug == "openrouter" && p.enabled) OpenRouterPinRow(app)
             if (p.slug in expanded) ProviderModelList(app, own, down, excluded)
@@ -1509,12 +1530,15 @@ internal fun MemoryCard(app: Claudia) {
 
 /** Formular „Eigener Endpunkt“: OpenAI-kompatible URL, optional Key, Modell. */
 @Composable
-private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
+private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDone: () -> Unit) {
     val b = LocalBauhaus.current
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
+    // Bearbeiten: Felder mit den gespeicherten Werten vorbelegt; der Key wird nie angezeigt (leer = unverändert)
+    var name by remember(edit) { mutableStateOf(edit?.name.orEmpty()) }
+    var url by remember(edit) { mutableStateOf(edit?.baseUrl.orEmpty()) }
+    var key by remember(edit) { mutableStateOf("") }
+    var model by remember(edit) { mutableStateOf(edit?.models?.joinToString(", ") { it.id }.orEmpty()) }
+    var removeKey by remember(edit) { mutableStateOf(false) }
+    val hadKey = edit != null && app.config["provider.${edit.slug}.key"] != null
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
@@ -1523,14 +1547,31 @@ private fun CustomEndpointForm(app: Claudia, onDone: () -> Unit) {
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
         field(name, { name = it }, tr("Name (optional)"))
         field(url, { url = it }, "https://…/v1")
-        field(key, { key = it }, tr("Key (leer = ohne)"), secret = true)
-        field(model, { model = it }, tr("Modell-ID"))
-        error?.let { Text(it, fontSize = 11.sp, color = b.red) }
+        field(key, { key = it; if (it.isNotBlank()) removeKey = false }, if (hadKey) tr("Key (leer = unverändert)") else tr("Key (leer = ohne)"), secret = true)
+        if (hadKey) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = CUSTOM_REMOVE_KEY; selected = removeKey }
+            .clickable { removeKey = !removeKey; if (removeKey) key = "" }) {
+            Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (removeKey) b.red else Color.Transparent))
+            Text(tr("Gespeicherten Key entfernen"), fontSize = 11.sp)
+        }
+        field(model, { model = it }, tr("Modell-IDs (mehrere mit Komma)"))
+        error?.let { Text(tr(it), fontSize = 11.sp, color = b.red) }
         OutlinedButton(onClick = {
-            runCatching { app.addCustomEndpoint(name, url, key, model) }.onSuccess { onDone() }.onFailure { error = it.message }
-        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()) { Text(tr("Hinzufügen"), fontSize = 12.sp) }
+            runCatching { if (edit == null) app.addCustomEndpoint(name, url, key, model) else app.updateCustomEndpoint(edit.slug, name, url, key, model, removeKey) }
+                .onSuccess { onDone() }.onFailure { error = it.message }
+        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()
+            .semantics { contentDescription = if (edit == null) CUSTOM_ADD else CUSTOM_SAVE + edit.slug }) {
+            Text(if (edit == null) tr("Hinzufügen") else tr("Speichern"), fontSize = 12.sp)
+        }
     }
 }
+
+/** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
+const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"
+const val CUSTOM_EDIT = "Endpunkt bearbeiten: "
+const val CUSTOM_SAVE = "Endpunkt speichern: "
+const val CUSTOM_DELETE = "Endpunkt löschen: "
+const val CUSTOM_DELETE_CONFIRM = "Endpunkt-Löschen bestätigen: "
+const val CUSTOM_REMOVE_KEY = "Gespeicherten Key entfernen"
 
 /** Schwester-Instanzen (lokal, LAN, Remote), LAN-Modus mit Team-Secret, gefundene LAN-Instanzen und „Remote-Klon hinzufügen“. */
 const val CLONE_ROW = "Klon: "

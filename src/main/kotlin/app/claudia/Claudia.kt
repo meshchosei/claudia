@@ -613,7 +613,10 @@ class Claudia(
             if (r.models.filter { !it.anonymous && it.provider.name in r.keys }.map { it.provider.name }.distinct()
                     .map { health.resetAuthFailures(it) }.any { it }) _down.value = health.downKeys()
             // Nackter Start: anonyme Online-Modelle nie übernehmen (auch wenn eine Erkennung sie liefert) – lokal, CLI und mit Key bleiben
-            val ms = if (config.onlineSources) r.models else r.models.filter { it.local || it.cli || !it.anonymous }
+            // Eigene Endpunkte, die während der Suche gelöscht wurden, nicht wieder einsetzen
+            val live = catalog.providers.value.map { it.slug.lowercase() }.toSet()
+            val ms = (if (config.onlineSources) r.models else r.models.filter { it.local || it.cli || !it.anonymous })
+                .filter { !it.provider.name.startsWith("custom-") || it.provider.name.lowercase() in live }
             refreshExcluded(ms)
             _models.value = ms
             _llmNotes.value = r.notes
@@ -941,13 +944,41 @@ class Claudia(
         scope.launch { if (on) runCatching { withContext(Dispatchers.IO) { catalog.refresh() } }; discoverModels() }
     }
 
-    /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell). */
+    /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell; mehrere Modell-IDs durch Komma getrennt). */
     fun addCustomEndpoint(name: String, url: String, key: String, model: String) {
-        val p = catalog.addCustom(name, url, model, anonymous = key.isBlank())
+        val p = catalog.addCustom(name, url, splitModelIds(model), anonymous = key.isBlank())
         if (key.isNotBlank()) config["provider.${p.slug}.key"] = key.trim()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl, model.trim()))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl, p.models.joinToString { it.id }))
         scope.launch { discoverModels() }
     }
+
+    /**
+     * Eigenen Endpunkt bearbeiten: Name, Basis-URL, Modelle (Komma/Zeilen) und Key. [key] leer = Key unverändert,
+     * [removeKey] = Key löschen. Der Slug bleibt, damit Key und gespeichertes Modell weiter passen.
+     */
+    fun updateCustomEndpoint(slug: String, name: String, url: String, key: String, models: String, removeKey: Boolean = false) {
+        val newKey = key.trim()
+        val hasKey = when { newKey.isNotEmpty() -> true; removeKey -> false; else -> config["provider.$slug.key"] != null }
+        val p = catalog.updateCustom(slug, name, url, splitModelIds(models), anonymous = !hasKey)
+        if (newKey.isNotEmpty()) config["provider.$slug.key"] = newKey else if (removeKey) config["provider.$slug.key"] = null
+        fallback.forgetDead()
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ geändert ({1}, Modelle: {2})", p.name, p.baseUrl, p.models.joinToString { it.id }))
+        scope.launch { discoverModels() }
+    }
+
+    /** Eigenen Endpunkt dauerhaft löschen: aus `providers.json`, Key aus `config.properties`, Modelle sofort aus dem Dropdown. */
+    fun removeCustomEndpoint(slug: String) {
+        val p = catalog.providers.value.firstOrNull { it.slug == slug && it.source == app.claudia.llm.CatalogProvider.SOURCE_USER } ?: return
+        catalog.remove(slug)
+        config["provider.$slug.key"] = null
+        _models.value = _models.value.filter { !it.provider.name.equals(slug, true) }
+        if (_model.value?.provider?.name.equals(slug, true)) _model.value = null
+        refreshExcluded()
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ gelöscht", p.name))
+        scope.launch { discoverModels() }
+    }
+
+    private fun splitModelIds(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
 
     fun setWorkspace(dir: File) {
         _workspace.value = dir.canonicalFile
