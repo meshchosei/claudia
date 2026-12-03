@@ -140,7 +140,7 @@ class FinishTouchesTest {
     // ------------------------------------------------------------------ Modelle A–Z, Klick übernimmt
 
     @OptIn(ExperimentalTestApi::class)
-    @Test fun providerModelsSortedAzAndClickSelects() = runDesktopComposeUiTest(width = 1360, height = 860) {
+    @Test fun providerModelsSortedAzAndClickSelects() = runDesktopComposeUiTest(width = 1360, height = 1200) {
         val p = Provider("x", "X", "https://x/v1")
         assertEquals(listOf("Alpha", "beta", "Gamma", "zeta"), sortModelsAz(listOf("zeta", "Gamma", "Alpha", "beta").map { LlmModel(p, it) }).map { it.id })
         val c = claudia()
@@ -148,6 +148,8 @@ class FinishTouchesTest {
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
         onNodeWithContentDescription(PROVIDER_EXPAND + "llm7-io").performScrollTo().performClick(); waitForIdle()
+        // Anbieter stehen A → Z (LLM7 in der Mitte): letzte Modellzeile in den Blick holen, dann alle drei gemeinsam messen
+        onNodeWithContentDescription(MODEL_PICK_ROW + "llm7-io:gamma-chat").performScrollTo(); waitForIdle()
         val ys = listOf("Alpha-coder", "beta-test", "gamma-chat").map { onNodeWithContentDescription(MODEL_PICK_ROW + "llm7-io:$it").getBoundsInRoot().top }
         assertEquals("A–Z", ys.sorted(), ys)
         onNodeWithContentDescription(MODEL_PICK_ROW + "llm7-io:gamma-chat").performScrollTo().performClick(); waitForIdle()

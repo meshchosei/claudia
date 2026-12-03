@@ -306,8 +306,10 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
    unbearbeitete werden aktualisiert; **Keys, bearbeitete, selbst angelegte und gelöschte Quellen sowie an/aus bleiben**.
    Hat eine Quelle einen Key, wird ihre Basis-URL beim Nachladen nie auf einen anderen Host umgestellt. Abschalten bzw.
    eigene Adresse: `providers_url=off` bzw. `providers_url=https://…` in `config.properties`. **Jede** Quelle hat unter
-   *Einstellungen → Modelle & Katalog → ANBIETER* rechts in ihrer Kopfzeile neben `Key ✓` / `Key` / `anonym` die dezenten
-   Aktionen **Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs) · **Löschen** (mit Rückfrage). Aufgeklappt (Klick auf
+   *Einstellungen → Modelle & Katalog → ANBIETER* rechts in ihrer Kopfzeile neben `Key ✓` / `Key` / `anonym` zwei ruhige Icons:
+   **Stift = Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs; **Speichern** oder **Abbrechen**/`Esc` verwirft die
+   Eingaben) und **Mülleimer = Löschen** (mit Rückfrage). Die Anbieter stehen dauerhaft **alphabetisch (A → Z)** – An-/Ausschalten
+   oder ein neuer Key ändern ihre Position nicht; lokale Quellen (Ollama, CLI-Programme) folgen fest darunter. Aufgeklappt (Klick auf
    den Namen) hat jede Quelle die Zeile **„Modell-ID hinzufügen … [Hinzufügen]“**: eine oder mehrere IDs (Komma) werden
    dauerhaft angepinnt (`pinned` in `providers.json`, bleiben auch beim Nachladen von GitHub), stehen im Modell-Menü oben
    und erscheinen auch, wenn `/models` sie nicht nennt; × entfernt sie wieder. Gelöschte Standard-Quellen kommen erst über **„Gelöschte Standard-Quellen wiederherstellen“** zurück.

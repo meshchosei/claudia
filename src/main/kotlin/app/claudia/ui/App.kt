@@ -1214,8 +1214,8 @@ internal fun ModelNotesCard(app: Claudia) {
         EditLink(tr("⚙ Einrichten – Starter-Setup …")) { app.showStarter() }
         Spacer(Modifier.height(8.dp))
         Text(tr("ANBIETER"), fontSize = 10.sp, fontWeight = FontWeight.Black, color = b.muted, letterSpacing = 1.sp)
-        val shown = providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl }.sortedWith(compareByDescending<app.claudia.llm.CatalogProvider> { it.slug in sources }
-            .thenByDescending { it.anonymous }.thenBy { it.name.lowercase() })
+        // strikt A → Z nach Anzeigename – an/aus oder Key ändern nie die Position (lokale Quellen stehen fest darunter)
+        val shown = sortProvidersAz(providers.filter { it.openAi && it.baseUrl.isNotBlank() && '{' !in it.baseUrl })
         val byProvider = providerModels(models, shown.map { it.slug })
         fun toggle(id: String) { expanded = if (id in expanded) expanded - id else expanded + id }
         shown.forEach { p ->
@@ -1229,14 +1229,15 @@ internal fun ModelNotesCard(app: Claudia) {
                 Text(when { src != null -> "Key ✓"; p.anonymous -> tr("anonym"); else -> "Key" }, fontSize = 11.sp,
                     color = if (src != null) b.green else b.blue,
                     modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
-                // dezente Inline-Aktionen im Stil von „Key ✓“ – für jede Online-Quelle gleich
-                Text("·", fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 4.dp))
-                Text(tr("Bearbeiten"), fontSize = 11.sp, color = if (editing == p.slug) b.ink else b.blue, fontWeight = if (editing == p.slug) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.semantics { contentDescription = CUSTOM_EDIT + p.slug; selected = editing == p.slug }
-                        .clickable { editing = if (editing == p.slug) null else p.slug; deleting = null })
-                Text("·", fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 4.dp))
-                Text(tr("Löschen"), fontSize = 11.sp, color = b.red,
-                    modifier = Modifier.semantics { contentDescription = CUSTOM_DELETE + p.slug }.clickable { deleting = if (deleting == p.slug) null else p.slug })
+                // ruhige Icons statt Wörter: Stift = Bearbeiten, Mülleimer = Löschen (je mit Tooltip) – für jede Online-Quelle gleich
+                Spacer(Modifier.width(6.dp))
+                GlyphAction(Glyph.PENCIL, tr("Bearbeiten"), CUSTOM_EDIT + p.slug, if (editing == p.slug) b.ink else b.blue, active = editing == p.slug) {
+                    editing = if (editing == p.slug) null else p.slug; deleting = null
+                }
+                Spacer(Modifier.width(2.dp))
+                GlyphAction(Glyph.TRASH, tr("Löschen"), CUSTOM_DELETE + p.slug, b.red, active = deleting == p.slug) {
+                    deleting = if (deleting == p.slug) null else p.slug
+                }
             }
             // Rückfrage beim Löschen – eine ruhige Zeile direkt darunter
             if (deleting == p.slug) Row(Modifier.padding(start = 16.dp, top = 1.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1322,6 +1323,55 @@ private fun ModelPinRow(app: Claudia, p: CatalogProvider) {
 const val MODEL_PIN_FIELD = "Modell-ID hinzufügen: "
 const val MODEL_PIN_ADD = "Modell-ID hinzufügen bestätigen: "
 const val MODEL_PIN_REMOVE = "Modell-ID entfernen: "
+
+/** Online-Anbieter strikt A → Z nach Anzeigename (ohne Groß-/Kleinschreibung), unabhängig von an/aus, Key oder anonym. */
+fun sortProvidersAz(list: List<CatalogProvider>): List<CatalogProvider> =
+    list.sortedWith(compareBy<CatalogProvider, String>(String.CASE_INSENSITIVE_ORDER) { it.name.trim() }.thenBy { it.slug })
+
+/** Schlichte Bauhaus-Glyphen der Anbieter-Kopfzeile. */
+enum class Glyph { PENCIL, TRASH }
+
+/**
+ * Kleines Canvas-Icon als ruhige Aktion (Stift, Mülleimer): geometrische Striche in der Themenfarbe, Klickfläche 22 dp,
+ * kurzer Tooltip; beim Überfahren bzw. aktiv leicht hinterlegt.
+ */
+@Composable
+internal fun GlyphAction(glyph: Glyph, tooltip: String, desc: String, color: Color, active: Boolean = false, onClick: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    Tip(tooltip) {
+        Box(Modifier.size(22.dp).background(if (hover || active) color.copy(alpha = 0.14f) else Color.Transparent)
+            .hoverable(source).clickable(interactionSource = source, indication = null, onClick = onClick)
+            .semantics { contentDescription = desc; selected = active; role = androidx.compose.ui.semantics.Role.Button },
+            contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.size(13.dp)) {
+                val w = size.minDimension
+                val stroke = w * 0.13f
+                when (glyph) {
+                    Glyph.PENCIL -> {
+                        // Schaft diagonal, Spitze als kleines Dreieck, Kappe als Querstrich
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.32f, w * 0.68f), androidx.compose.ui.geometry.Offset(w * 0.86f, w * 0.14f), strokeWidth = w * 0.24f)
+                        val tip = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.06f, w * 0.94f); lineTo(w * 0.17f, w * 0.60f); lineTo(w * 0.40f, w * 0.83f); close()
+                        }
+                        drawPath(tip, color)
+                        drawLine(color.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(w * 0.62f, w * 0.20f), androidx.compose.ui.geometry.Offset(w * 0.80f, w * 0.38f), strokeWidth = stroke * 0.6f)
+                    }
+                    Glyph.TRASH -> {
+                        // Deckel, Griff, Korpus mit zwei Rillen
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.08f, w * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.92f, w * 0.22f), strokeWidth = stroke)
+                        drawRect(color, androidx.compose.ui.geometry.Offset(w * 0.38f, w * 0.06f), androidx.compose.ui.geometry.Size(w * 0.24f, w * 0.12f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke * 0.8f))
+                        drawRect(color, androidx.compose.ui.geometry.Offset(w * 0.2f, w * 0.32f), androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.62f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.42f, w * 0.44f), androidx.compose.ui.geometry.Offset(w * 0.42f, w * 0.82f), strokeWidth = stroke * 0.7f)
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.58f, w * 0.44f), androidx.compose.ui.geometry.Offset(w * 0.58f, w * 0.82f), strokeWidth = stroke * 0.7f)
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** Modelle je Anbieter: [catalog] = Katalog-Slug (klein) → Modelle; [other] = Quellen ohne Katalog-Eintrag (lokal, Gateway, CLI). */
 internal class ProviderModels(val catalog: Map<String, List<LlmModel>>, val other: List<Pair<Provider, List<LlmModel>>>)
@@ -1536,7 +1586,10 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Esc = Abbrechen: ungespeicherte Eingaben verwerfen (der Zustand lebt nur in diesem Formular) und schließen
+    Column(Modifier.padding(top = 4.dp).onPreviewKeyEvent { e ->
+        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.Escape && !busy) { onDone(); true } else false
+    }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
             CompactField(v, set, singleLine = true, shape = Square, colors = fieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp), placeholder = { Text(hint, fontSize = 12.sp) },
@@ -1551,7 +1604,7 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
         }
         field(model, { model = it }, if (own) tr(CUSTOM_MODELS_HINT) else tr("Modell-IDs (optional, mehrere mit Komma)"))
         error?.let { Text(tr(it), fontSize = 11.sp, color = b.red) }
-        OutlinedButton(onClick = {
+        fun submit() {
             busy = true; error = null
             // ggf. Netz (/models) – nicht im UI-Thread
             scope.launch {
@@ -1561,9 +1614,12 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
                 busy = false
                 r.onSuccess { onDone() }.onFailure { error = it.message }
             }
-        }, enabled = url.isNotBlank() && !busy, shape = Square, modifier = Modifier.fillMaxWidth()
-            .semantics { contentDescription = if (edit == null) CUSTOM_ADD else CUSTOM_SAVE + edit.slug }) {
-            Text(if (busy) tr("Lade …") else if (edit == null) tr("Hinzufügen") else tr("Speichern"), fontSize = 12.sp)
+        }
+        // Speichern und Abbrechen gleichberechtigt nebeneinander
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            PrimaryButton(if (busy) tr("Lade …") else if (edit == null) tr("Hinzufügen") else tr("Speichern"),
+                Modifier.weight(1f).semantics { contentDescription = if (edit == null) CUSTOM_ADD else CUSTOM_SAVE + edit.slug }, enabled = url.isNotBlank() && !busy) { submit() }
+            NeutralButton(tr("Abbrechen"), Modifier.weight(1f).semantics { contentDescription = CUSTOM_CANCEL + (edit?.slug ?: "") }, enabled = !busy) { onDone() }
         }
     }
 }
@@ -1601,6 +1657,7 @@ const val PROVIDERS_RELOAD_RESULT = "Ergebnis Nachladen"
 
 /** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
 const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"
+const val CUSTOM_CANCEL = "Bearbeiten abbrechen: "
 /** Hinweis im Modellfeld eigener Endpunkte. */
 const val CUSTOM_MODELS_HINT = "Modell-IDs (Komma) – leer oder * = alle über /models abrufen"
 const val CUSTOM_EDIT = "Endpunkt bearbeiten: "

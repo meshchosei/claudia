@@ -3,6 +3,9 @@ package app.claudia
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -113,7 +116,7 @@ class CustomEndpointEditTest {
         val keyB = onNodeWithContentDescription("Key: groq").performScrollTo().fetchSemanticsNode().boundsInRoot
         val editB = onNodeWithContentDescription(CUSTOM_EDIT + "groq").fetchSemanticsNode().boundsInRoot
         val delB = onNodeWithContentDescription(CUSTOM_DELETE + "groq").fetchSemanticsNode().boundsInRoot
-        assertTrue("$keyB / $editB", kotlin.math.abs(editB.center.y - keyB.center.y) < 3f && editB.left > keyB.right && delB.left > editB.right)
+        assertTrue("$keyB / $editB", kotlin.math.abs(editB.center.y - keyB.center.y) < 3f && editB.left > keyB.right && delB.left >= editB.right)
         assertTrue("dezent: $editB", editB.height < 30f)
         onNodeWithContentDescription(CUSTOM_EDIT + slug).performScrollTo().performClick(); waitForIdle()
         // Formular vorbelegt → URL und Modelle ändern, speichern
@@ -173,5 +176,48 @@ class CustomEndpointEditTest {
         assertFalse(c.catalog.list().single { it.slug == "groq" }.edited)
         c.unpinModel("groq", "qwen/qwen3-32b")
         assertEquals(listOf("moonshotai/kimi-k2-instruct"), c.catalog.list().single { it.slug == "groq" }.pinned)
+    }
+
+    /** Anbieter strikt A → Z nach Anzeigename – unabhängig von an/aus, Key oder anonym. */
+    @Test fun providersAreSortedAzRegardlessOfStateOrKey() {
+        val list = listOf(CatalogProvider("z", "zeta AI", "https://z/v1", anonymous = true), CatalogProvider("a", "Acme", "https://a/v1", enabled = false),
+            CatalogProvider("m", "mistral", "https://m/v1"), CatalogProvider("b", "Beta", "https://b/v1", anonymous = true))
+        assertEquals(listOf("Acme", "Beta", "mistral", "zeta AI"), app.claudia.ui.sortProvidersAz(list).map { it.name })
+        assertEquals(app.claudia.ui.sortProvidersAz(list), app.claudia.ui.sortProvidersAz(list.map { it.copy(enabled = !it.enabled, anonymous = !it.anonymous) }).map { p -> list.single { it.slug == p.slug } })
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun listStaysAzWhenTogglingAndCancelOrEscDiscardsEdits() = runDesktopComposeUiTest(width = 1360, height = 1400) {
+        val c = claudia()
+        c.updateProviderEntry("groq", "Groq", "https://api.groq.com/openai/v1", "gsk_" + "z".repeat(40), "")   // Key ✓ – darf die Position nicht ändern
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
+        fun order(): List<String> = onAllNodes(androidx.compose.ui.test.hasContentDescription(app.claudia.ui.PROVIDER_EXPAND, substring = true)).fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }.mapNotNull { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.firstOrNull()?.removePrefix(app.claudia.ui.PROVIDER_EXPAND) }
+        val online = c.catalog.list().filter { it.openAi && it.baseUrl.isNotBlank() }
+        val expected = app.claudia.ui.sortProvidersAz(online).map { it.slug }
+        assertEquals(expected, order().filter { s -> online.any { it.slug == s } })
+        // an/aus schalten: keine Position ändert sich
+        onNodeWithContentDescription("Anbieter Groq").performScrollTo().performClick(); waitForIdle()
+        assertFalse(c.catalog.list().single { it.slug == "groq" }.enabled)
+        assertEquals(expected, order().filter { s -> online.any { it.slug == s } })
+        onNodeWithContentDescription("Anbieter Groq").performScrollTo().performClick(); waitForIdle()
+        assertEquals(expected, order().filter { s -> online.any { it.slug == s } })
+        // Abbrechen verwirft die Eingaben und schließt
+        onNodeWithContentDescription(CUSTOM_EDIT + "groq").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription("https://…/v1").performTextClearance()
+        onNodeWithContentDescription("https://…/v1").performTextInput("https://verworfen.example/v1")
+        onNodeWithContentDescription(app.claudia.ui.CUSTOM_CANCEL + "groq").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(CUSTOM_SAVE + "groq").assertDoesNotExist()
+        assertEquals("https://api.groq.com/openai/v1", c.catalog.list().single { it.slug == "groq" }.baseUrl)
+        // erneut öffnen: wieder die gespeicherten Werte – dann Esc verwirft ebenso
+        onNodeWithContentDescription(CUSTOM_EDIT + "groq").performScrollTo().performClick(); waitForIdle()
+        onNodeWithText("https://api.groq.com/openai/v1").assertExists()
+        onNodeWithContentDescription("https://…/v1").performTextClearance()
+        onNodeWithContentDescription("https://…/v1").performTextInput("https://auch-weg.example/v1")
+        onNodeWithContentDescription("https://…/v1").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }; waitForIdle()
+        onNodeWithContentDescription(CUSTOM_SAVE + "groq").assertDoesNotExist()
+        assertEquals("https://api.groq.com/openai/v1", c.catalog.list().single { it.slug == "groq" }.baseUrl)
     }
 }
