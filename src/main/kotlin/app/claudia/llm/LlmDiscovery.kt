@@ -10,7 +10,8 @@ import java.io.File
  * Findet automatisch nutzbare Modelle – ohne Einstellungen:
  *  1. lokal: Ollama (`/api/tags`, Port 11434) und LM Studio (`/v1/models`, Port 1234)
  *  2. OpenRouter: Key aus `OPENROUTER_API_KEY`, `~/.config/claudia`, `~/.bashrc`/`~/.profile`/`~/.zshrc`;
- *     dann `/models` → alle kostenlosen (`:free` bzw. Preis 0) plus eine kleine Auswahl Standard-Modelle.
+ *     dann `/models` → alle Chat-Modelle (kostenlose zuerst, dazu alle kostenpflichtigen; reine Bild-/Audio-/Embedding-
+ *     Endpunkte fallen weg) plus selbst angepinnte Modell-IDs ([openRouterPinned]).
  *  3. Free-LLM-Katalog ([catalog]): jeder Anbieter mit Key (Umgebung `GROQ_API_KEY` …, Konfiguration, Shell-Dateien)
  *     über sein `/models`; Anbieter, die ohne Anmeldung gehen (OVHcloud, LLM7 …), auch ganz ohne Key.
  * Alle Abfragen laufen parallel; das Ergebnis ist nach Fähigkeiten sortiert ([LlmModel.sortByCapability]).
@@ -31,6 +32,8 @@ class LlmDiscovery(
     private val freeLlmApiUrl: () -> String = { Provider.FREELLMAPI_DEFAULT_URL },
     /** Freie Online-Quellen (anonyme Anbieter) abfragen? false = nackter Start: nur lokal und Anbieter mit eigenem Key. */
     private val onlineFree: () -> Boolean = { true },
+    /** Selbst angepinnte OpenRouter-Modell-IDs (Einstellungen → Modelle & Katalog); erscheinen immer, auch ohne Suche. */
+    private val openRouterPinned: () -> List<String> = { emptyList() },
 ) {
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
@@ -53,7 +56,7 @@ class LlmDiscovery(
             val gwProvider = Provider.freeLlmApi(Provider.normalizeGatewayUrl(freeLlmApiUrl()).first ?: Provider.FREELLMAPI_DEFAULT_URL)
             val gwHost = Provider.hostPort(gwProvider.baseUrl)
             val gateway = if (freeLlmApi()) pool.submit<Pair<List<LlmModel>?, Int?>> { freeLlmApiModels(gwKey, gwProvider) } else null
-            // OpenRouter (eigene Logik: :free-Modelle + kleine Auswahl Standard-Modelle)
+            // OpenRouter (eigene Logik: voller Chat-Katalog, kostenlose zuerst, Standard- und angepinnte Modelle hervorgehoben)
             val orEnabled = providers.firstOrNull { it.slug == "openrouter" }?.enabled ?: true
             // Nackter Start: nur in CLAUDiA eingetragene Keys – Umgebung und Shell-Dateien (~/.bashrc …) werden nicht gelesen
             val strict = !onlineFree()
@@ -80,7 +83,7 @@ class LlmDiscovery(
             }
             if (orKey != null) {
                 keys[Provider.OPENROUTER.name] = orKey; sources["openrouter"] = "gefunden"
-                orJob!!.get()?.let { models += it; notes += tr("OpenRouter: {0} kostenlose + {1} Standard-Modelle", it.count { m -> m.free }, it.count { m -> !m.free }) }
+                orJob!!.get()?.let { models += it; notes += tr("OpenRouter: {0} kostenlose + {1} kostenpflichtige Modelle", it.count { m -> m.free }, it.count { m -> !m.free }) }
                     ?: notes.add(tr("OpenRouter nicht erreichbar"))
             }
             for ((p, found, job) in others) {
@@ -171,7 +174,7 @@ class LlmDiscovery(
 
     fun openRouter(key: String): List<LlmModel>? {
         val r = http.get("https://openrouter.ai/api/v1/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
-        return runCatching { parseOpenRouter(r.body) }.getOrNull()
+        return runCatching { parseOpenRouter(r.body, openRouterPinned()) }.getOrNull()
     }
 
     companion object {
@@ -269,20 +272,52 @@ class LlmDiscovery(
         val STANDARD = listOf("anthropic/claude-sonnet", "anthropic/claude-3.5-sonnet", "openai/gpt-4o-mini", "openai/gpt-4.1-mini",
             "google/gemini-2.5-flash", "google/gemini-2.0-flash", "deepseek/deepseek-chat", "qwen/qwen-2.5-coder-32b-instruct", "mistralai/codestral")
 
-        fun parseOpenRouter(body: String): List<LlmModel> {
+        /** Gültige OpenRouter-Modell-ID zum Anpinnen, z. B. `openai/gpt-4.1-mini`, `anthropic/claude-sonnet-4:beta`, `openrouter/auto`. */
+        private val OR_MODEL_ID = Regex("""^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._:+-]*$""")
+
+        /** Eingabe → bereinigte Modell-ID (ohne `OPENROUTER:`-Präfix und ohne Leerzeichen) oder null, wenn sie keine sein kann. */
+        fun normalizeOpenRouterId(input: String): String? =
+            input.trim().removePrefix("OPENROUTER:").removePrefix("openrouter:").trim().takeIf { OR_MODEL_ID.matches(it) && it.length <= 200 }
+
+        /**
+         * OpenRouter-`/models` → alle Chat-Modelle: kostenlose (Tools zuerst), dann Standard- und angepinnte Modelle
+         * (`preferred`, im Menü auch ohne Suche sichtbar), dann alle übrigen kostenpflichtigen. Reine Bild-, Audio- und
+         * Embedding-Endpunkte (Ausgabe ohne Text, Name wie `…-image`, `…-audio`, `…embed…`) fallen weg. Angepinnte IDs,
+         * die der Katalog (noch) nicht kennt, werden trotzdem angeboten.
+         */
+        fun parseOpenRouter(body: String, pinned: List<String> = emptyList()): List<LlmModel> {
             val a = JSONObject(body).getJSONArray("data")
-            val all = (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            fun strings(arr: JSONArray?) = arr?.let { m -> (0 until m.length()).map { m.optString(it) } }
+            val pins = pinned.mapNotNull(::normalizeOpenRouterId).distinct()
+            val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+                val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val arch = o.optJSONObject("architecture")
+                val outMods = strings(arch?.optJSONArray("output_modalities"))
+                val inMods = strings(arch?.optJSONArray("input_modalities"))
+                if (id !in pins && ((outMods != null && "text" !in outMods) || (inMods != null && "text" !in inMods) || NON_CHAT.containsMatchIn(id))) return@mapNotNull null
                 val pr = o.optJSONObject("pricing")
-                val free = o.getString("id").endsWith(":free") || (pr != null && pr.optString("prompt") == "0" && pr.optString("completion") == "0")
-                val sp = o.optJSONArray("supported_parameters")
+                val free = id.endsWith(":free") || (pr != null && pr.optString("prompt") == "0" && pr.optString("completion") == "0")
+                val sp = strings(o.optJSONArray("supported_parameters"))
                 // Tool-Calling nur, wenn OpenRouter es ausdrücklich meldet (`supported_parameters` enthält "tools")
-                val tools = sp != null && (0 until sp.length()).any { sp.optString(it) == "tools" }
-                LlmModel(Provider.OPENROUTER, o.getString("id"), o.optString("name", o.getString("id")), free = free, tools = tools,
-                    contextLength = o.optInt("context_length", 0).takeIf { it > 0 })
-            }
+                val tools = sp != null && "tools" in sp
+                LlmModel(Provider.OPENROUTER, id, o.optString("name", id), free = free, tools = tools,
+                    contextLength = o.optInt("context_length", 0).takeIf { it > 0 },
+                    reasoning = (sp != null && ("reasoning" in sp || "include_reasoning" in sp)) || LlmModel.guessReasoning(id),
+                    vision = inMods?.let { "image" in it } ?: LlmModel.guessVision(id), preferred = id in pins)
+            }.distinctBy { it.id }
             val free = all.filter { it.free }.sortedWith(compareByDescending<LlmModel> { it.tools }.thenByDescending { it.coder }.thenBy { it.id })
-            val std = STANDARD.mapNotNull { pre -> all.filter { !it.free && it.id.startsWith(pre) }.minByOrNull { it.id.length } }.distinct()
-            return free + std
+            val paid = all.filter { !it.free }
+            val std = STANDARD.mapNotNull { pre -> paid.filter { it.id.startsWith(pre) }.minByOrNull { it.id.length } }.distinct()
+                .map { it.copy(preferred = true) }
+            val stdIds = std.map { it.id }.toSet()
+            val pinnedPaid = paid.filter { it.preferred && it.id !in stdIds }
+            val rest = paid.filter { !it.preferred && it.id !in stdIds }
+                .sortedWith(compareByDescending<LlmModel> { it.tools }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.id })
+            // angepinnt, aber nicht im Katalog: trotzdem anbieten (Tools angenommen – OpenRouter meldet sonst einen Fehler)
+            val known = all.map { it.id }.toSet()
+            val unknown = pins.filter { it !in known }.map { LlmModel(Provider.OPENROUTER, it, free = it.endsWith(":free"), tools = true, preferred = true,
+                reasoning = LlmModel.guessReasoning(it), vision = LlmModel.guessVision(it)) }
+            return free + std + pinnedPaid + unknown + rest
         }
 
         /**

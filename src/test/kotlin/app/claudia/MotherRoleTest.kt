@@ -427,6 +427,37 @@ class MotherRoleTest {
         listOf(or, mi, gq, ck).forEach { k -> assertFalse(ctrl.history.events.value.any { it.text.contains(k) }) }
     }
 
+    /** OpenRouter: Key der Mutter → Klon speichert ihn, lädt den vollen OpenRouter-Katalog und aktiviert das aktive Modell der Mutter. */
+    @Test fun pushKeysActivatesMothersOpenRouterModelOnClone() = runBlocking {
+        val orCatalog = HttpResult(200, """{"data":[
+            {"id":"meta-llama/llama-3.3-70b-instruct:free","pricing":{"prompt":"0","completion":"0"},"supported_parameters":["tools"]},
+            {"id":"openai/gpt-4.1-mini","pricing":{"prompt":"0.0000004","completion":"0.0000016"},"supported_parameters":["tools"],"context_length":1047576},
+            {"id":"anthropic/claude-opus-4.5","pricing":{"prompt":"0.000005","completion":"0.000025"},"supported_parameters":["tools"]}]}""")
+        lateinit var clone: Claudia
+        val chome = tmp.newFolder()
+        val chttp = app.claudia.FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags, "https://openrouter.ai/api/v1/models" to orCatalog))
+        clone = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock("cd".repeat(32)),
+            discovery = { LlmDiscovery(chttp, chome, env = emptyMap(), catalog = { clone.catalog.list() }) })
+        apps += clone; clone.setWorkspace(tmp.newFolder()); clone.discoverModels(); assertTrue(clone.startServer())
+        assertTrue("vor der Übernahme kein OpenRouter", clone.models.value.none { it.provider.name == "OPENROUTER" })
+        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
+        val or = "sk-or-v1-" + "a1".repeat(32)
+        ctrl.config["provider.openrouter.key"] = or
+        val active = app.claudia.llm.LlmModel(app.claudia.llm.Provider.OPENROUTER, "openai/gpt-4.1-mini", free = false)
+        ctrl.selectModel(active)
+        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
+        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
+        ctrl.peers.refresh()
+        val r = ctrl.pushKeysToClone(ctrl.peers.peers.value.single().id, setModel = true)
+        assertEquals(r.toString(), 0, r.getJSONArray("failed").length())
+        assertEquals(or, clone.config["provider.openrouter.key"])
+        // Katalog des Klons neu geladen: voller OpenRouter-Katalog (auch große kostenpflichtige Modelle)
+        assertTrue(clone.models.value.any { it.key == "OPENROUTER:anthropic/claude-opus-4.5" })
+        assertEquals(r.toString(), "OPENROUTER:openai/gpt-4.1-mini", clone.model.value?.key)
+        assertEquals("OPENROUTER:openai/gpt-4.1-mini", clone.config.lastModel)
+        assertFalse(ctrl.history.events.value.any { it.text.contains(or) })
+    }
+
     /** Klon übernimmt Anbieter, die er nicht kennt (z. B. Anthropic aus den Katalog-Quellen der Mutter), als eigenen Endpunkt. */
     @Test fun cloneAcceptsUnknownProviderAsEndpointAndResolvesModelByProvider() {
         val clone = securedCloneWithModels()

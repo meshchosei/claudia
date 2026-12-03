@@ -289,7 +289,13 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
 2. **FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“, Standard aus): `http://127.0.0.1:3001/v1` oder eine
    eigene Adresse (z. B. Mini-Server im LAN), optional mit Token `freellmapi-…`.
 3. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, Shell-Dateien, einem `sk-or-v1-…` in `ANTHROPIC_AUTH_TOKEN` oder den
-   Einstellungen – alle kostenlosen (`:free`) Modelle und wenige Standard-Modelle.
+   Einstellungen – der **vollständige Chat-Katalog** über `https://openrouter.ai/api/v1/models`: alle kostenlosen
+   (`:free`) und alle kostenpflichtigen Chat-/Tool-Modelle; reine Bild-, Audio- und Embedding-Endpunkte fallen weg. Im
+   Modell-Menü stehen ohne Suche die kostenlosen, einige Standard-Modelle (z. B. `openai/gpt-4.1-mini`) und angepinnte;
+   alle übrigen kostenpflichtigen erscheinen, sobald man ihren Namen ins Suchfeld tippt (z. B. „opus“, „grok“). Unter
+   *Einstellungen → Modelle & Katalog → ANBIETER → OpenRouter* pinnt das Feld **„Beliebige OpenRouter-Modell-ID
+   hinzufügen“** jede ID dauerhaft an (`openrouter_pinned` in `config.properties`, × löst sie wieder) – auch Modelle, die der
+   Katalog noch nicht kennt. Kostenpflichtige Modelle werden nie automatisch als Ausweichmodell gewählt.
 4. **Anonym ohne Key:** OVHcloud AI Endpoints, LLM7.io, Kilo Code – CLAUDiA antwortet damit auch ganz ohne Key.
 5. **Free-LLM-Katalog:** aus awesome-freellm-apis und mnfst/awesome-free-llm-apis, als bearbeitbare Kopie in
    `~/.config/claudia/providers.json`. Jeder Anbieter mit Key wird automatisch genutzt: Umgebung (`GROQ_API_KEY`,

@@ -59,14 +59,17 @@ class LlmDiscoveryTest {
         assertNull(LlmDiscovery(FakeHttp(), home(), env = emptyMap()).openRouterKey())
     }
 
-    @Test fun openRouterFreeModelsFirstThenFewStandardModels() {
+    @Test fun openRouterFreeModelsFirstThenStandardThenAllOtherPaidModels() {
         val http = FakeHttp(mapOf("https://openrouter.ai/api/v1/models" to openrouter))
         val r = LlmDiscovery(http, home(), env = mapOf("OPENROUTER_API_KEY" to "sk-or-v1-test")).discover()
         val or = r.models.filter { it.provider == Provider.OPENROUTER }
-        // kostenlos: mit Tools zuerst, Coder vor Allgemein; ohne Tools ans Ende; dann genau ein Standard-Modell je Präfix
-        assertEquals(listOf("qwen/qwen-2.5-coder-32b-instruct:free", "meta-llama/llama-3.3-70b-instruct:free", "some/chat-only:free", "openai/gpt-4o-mini"), or.map { it.id })
+        // kostenlos: mit Tools zuerst, Coder vor Allgemein; ohne Tools ans Ende; dann ein Standard-Modell je Präfix (hervorgehoben),
+        // danach alle übrigen kostenpflichtigen (voller Katalog, Tools zuerst)
+        assertEquals(listOf("qwen/qwen-2.5-coder-32b-instruct:free", "meta-llama/llama-3.3-70b-instruct:free", "some/chat-only:free", "openai/gpt-4o-mini",
+            "openai/gpt-4o-mini-2024-07-18", "vendor/expensive-unknown"), or.map { it.id })
         assertFalse(or[2].tools)
         assertEquals(131072, or[1].contextLength)
+        assertTrue(or[3].preferred && !or[4].preferred)
         assertFalse(or.last().free)
         assertEquals("Bearer sk-or-v1-test", http.requests.first { it.first.contains("openrouter") }.third["Authorization"])
         // ohne lokale Modelle: freies Coder-Modell mit Tools vorwählen

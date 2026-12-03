@@ -241,7 +241,7 @@ private fun TopBar(app: Claudia) {
               }
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                val groups = ModelGroups(filterModels(models, query), down, excluded)
+                val groups = ModelGroups(filterModels(models, query, model?.key), down, excluded)
                 groups.forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
@@ -258,6 +258,9 @@ private fun TopBar(app: Claudia) {
                 }
                 if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) })
                 else if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
+                hiddenPaidHint(models, query, model?.key, excluded)?.let {
+                    Text(it, fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { contentDescription = MODEL_MENU_MORE })
+                }
                }
                Box(Modifier.matchParentSize()) {
                    // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
@@ -321,7 +324,19 @@ fun modelMatches(id: String, provider: String, query: String): Boolean {
 }
 
 /** Modelle nach Suchtext filtern (für das Menü oben). */
-fun filterModels(models: List<LlmModel>, query: String): List<LlmModel> = models.filter { modelMatches(it.id, it.provider.label, query) }
+fun filterModels(models: List<LlmModel>, query: String, keep: String? = null): List<LlmModel> =
+    models.filter { modelMatches(it.id, it.provider.label, query) && (query.isNotBlank() || !searchOnly(it) || it.key == keep) }
+
+/**
+ * Kostenpflichtige OpenRouter-Modelle außerhalb der Standard-Auswahl und ohne Pin (voller Katalog, oft 300+) erscheinen im
+ * Modell-Menü erst über das Suchfeld – sonst würde die Liste unübersichtlich und träge.
+ */
+fun searchOnly(m: LlmModel): Boolean = !m.free && !m.id.endsWith(":free") && !m.preferred && m.provider.name == app.claudia.llm.Provider.OPENROUTER.name
+
+/** „+ 312 weitere kostenpflichtige OpenRouter-Modelle – Namen ins Suchfeld tippen“ (nur ohne Suche und wenn es welche gibt). */
+fun hiddenPaidHint(models: List<LlmModel>, query: String, keep: String? = null, excluded: Set<String> = emptySet()): String? =
+    if (query.isNotBlank()) null else app.claudia.llm.ExcludedModels.filter(models, excluded).count { searchOnly(it) && it.key != keep }.takeIf { it > 0 }
+        ?.let { tr("+ {0} weitere kostenpflichtige OpenRouter-Modelle – Namen ins Suchfeld tippen", it) }
 
 /**
  * Kompaktes 40-dp-Suchfeld am unteren Rand eines Modell-Menüs: „Modell oder Anbieter suchen …“ und × zum Leeren.
@@ -348,6 +363,7 @@ fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, mo
 }
 val MODEL_SEARCH_HEIGHT = 40.dp
 const val MODEL_SEARCH_HINT = "Modell oder Anbieter suchen …"
+const val MODEL_MENU_MORE = "Weitere Modelle über die Suche"
 const val MODEL_SEARCH_BOX = "Suchleiste: "
 const val MODEL_SEARCH_CLEAR = "Suche leeren: "
 const val MODEL_SEARCH = "Modelle suchen"
@@ -1233,6 +1249,7 @@ internal fun ModelNotesCard(app: Claudia) {
                     if (src == "Konfiguration") DangerButton(tr("Löschen")) { app.setProviderKey(p.slug, ""); keyFor = null }
                 }
             }
+            if (p.slug == "openrouter" && p.enabled) OpenRouterPinRow(app)
             if (p.slug in expanded) ProviderModelList(app, own, down, excluded)
         }
         // Weitere Quellen ohne Katalog-Eintrag: lokale Server (Ollama, LM Studio), FreeLLMAPI-Gateway, CLI-Backends …
@@ -1257,6 +1274,41 @@ internal fun ModelNotesCard(app: Claudia) {
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/**
+ * OpenRouter: kompaktes Feld „Beliebige OpenRouter-Modell-ID hinzufügen“ – jede ID (z. B. `openai/gpt-4.1-mini`) wird
+ * dauerhaft angepinnt und erscheint im Modell-Menü ohne Suche; angepinnte IDs darunter als Chips mit ×.
+ */
+@Composable
+private fun OpenRouterPinRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    var id by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var pinned by remember { mutableStateOf(app.config.openRouterPinned) }
+    fun add() { msg = app.pinOpenRouterModel(id); pinned = app.config.openRouterPinned; if (pinned.contains(id.trim().removePrefix("OPENROUTER:"))) id = "" }
+    Row(Modifier.padding(start = 16.dp, top = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactField(id, { id = it; msg = null }, singleLine = true, shape = Square, colors = fieldColors(),
+            textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+            placeholder = { Text(tr("Beliebige OpenRouter-Modell-ID hinzufügen"), fontSize = 11.sp) },
+            modifier = Modifier.weight(1f).semantics { contentDescription = OPENROUTER_PIN_FIELD }
+                .onPreviewKeyEvent { e -> if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.Enter && id.isNotBlank()) { add(); true } else false })
+        TextButton(onClick = { add() }, enabled = id.isNotBlank(), contentPadding = PaddingValues(horizontal = 6.dp),
+            modifier = Modifier.semantics { contentDescription = OPENROUTER_PIN_ADD }) { Text(tr("Anpinnen"), fontSize = 11.sp) }
+    }
+    msg?.let { Text(it, fontSize = 10.sp, color = if (it == tr(app.PINNED_WITHOUT_KEY)) b.muted else b.red, modifier = Modifier.padding(start = 16.dp)) }
+    if (pinned.isNotEmpty()) Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        pinned.forEach { pid ->
+            Row(Modifier.border(1.dp, b.line, Square).padding(horizontal = 5.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(pid, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text(" ×", fontSize = 11.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = OPENROUTER_PIN_REMOVE + pid }
+                    .clickable { app.unpinOpenRouterModel(pid); pinned = app.config.openRouterPinned })
+            }
+        }
+    }
+}
+const val OPENROUTER_PIN_FIELD = "OpenRouter-Modell-ID anpinnen"
+const val OPENROUTER_PIN_ADD = "OpenRouter-Modell anpinnen"
+const val OPENROUTER_PIN_REMOVE = "Anpinnen lösen "
 
 /** Modelle je Anbieter: [catalog] = Katalog-Slug (klein) → Modelle; [other] = Quellen ohne Katalog-Eintrag (lokal, Gateway, CLI). */
 internal class ProviderModels(val catalog: Map<String, List<LlmModel>>, val other: List<Pair<Provider, List<LlmModel>>>)

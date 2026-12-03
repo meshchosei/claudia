@@ -139,7 +139,8 @@ class Claudia(
     /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
-        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources }) }
+        freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources },
+        openRouterPinned = { config.openRouterPinned }) }
 
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
@@ -589,8 +590,10 @@ class Claudia(
         .put("models", JSONArray(modelIdsForPeers()))
 
     /** Modell-IDs dieses Katalogs für Mutter (Hello/Status): A–Z, ohne ausgeschlossene, höchstens 200. */
-    fun modelIdsForPeers(): List<String> = _models.value.filter { it.key !in _excluded.value }.map { it.id }.distinct()
-        .sortedWith(String.CASE_INSENSITIVE_ORDER).take(200)
+    fun modelIdsForPeers(): List<String> = _models.value.filter { it.key !in _excluded.value }
+        // kostenpflichtige OpenRouter-Modelle (voller Katalog, oft 300+) erst nach allen übrigen – sie verdrängen sonst lokale/kostenlose
+        .sortedWith(compareBy<LlmModel> { it.tier == app.claudia.llm.Tier.PAID && !it.preferred }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.id })
+        .map { it.id }.distinct().take(200)
 
     /** Modell aus dem eigenen Katalog nach Schlüssel (`provider:id`), ID oder Anzeigename – ohne Groß-/Kleinschreibung. */
     fun resolveModel(name: String): LlmModel? {
@@ -637,6 +640,31 @@ class Claudia(
         if (cliNoticeFor == m.key) return
         cliNoticeFor = m.key
         history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.CliBackends.NOTICE, m.provider.label, File(m.provider.baseUrl).name))
+    }
+
+    /**
+     * Beliebige OpenRouter-Modell-ID anpinnen (Einstellungen → Modelle & Katalog): dauerhaft in `config.properties`, sofort
+     * im Modell-Menü (auch ohne Suche). Liefert eine Fehlermeldung oder null.
+     */
+    fun pinOpenRouterModel(input: String): String? {
+        val id = LlmDiscovery.normalizeOpenRouterId(input) ?: return tr("Keine gültige OpenRouter-Modell-ID (Form: anbieter/modell, z. B. openai/gpt-4.1-mini)")
+        config.openRouterPinned = config.openRouterPinned + id
+        val known = _models.value.firstOrNull { it.provider.name == app.claudia.llm.Provider.OPENROUTER.name && it.id == id }
+        val pinned = known?.copy(preferred = true) ?: LlmModel(app.claudia.llm.Provider.OPENROUTER, id, free = id.endsWith(":free"), tools = true, preferred = true,
+            reasoning = LlmModel.guessReasoning(id), vision = LlmModel.guessVision(id))
+        _models.value = if (known != null) _models.value.map { if (it === known) pinned else it } else _models.value + pinned
+        refreshExcluded()
+        if (!llmKeys.containsKey(app.claudia.llm.Provider.OPENROUTER.name)) return tr(PINNED_WITHOUT_KEY)
+        return null
+    }
+
+    /** Hinweis (kein Fehler) beim Anpinnen ohne OpenRouter-Key. */
+    val PINNED_WITHOUT_KEY = "Angepinnt – nutzbar, sobald ein OpenRouter-Key eingetragen ist"
+
+    /** Angepinnte OpenRouter-Modell-ID wieder lösen; Modelle neu erkennen (das Modell bleibt, wenn der Katalog es kennt). */
+    fun unpinOpenRouterModel(id: String) {
+        config.openRouterPinned = config.openRouterPinned - id
+        scope.launch { discoverModels() }
     }
 
     /** Key für einen Katalog-Anbieter speichern (`config.properties`, 0600) bzw. löschen (leer) und neu erkennen. */

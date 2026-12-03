@@ -72,6 +72,11 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         get() = this["freellmapi_url"] ?: app.claudia.llm.Provider.FREELLMAPI_DEFAULT_URL
         set(v) { this["freellmapi_url"] = v.takeIf { it != app.claudia.llm.Provider.FREELLMAPI_DEFAULT_URL } }
 
+    /** Selbst angepinnte OpenRouter-Modell-IDs (kommagetrennt in `openrouter_pinned`), z. B. `openai/gpt-4.1-mini`. */
+    var openRouterPinned: List<String>
+        get() = this["openrouter_pinned"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        set(v) { this["openrouter_pinned"] = v.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",").ifEmpty { null } }
+
     /** Intervall des Modell-Erreichbarkeits-Checks in Tagen (0 = Aus, 7, 14, 30 = Standard). */
     var healthIntervalDays: Int
         get() = this["health_interval_days"]?.toIntOrNull()?.takeIf { it in app.claudia.llm.ModelHealth.INTERVALS } ?: app.claudia.llm.ModelHealth.DEFAULT_INTERVAL
