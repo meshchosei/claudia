@@ -101,7 +101,8 @@ class HeadlessAndCatalogSourcesTest {
         val c = FreeCatalog(File(dir, "providers.json"), http)
         assertTrue(c.sources.save("# Original abgeschaltet\n# status ${CatalogSources.STATUS_URL}\nstatus https://mirror.example.org/status.json\nstatus ${local.toURI()}\n").isEmpty())
         assertTrue(c.refresh())
-        assertTrue(http.requests.none { it.first.contains("githubusercontent") })   // abgeschaltete Quelle nie abgefragt
+        // abgeschaltete Katalog-Quelle nie abgefragt (nur die eigene providers.json wird automatisch nachgeladen)
+        assertTrue(http.requests.none { it.first.contains("githubusercontent") && !it.first.endsWith("/providers.json") })
         val slugs = c.list().map { it.slug }
         assertTrue(slugs.toString(), "groq" in slugs && "mein-anbieter" in slugs)
         assertEquals("status.json + eigene.json", c.source)

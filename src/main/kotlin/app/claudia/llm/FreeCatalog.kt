@@ -41,6 +41,10 @@ data class CatalogProvider(
     val status: String? = null,
     val source: String = SOURCE_CATALOG,
     val edited: Boolean = false,
+    /** Kostenpflichtig (z. B. OpenAI, Anthropic): Modelle nie als kostenloses Ausweichmodell. */
+    val paid: Boolean = false,
+    /** `/models` abfragen? false = nur die Modelle aus diesem Eintrag (Anbieter ohne kompatible Modellliste). */
+    val listModels: Boolean = true,
 ) {
     /** Nutzbar: aktiv, OpenAI-kompatibel, HTTPS-URL ohne Platzhalter (z. B. `{account_id}`). */
     val usable: Boolean get() = enabled && openAi && '{' !in baseUrl && status?.equals("offline", true) != true &&
@@ -49,7 +53,7 @@ data class CatalogProvider(
     fun toJson(): JSONObject = JSONObject().put("slug", slug).put("name", name).put("base_url", baseUrl).put("enabled", enabled)
         .put("anonymous", anonymous).put("key_env", JSONArray(keyEnv)).putOpt("api_key_url", apiKeyUrl).putOpt("max_context", maxContext)
         .put("models", JSONArray(models.map { it.toJson() })).put("openai_compatible", openAi).putOpt("status", status)
-        .put("source", source).put("edited", edited)
+        .put("source", source).put("edited", edited).put("paid", paid).put("list_models", listModels)
 
     companion object {
         const val SOURCE_CATALOG = "catalog"
@@ -63,7 +67,7 @@ data class CatalogProvider(
             return CatalogProvider(slug, o.optString("name").ifBlank { slug }, o.optString("base_url").trim().trimEnd('/'), o.optBoolean("enabled", true),
                 o.optBoolean("anonymous"), env, o.optString("api_key_url").takeIf { it.isNotBlank() }, o.optInt("max_context", 0).takeIf { it > 0 },
                 models, o.optBoolean("openai_compatible", true), o.optString("status").takeIf { it.isNotBlank() }, o.optString("source", SOURCE_CATALOG),
-                o.optBoolean("edited"))
+                o.optBoolean("edited"), o.optBoolean("paid"), o.optBoolean("list_models", true))
         }
 
         private val ENV_NAME = Regex("[A-Z][A-Z0-9_]{1,63}")
@@ -72,42 +76,115 @@ data class CatalogProvider(
 }
 
 /**
- * Dynamischer Free-LLM-Katalog: lokale, bearbeitbare Kopie in `~/.config/claudia/providers.json`; beim Start wird im
- * Hintergrund der Live-Katalog von awesome-freellm-apis geladen (`status.json`, Fallback `README.md`) und mit den
- * Einträgen des Nutzers zusammengeführt. Ohne Netz und ohne Cache gelten die eingebauten [DEFAULTS].
+ * Anbieter-Katalog: lokale, bearbeitbare Kopie in `~/.config/claudia/providers.json` (0600). Beim ersten Start entsteht sie
+ * aus der eingebetteten `providers.json` ([ProviderData.PACKAGED]); beim Katalog-Refresh holt CLAUDiA die aktuelle Fassung
+ * von GitHub ([reloadDefaults]) und den Live-Katalog der freien Listen. Lokale Anpassungen (bearbeitet, selbst angelegt,
+ * gelöscht, an/aus) bleiben dabei erhalten. Im Code selbst steht kein Online-Anbieter.
  */
 class FreeCatalog(val file: File, private val http: Http, private val now: () -> Long = System::currentTimeMillis,
                   /** Editierbare Katalog-Quellen (`catalog_sources.txt` neben `providers.json`). */
-                  val sources: CatalogSources = CatalogSources(File(file.parentFile ?: File("."), "catalog_sources.txt"))) {
+                  val sources: CatalogSources = CatalogSources(File(file.parentFile ?: File("."), "catalog_sources.txt")),
+                  /** Woher die Standard-Anbieter nachgeladen werden (null/leer = nie). */
+                  private val updateUrl: () -> String? = { ProviderData.PACKAGED.updateUrl }) {
+    /** Regeln zum Aufbereiten der Live-Kataloge (aus der lokalen bzw. nachgeladenen `providers.json`). */
+    @Volatile var rules: ProviderData.Rules = ProviderData.PACKAGED.rules; private set
+    /** Fest angezeigte Anbieter der Klon-Key-Verwaltung. */
+    @Volatile var featured: List<String> = ProviderData.PACKAGED.featured; private set
+    /** Vom Nutzer gelöschte Anbieter – kommen weder über die Standard-Liste noch über den Live-Katalog zurück. */
+    @Volatile var removed: Set<String> = emptySet(); private set
+    /** Herkunft der Standard-Anbieter: `packaged` oder die URL der zuletzt nachgeladenen Fassung. */
+    @Volatile private var defaultsFrom: String = PACKAGED_MARK
     private val _providers = MutableStateFlow(load())
     val providers: StateFlow<List<CatalogProvider>> = _providers
     @Volatile var updatedAt: String? = null; private set
     @Volatile var source: String = "eingebaut"; private set
 
+    init { if (!file.isFile) save() }      // erster Start: eingebettete Standard-Anbieter als lokale Kopie anlegen
+
     fun list(): List<CatalogProvider> = _providers.value
 
     private fun load(): List<CatalogProvider> {
-        val o = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return withDefaults(emptyList())
+        val o = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return withLocalDefaults(emptyList())
         updatedAt = o.optString("catalog_updated_at").takeIf { it.isNotBlank() }
         source = o.optString("source").ifBlank { "providers.json" }
+        o.optJSONObject("rules")?.let { rules = ProviderData.Rules.parse(it) }
+        o.optJSONArray("featured")?.let { f -> featured = (0 until f.length()).map { f.optString(it) }.filter { it.isNotBlank() } }
+        removed = o.optJSONArray("removed")?.let { r -> (0 until r.length()).map { r.optString(it) }.filter { it.isNotBlank() }.toSet() }.orEmpty()
+        defaultsFrom = o.optString("defaults_from").ifBlank { PACKAGED_MARK }
         val a = o.optJSONArray("providers") ?: JSONArray()
-        return withDefaults((0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(CatalogProvider::parse) })
+        val list = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(CatalogProvider::parse) }
+        // Stammen die Standard-Anbieter aus dem Paket, gilt nach einem App-Update die neue eingebettete Fassung (unbearbeitete Einträge)
+        val synced = if (defaultsFrom != PACKAGED_MARK) list else list.map { p ->
+            if (p.source == CatalogProvider.SOURCE_BUILTIN && !p.edited) ProviderData.PACKAGED.provider(p.slug)?.copy(enabled = p.enabled) ?: p else p
+        }
+        return withLocalDefaults(synced)
     }
 
+    /** Eingebettete Standard-Anbieter ergänzen, die fehlen – außer vom Nutzer gelöschte. */
+    private fun withLocalDefaults(list: List<CatalogProvider>): List<CatalogProvider> =
+        list + ProviderData.PACKAGED.providers.filter { d -> d.slug !in removed && list.none { it.slug == d.slug } }
+
+    /** Atomar speichern: temporäre Datei mit 0600 anlegen, schreiben, umbenennen. */
     @Synchronized fun save() {
         val o = JSONObject().put("_hinweis", HINT).put("catalog_sources", sources.file.path).putOpt("catalog_updated_at", updatedAt).put("source", source)
-            .put("saved_ms", now()).put("providers", JSONArray(_providers.value.map { it.toJson() }))
+            .put("saved_ms", now()).put("defaults_from", defaultsFrom).put("rules", rules.toJson()).put("featured", JSONArray(featured))
+            .put("removed", JSONArray(removed.sorted())).put("providers", JSONArray(_providers.value.map { it.toJson() }))
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(o.toString(2))
+            val tmp = File(file.parentFile ?: File("."), file.name + ".tmp")
+            tmp.delete()
+            runCatching { Files.createFile(tmp.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))) }
+                .onFailure { tmp.createNewFile() }
+            tmp.writeText(o.toString(2))
+            runCatching { Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
+                .onFailure { Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
             runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
         }
+    }
+
+    /** Ergebnis von „Quellen von GitHub nachladen“. */
+    data class ReloadResult(val ok: Boolean, val added: Int = 0, val updated: Int = 0, val kept: Int = 0, val error: String? = null)
+
+    /**
+     * Aktuelle `providers.json` von [updateUrl] (GitHub) holen und einarbeiten: neue Standard-Anbieter kommen dazu,
+     * unbearbeitete werden aktualisiert; bearbeitete, selbst angelegte und gelöschte bleiben, wie der Nutzer sie hat;
+     * an/aus bleibt. Keys liegen nicht hier und sind nie betroffen. Hat ein Anbieter einen Key ([hasKey]), wird seine
+     * Basis-URL nie auf einen anderen Host umgestellt (der Key ginge sonst an ein neues Ziel).
+     */
+    fun reloadDefaults(hasKey: (String) -> Boolean = { false }): ReloadResult {
+        val url = updateUrl()?.trim()?.takeIf { it.startsWith("https://") } ?: return ReloadResult(false, error = "Keine Update-Adresse für providers.json")
+        val body = http.get(url, timeoutMs = 8000)?.takeIf { it.status == 200 }?.body ?: return ReloadResult(false, error = "GitHub nicht erreichbar")
+        val remote = ProviderData.parse(body) ?: return ReloadResult(false, error = "providers.json von GitHub ist ungültig")
+        val (list, r) = mergeDefaults(_providers.value, remote.providers, removed, hasKey)
+        _providers.value = list
+        rules = remote.rules
+        featured = remote.featured.ifEmpty { featured }
+        defaultsFrom = url
+        save()
+        return r
+    }
+
+    /** Gelöschte Standard-Anbieter zurückholen (eingebettete Fassung); alles andere bleibt. */
+    fun restoreDefaults(): Int {
+        val back = removed.filter { s -> ProviderData.PACKAGED.provider(s) != null && _providers.value.none { it.slug == s } }
+        removed = emptySet()
+        _providers.value = withLocalDefaults(_providers.value)
+        save()
+        return back.size
     }
 
     /**
      * Live-Katalog holen und einarbeiten. true = Anbieterliste hat sich geändert. Netzfehler lassen den Cache unverändert.
      */
-    fun refresh(): Boolean {
+    fun refresh(hasKey: (String) -> Boolean = { false }): Boolean {
+        val before0 = _providers.value
+        runCatching { reloadDefaults(hasKey) }                          // Standard-Anbieter von GitHub (still, falls offline)
+        val defaultsChanged = _providers.value != before0
+        return refreshLive() || defaultsChanged
+    }
+
+    /** Nur die freien Live-Kataloge (catalog_sources.txt) einarbeiten. */
+    private fun refreshLive(): Boolean {
         val active = sources.enabled()
         val loaded = mutableListOf<String>()
         fun fetch(src: CatalogSources.Source): String? = (if (src.url.startsWith("file:")) runCatching { File(java.net.URI(src.url)).readText() }.getOrNull()
@@ -116,12 +193,12 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         var updated: String? = null
         val fromStatus = active.filter { it.type != CatalogSources.Type.README }.flatMap { src ->
             val body = fetch(src) ?: return@flatMap emptyList()
-            val list = runCatching { if (src.type == CatalogSources.Type.DATA_JSON) parseDataJson(body) else parseStatus(body) }.getOrNull().orEmpty()
+            val list = runCatching { if (src.type == CatalogSources.Type.DATA_JSON) parseDataJson(body, rules) else parseStatus(body, rules) }.getOrNull().orEmpty()
             if (list.isNotEmpty()) { loaded += src.label; updated = updated ?: runCatching { JSONObject(body).optString("catalog_updated_at") }.getOrNull()?.takeIf { it.isNotBlank() } }
             list
         }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val readmes = active.filter { it.type == CatalogSources.Type.README }.mapNotNull { src -> fetch(src)?.also { loaded += src.label } }
-        val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it) + parseReadmeSections(it) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
+        val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it, rules) + parseReadmeSections(it, rules) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val base = fromStatus ?: fromReadme ?: return false
         val models = readmes.map { runCatching { parseReadmeModels(it) }.getOrNull().orEmpty() }.fold(emptyMap<String, List<CatalogModel>>()) { a, m -> m + a }
         val fresh = base.map { p ->
@@ -129,7 +206,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
             p.copy(models = ms.ifEmpty { p.models }, anonymous = p.anonymous || ms.any { it.anonymous })
         }
         val before = _providers.value
-        _providers.value = merge(before, fresh)
+        _providers.value = merge(before, fresh, removed)
         updatedAt = updated ?: updatedAt
         source = loaded.distinct().joinToString(" + ")
         save()
@@ -152,77 +229,90 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         val slug = "custom-" + slug(name.ifBlank { java.net.URI(url).host ?: "endpunkt" })
         val p = CatalogProvider(slug, name.ifBlank { java.net.URI(url).host ?: slug }, url, anonymous = anonymous,
             models = ids.map { CatalogModel(it) }, source = CatalogProvider.SOURCE_USER, edited = true)
+        removed = removed - slug
         _providers.value = _providers.value.filter { it.slug != slug } + p
         save()
         return p
     }
 
     /** URL bereinigen und prüfen (https oder lokal), Modell-IDs bereinigen (mind. eine). */
-    private fun checkCustom(baseUrl: String, models: List<String>): Pair<String, List<String>> {
+    private fun checkUrl(baseUrl: String): String {
         val url = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
         require(url.startsWith("https://") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) { "URL muss mit https:// beginnen (oder lokal sein)" }
+        return url
+    }
+
+    private fun checkCustom(baseUrl: String, models: List<String>): Pair<String, List<String>> {
+        val url = checkUrl(baseUrl)
         val ids = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(ids.isNotEmpty()) { "Modell fehlt" }
         return url to ids
     }
 
     /**
-     * Eigenen Endpunkt ändern (Name, URL, Modelle, anonym). Der Slug bleibt – Key (`provider.<slug>.key`), gespeichertes
-     * Modell und Ausschlüsse gelten weiter. Nur für eigene Endpunkte (`source: user`).
+     * Beliebige Quelle ändern (Name, Basis-URL, Modelle, anonym). Der Slug bleibt – Key (`provider.<slug>.key`),
+     * gespeichertes Modell und Ausschlüsse gelten weiter; `edited` schützt die Änderung vor Live-Katalog und GitHub-Update.
+     * Modelle sind optional (leer = über `/models` erkennen); nur eigene Endpunkte brauchen mindestens eines.
      */
-    fun updateCustom(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
-        val old = _providers.value.firstOrNull { it.slug == slug && it.source == CatalogProvider.SOURCE_USER }
-            ?: throw IllegalArgumentException("Eigener Endpunkt nicht gefunden")
-        val (url, ids) = checkCustom(baseUrl, models)
-        val p = old.copy(name = name.trim().ifBlank { java.net.URI(url).host ?: slug }, baseUrl = url, anonymous = anonymous,
+    fun updateProvider(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
+        val old = _providers.value.firstOrNull { it.slug == slug } ?: throw IllegalArgumentException("Quelle nicht gefunden")
+        val url = checkUrl(baseUrl)
+        val ids = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        require(ids.isNotEmpty() || old.source != CatalogProvider.SOURCE_USER) { "Modell fehlt" }
+        val p = old.copy(name = name.trim().ifBlank { old.name }, baseUrl = url, anonymous = anonymous,
             models = ids.map { id -> old.models.firstOrNull { it.id == id } ?: CatalogModel(id) }, edited = true)
         update(slug) { p }
         return p
     }
 
-    fun remove(slug: String) { _providers.value = _providers.value.filter { it.slug != slug || it.source != CatalogProvider.SOURCE_USER }; save() }
+    /** Frühere Bezeichnung für eigene Endpunkte. */
+    fun updateCustom(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider =
+        updateProvider(slug, name, baseUrl, models, anonymous)
+
+    /** Quelle mit genau diesem Slug anlegen (z. B. vom Klon übernommen, den er nicht kennt) – als eigener Eintrag. */
+    fun addProvider(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider {
+        val s = slug(slug).takeIf { it.isNotEmpty() } ?: throw IllegalArgumentException("Slug fehlt")
+        val (url, ids) = checkCustom(baseUrl, models)
+        val p = CatalogProvider(s, name.ifBlank { s }, url, anonymous = anonymous, models = ids.map { CatalogModel(it) },
+            source = CatalogProvider.SOURCE_USER, edited = true)
+        removed = removed - s
+        _providers.value = _providers.value.filter { it.slug != s } + p
+        save()
+        return p
+    }
+
+    /** Quelle dauerhaft löschen – jede, auch Standard- und Katalog-Anbieter (bleiben gelöscht, bis „wiederherstellen“). */
+    fun remove(slug: String) {
+        val p = _providers.value.firstOrNull { it.slug == slug } ?: return
+        _providers.value = _providers.value.filter { it.slug != slug }
+        // nur Standard-/Katalog-Quellen merken (sonst kämen sie über providers.json bzw. den Live-Katalog zurück)
+        if (p.source != CatalogProvider.SOURCE_USER) removed = removed + slug
+        save()
+    }
 
     companion object {
-        const val STATUS_URL = CatalogSources.STATUS_URL
-        const val README_URL = CatalogSources.README_URL
+        val STATUS_URL get() = CatalogSources.STATUS_URL
+        val README_URL get() = CatalogSources.README_URL
+        /** Herkunftsmarke der eingebetteten Standard-Anbieter. */
+        private const val PACKAGED_MARK = "packaged"
         const val HINT = "Free-LLM-Anbieter für CLAUDiA (aus awesome-freellm-apis, beim Start aktualisiert). Bearbeitbar: \"enabled\": false " +
             "deaktiviert einen Anbieter, \"edited\": true schützt einen Eintrag vor dem Überschreiben, eigene Endpunkte mit \"source\": \"user\". " +
             "Keys gehören nicht hierher, sondern in Umgebungsvariablen (key_env) oder config.properties (provider.<slug>.key)."
 
         fun slug(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
-        /** Hugging Face Inference Providers: OpenAI-kompatibler Router (Token `hf_…`). */
+        /** Hugging Face Inference Providers: Slug (Kennung; URL und Modelle stehen in `providers.json`). */
         const val HF_SLUG = "hugging-face"
-        const val HF_URL = "https://router.huggingface.co/v1"
-        /** Andere Schreibweisen desselben Anbieters im Live-Katalog → ein Eintrag „Hugging Face“. */
-        private val HF_ALIASES = setOf("huggingface", "hugging-face-inference", "hugging-face-inference-providers", "huggingface-inference-providers",
-            "hugging-face-inference-api", "huggingface-inference-api")
-        /** Starke Open-Weights-Modelle (Standard-Auswahl, stehen in der Liste oben). */
-        val HF_MODELS = listOf(CatalogModel("Qwen/Qwen2.5-Coder-32B-Instruct", 32_768), CatalogModel("meta-llama/Llama-3.3-70B-Instruct", 131_072),
-            CatalogModel("Qwen/Qwen3-Coder-480B-A35B-Instruct", 262_144), CatalogModel("deepseek-ai/DeepSeek-V3-0324", 163_840))
-
-        /** Bekannte Umgebungsvariablen je Anbieter (zusätzlich immer `<SLUG>_API_KEY`). */
-        val KEY_ENV = mapOf(
-            "openrouter" to listOf("OPENROUTER_API_KEY"), "groq" to listOf("GROQ_API_KEY"), "google-gemini" to listOf("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-            "mistral-ai" to listOf("MISTRAL_API_KEY"), "nvidia-nim" to listOf("NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"), "cerebras" to listOf("CEREBRAS_API_KEY"),
-            "cohere" to listOf("COHERE_API_KEY", "CO_API_KEY"), "z-ai-zhipu-ai" to listOf("ZAI_API_KEY", "ZHIPUAI_API_KEY", "GLM_API_KEY"),
-            "llm7-io" to listOf("LLM7_API_KEY"), "ovhcloud-ai-endpoints" to listOf("OVH_AI_ENDPOINTS_ACCESS_TOKEN"), "grok-xai" to listOf("XAI_API_KEY"),
-            "modelscope" to listOf("MODELSCOPE_API_KEY"), "siliconflow" to listOf("SILICONFLOW_API_KEY"), "chutes-ai" to listOf("CHUTES_API_KEY"),
-            "ollama-cloud" to listOf("OLLAMA_API_KEY"), "opencode" to listOf("OPENCODE_API_KEY"), "kilo-code" to listOf("KILO_API_KEY", "KILOCODE_API_KEY"),
-            "github-models" to listOf("GITHUB_TOKEN"),
-            HF_SLUG to listOf("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_API_KEY", "HF_API_KEY"),
-        )
-
-
-        /** Für OpenAI Chat Completions abweichende Basis-URLs (der Katalog nennt teils die native API). */
-        val OPENAI_URL = mapOf(
-            "google-gemini" to "https://generativelanguage.googleapis.com/v1beta/openai",
-            "cohere" to "https://api.cohere.ai/compatibility/v1",
-            HF_SLUG to HF_URL,
-        )
-
-        /** Ohne Anmeldung nutzbar (geprüft; zusätzlich alles, wozu der Katalog „anonymous“ angibt). */
-        val ANONYMOUS = setOf("ovhcloud-ai-endpoints", "llm7-io", "kilo-code")
+        private val P get() = ProviderData.PACKAGED
+        val HF_URL: String get() = P.provider(HF_SLUG)?.baseUrl.orEmpty()
+        /** Standard-Auswahl von Hugging Face (aus `providers.json`). */
+        val HF_MODELS: List<CatalogModel> get() = P.provider(HF_SLUG)?.models.orEmpty()
+        /** Bekannte Umgebungsvariablen je Anbieter (zusätzlich immer `<SLUG>_API_KEY`) – aus `providers.json`. */
+        val KEY_ENV: Map<String, List<String>> get() = P.rules.keyEnv
+        /** Für OpenAI Chat Completions abweichende Basis-URLs – aus `providers.json`. */
+        val OPENAI_URL: Map<String, String> get() = P.rules.openAiUrl
+        /** Ohne Anmeldung nutzbar – aus `providers.json`. */
+        val ANONYMOUS: Set<String> get() = P.rules.anonymous
 
         /** Beschreibung deutet auf Nutzung ohne Key hin (z. B. „no API key required“, „answer with no key“). */
         private val NO_KEY = Regex("""(?i)\bno (api )?key\b|without (an? )?(api )?key|keyless|no account needed""")
@@ -234,7 +324,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
          * `data.json` von mnfst/awesome-free-llm-apis: `providers[]` mit `name`, `baseUrl`, `url` (Key-Seite), `description`
          * und `models[]` (`id`, `context`, `rateLimit`).
          */
-        fun parseDataJson(json: String): List<CatalogProvider> {
+        fun parseDataJson(json: String, rules: ProviderData.Rules = P.rules): List<CatalogProvider> {
             val a = JSONObject(json).getJSONArray("providers")
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
                 val name = o.optString("name").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -245,7 +335,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
                     CatalogModel(id, parseContext(mo.optString("context")), mo.optString("rateLimit").takeIf { it.isNotBlank() && it != "—" }, anon)
                 }
                 normalize(CatalogProvider(slug(name), name, url, anonymous = anon, apiKeyUrl = o.optString("url").takeIf { it.startsWith("https://") },
-                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = url.isNotEmpty()))
+                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = url.isNotEmpty()), rules)
             }
         }
 
@@ -254,7 +344,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
          * `Base URL: `…`` bzw. `OpenAI-compatible base URL: `…`` (hat Vorrang vor „Native API base URL“) und eine
          * Tabelle „Model Name | Context | Max Output | Modality | Rate Limit“.
          */
-        fun parseReadmeSections(md: String): List<CatalogProvider> {
+        fun parseReadmeSections(md: String, rules: ProviderData.Rules = P.rules): List<CatalogProvider> {
             val lines = md.lines()
             val starts = lines.indices.filter { lines[it].startsWith("### ") }
             return starts.mapIndexedNotNull { _, s ->
@@ -273,47 +363,56 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
                     CatalogModel(id, c.getOrNull(1)?.let(::parseContext), c.getOrNull(4)?.takeIf { it.isNotBlank() && it != "—" }, anon)
                 }
                 normalize(CatalogProvider(slug(name), name, base, anonymous = anon, apiKeyUrl = link?.groupValues?.get(2)?.takeIf { it.startsWith("https://") },
-                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = true))
+                    maxContext = ms.mapNotNull { it.context }.maxOrNull(), models = ms, openAi = true), rules)
             }
         }
 
-        fun envFor(slug: String): List<String> = (KEY_ENV[slug].orEmpty() + (slug.uppercase().replace('-', '_') + "_API_KEY")).distinct()
+        fun envFor(slug: String, rules: ProviderData.Rules = P.rules): List<String> =
+            (rules.keyEnv[slug].orEmpty() + (slug.uppercase().replace('-', '_') + "_API_KEY")).distinct()
 
-        private fun p(slug: String, name: String, url: String, anonymous: Boolean = false, models: List<CatalogModel> = emptyList(), keyUrl: String? = null) =
-            CatalogProvider(slug, name, url, anonymous = anonymous, keyEnv = envFor(slug), apiKeyUrl = keyUrl, models = models, source = CatalogProvider.SOURCE_BUILTIN)
+        /** Eingebettete Standard-Anbieter (`providers.json` im Paket) – wirken auch ohne Netz und ohne Cache. */
+        val DEFAULTS: List<CatalogProvider> get() = P.providers.map { it.copy(keyEnv = (it.keyEnv + envFor(it.slug)).distinct()) }
 
-        /** Eingebaute Grundausstattung – wirkt auch ohne Netz und ohne Cache; der Live-Katalog ergänzt bzw. ersetzt sie. */
-        val DEFAULTS: List<CatalogProvider> = listOf(
-            p("ovhcloud-ai-endpoints", "OVHcloud AI Endpoints", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", anonymous = true,
-                models = listOf("qwen3.8-27b", "qwen3.6-27b", "qwen3.5-9b").map { CatalogModel(it, 262_000, "2 RPM (anonymous)", anonymous = true) }),
-            p("llm7-io", "LLM7.io", "https://api.llm7.io/v1", anonymous = true, keyUrl = "https://token.llm7.io"),
-            p("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", keyUrl = "https://openrouter.ai/settings/keys"),
-            p("groq", "Groq", "https://api.groq.com/openai/v1", keyUrl = "https://console.groq.com/keys"),
-            p("google-gemini", "Google Gemini", OPENAI_URL.getValue("google-gemini"), keyUrl = "https://aistudio.google.com/app/apikey"),
-            p("mistral-ai", "Mistral AI", "https://api.mistral.ai/v1", keyUrl = "https://console.mistral.ai/api-keys"),
-            p("nvidia-nim", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", keyUrl = "https://build.nvidia.com/settings/api-keys"),
-            p("cerebras", "Cerebras", "https://api.cerebras.ai/v1", keyUrl = "https://cloud.cerebras.ai"),
-            p("cohere", "Cohere", OPENAI_URL.getValue("cohere"), keyUrl = "https://dashboard.cohere.com/api-keys"),
-            p("z-ai-zhipu-ai", "Z AI (Zhipu AI)", "https://open.bigmodel.cn/api/paas/v4", keyUrl = "https://open.bigmodel.cn/usercenter/apikeys"),
-            p(HF_SLUG, "Hugging Face", HF_URL, keyUrl = "https://huggingface.co/settings/tokens", models = HF_MODELS),
-        )
+        /** Eingebaute Anbieter ergänzen, die (noch) fehlen – außer [removed]. */
+        fun withDefaults(list: List<CatalogProvider>, removed: Set<String> = emptySet()): List<CatalogProvider> =
+            list + DEFAULTS.filter { d -> d.slug !in removed && list.none { it.slug == d.slug } }
 
-        /** Eingebaute Anbieter ergänzen, die (noch) fehlen. */
-        fun withDefaults(list: List<CatalogProvider>): List<CatalogProvider> = list + DEFAULTS.filter { d -> list.none { it.slug == d.slug } }
-
-        /** Katalog-Eintrag aufbereiten: URL für OpenAI-Chat, Key-Variablen, anonym-Kennzeichen. */
-        private fun normalize(raw: CatalogProvider): CatalogProvider {
-            val p = if (raw.slug in HF_ALIASES) raw.copy(slug = HF_SLUG, name = "Hugging Face") else raw
+        /** Katalog-Eintrag aufbereiten (nach den [rules] aus `providers.json`): Aliase, OpenAI-URL, Key-Variablen, anonym, kuratierte Modelle. */
+        private fun normalize(raw: CatalogProvider, rules: ProviderData.Rules = P.rules): CatalogProvider {
+            val target = rules.aliases.entries.firstOrNull { raw.slug in it.value }?.key
+            val p = if (target != null) raw.copy(slug = target, name = P.provider(target)?.name ?: raw.name) else raw
+            val curated = if (p.slug in rules.curatedModelsFirst) P.provider(p.slug)?.models.orEmpty() else emptyList()
             return p.copy(
-                baseUrl = OPENAI_URL[p.slug] ?: p.baseUrl,
-                keyEnv = (p.keyEnv + envFor(p.slug)).distinct(),
-                anonymous = p.anonymous || p.slug in ANONYMOUS,
-                // Hugging Face: Katalog-Modelle um die Standard-Auswahl ergänzen (sie stehen dann oben)
-                models = if (p.slug == HF_SLUG) (HF_MODELS + p.models).distinctBy { it.id.lowercase() } else p.models)
+                baseUrl = rules.openAiUrl[p.slug] ?: p.baseUrl,
+                keyEnv = (p.keyEnv + envFor(p.slug, rules)).distinct(),
+                anonymous = p.anonymous || p.slug in rules.anonymous,
+                models = if (curated.isNotEmpty()) (curated + p.models).distinctBy { it.id.lowercase() } else p.models)
+        }
+
+        /**
+         * Nachgeladene Standard-Anbieter einarbeiten: neue dazu, unbearbeitete Standard-Einträge aktualisieren (an/aus bleibt),
+         * bearbeitete/eigene behalten, gelöschte auslassen. Mit Key: nie auf einen anderen Host umstellen.
+         */
+        fun mergeDefaults(current: List<CatalogProvider>, remote: List<CatalogProvider>, removed: Set<String>,
+                          hasKey: (String) -> Boolean = { false }): Pair<List<CatalogProvider>, ReloadResult> {
+            var added = 0; var updated = 0; var kept = 0
+            fun host(u: String) = runCatching { java.net.URI(u).host?.lowercase() }.getOrNull()
+            val cur = current.associateBy { it.slug }
+            val fresh = remote.filter { it.slug !in removed }.map { r ->
+                val c = cur[r.slug]
+                when {
+                    c == null -> { added++; r }
+                    c.edited || c.source == CatalogProvider.SOURCE_USER -> { kept++; c }
+                    hasKey(r.slug) && host(c.baseUrl) != host(r.baseUrl) -> { kept++; c }
+                    else -> { if (r.copy(enabled = c.enabled) != c) updated++; r.copy(enabled = c.enabled) }
+                }
+            }
+            val rest = current.filter { c -> fresh.none { it.slug == c.slug } }
+            return (fresh + rest) to ReloadResult(true, added, updated, kept)
         }
 
         /** `status.json` → Anbieter (OpenAI-kompatibel markiert; Anbieter ohne URL bleiben drin, sind aber nicht nutzbar). */
-        fun parseStatus(json: String): List<CatalogProvider> {
+        fun parseStatus(json: String, rules: ProviderData.Rules = P.rules): List<CatalogProvider> {
             val a = JSONObject(json).getJSONArray("providers")
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
                 val name = o.optString("provider").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -321,7 +420,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
                 val openAi = protocols.any { it.contains("OpenAI", true) } && protocols.none { it.contains("not OpenAI-compatible", true) || it.contains("No public API", true) }
                 normalize(CatalogProvider(slug(o.optString("slug").ifBlank { name }), name, o.optString("base_url").trim().trimEnd('/'),
                     apiKeyUrl = o.optString("api_key_url").takeIf { it.startsWith("https://") }, maxContext = o.optInt("max_context", 0).takeIf { it > 0 },
-                    openAi = openAi, status = o.optString("status").takeIf { it.isNotBlank() }))
+                    openAi = openAi, status = o.optString("status").takeIf { it.isNotBlank() }), rules)
             }
         }
 
@@ -359,11 +458,11 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         }
 
         /** Fallback ohne `status.json`: README „Quick Reference — Base URLs & API Keys“. */
-        fun parseReadmeProviders(md: String): List<CatalogProvider> =
+        fun parseReadmeProviders(md: String, rules: ProviderData.Rules = P.rules): List<CatalogProvider> =
             tableRows(md) { it.size >= 3 && it[0] == "Provider" && it.getOrNull(1)?.startsWith("Base URL", true) == true }.mapNotNull { c ->
                 val name = c[0].takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val url = Regex("`([^`]+)`").find(c[1])?.groupValues?.get(1)?.trimEnd('/') ?: ""
-                normalize(CatalogProvider(slug(name), name, url, openAi = url.isNotEmpty()))
+                normalize(CatalogProvider(slug(name), name, url, openAi = url.isNotEmpty()), rules)
             }
 
         /**
@@ -371,19 +470,21 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
          * (`edited=true`) bleiben unverändert; `enabled` bleibt immer, wie der Nutzer es gesetzt hat; eingebaute Anbieter,
          * die im Katalog fehlen, bleiben erhalten; Katalog-Einträge, die nicht mehr im Katalog stehen, fallen weg.
          */
-        fun merge(current: List<CatalogProvider>, fresh: List<CatalogProvider>): List<CatalogProvider> {
+        fun merge(current: List<CatalogProvider>, fresh: List<CatalogProvider>, removed: Set<String> = emptySet()): List<CatalogProvider> {
             val cur = current.associateBy { it.slug }
-            val merged = fresh.map { f ->
+            val merged = fresh.filter { it.slug !in removed }.map { f ->
                 val c = cur[f.slug]
                 when {
                     c == null -> f
                     c.edited || c.source == CatalogProvider.SOURCE_USER -> c
+                    // Kosten- und Modelllisten-Kennzeichen aus providers.json bleiben erhalten (die Live-Listen kennen sie nicht)
                     else -> f.copy(enabled = c.enabled, keyEnv = (f.keyEnv + c.keyEnv).distinct(), models = f.models.ifEmpty { c.models },
-                        anonymous = f.anonymous || (c.anonymous && c.source == CatalogProvider.SOURCE_BUILTIN))
+                        anonymous = f.anonymous || (c.anonymous && c.source == CatalogProvider.SOURCE_BUILTIN),
+                        paid = c.paid || f.paid, listModels = c.listModels && f.listModels)
                 }
             }
             val kept = current.filter { c -> fresh.none { it.slug == c.slug } && (c.source != CatalogProvider.SOURCE_CATALOG || c.edited) }
-            return withDefaults(merged + kept)
+            return withDefaults(merged + kept, removed)
         }
     }
 }

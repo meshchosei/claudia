@@ -57,12 +57,14 @@ class LlmDiscovery(
             val gwHost = Provider.hostPort(gwProvider.baseUrl)
             val gateway = if (freeLlmApi()) pool.submit<Pair<List<LlmModel>?, Int?>> { freeLlmApiModels(gwKey, gwProvider) } else null
             // OpenRouter (eigene Logik: voller Chat-Katalog, kostenlose zuerst, Standard- und angepinnte Modelle hervorgehoben)
-            val orEnabled = providers.firstOrNull { it.slug == "openrouter" }?.enabled ?: true
+            // aus dem Katalog (providers.json): gelöscht oder aus = keine Abfrage, auch mit Key in der Umgebung
+            val orEntry = providers.firstOrNull { it.slug == "openrouter" && it.baseUrl.startsWith("https://") }
+            val orEnabled = orEntry?.enabled ?: false
             // Nackter Start: nur in CLAUDiA eingetragene Keys – Umgebung und Shell-Dateien (~/.bashrc …) werden nicht gelesen
             val strict = !onlineFree()
             val orKey = if (!orEnabled) null else if (strict) (configKey ?: configKeys("openrouter"))?.trim()?.takeIf { it.isNotEmpty() }
                 else openRouterKey(configKey ?: configKeys("openrouter"))
-            val orJob = orKey?.let { k -> pool.submit<List<LlmModel>?> { openRouter(k) } }
+            val orJob = orKey?.let { k -> pool.submit<List<LlmModel>?> { openRouter(k, orEntry!!) } }
             // weitere Katalog-Anbieter: mit Key, sonst anonym (wenn möglich)
             val free = onlineFree()
             val others = providers.filter { it.usable && it.slug != "openrouter" }.mapNotNull { p ->
@@ -116,14 +118,17 @@ class LlmDiscovery(
     /** Modelle eines Katalog-Anbieters über `/models` (mit Key oder anonym); ohne Liste die Modelle aus dem Katalog. */
     fun providerModels(p: CatalogProvider, key: String?): List<LlmModel>? {
         val provider = Provider(p.slug, p.name, p.baseUrl)
+        val free = !p.paid
+        // Anbieter ohne kompatible Modellliste (listModels=false, z. B. Anthropic): die Modelle aus providers.json
+        if (!p.listModels) return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true, free = free) }.ifEmpty { null }
         val headers = key?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
         val r = http.get("${p.baseUrl}/models", headers, timeoutMs = 8000)
-        val listed = r?.takeIf { it.status == 200 }?.let { runCatching { parseModelList(it.body, provider, p.models, anonymous = key == null) }.getOrNull() }
+        val listed = r?.takeIf { it.status == 200 }?.let { runCatching { parseModelList(it.body, provider, p.models, anonymous = key == null, free = free) }.getOrNull() }
         if (!listed.isNullOrEmpty()) return listed
         // Anbieter ohne (lesbare) Modellliste: Katalog-Modelle, aber nur wenn er überhaupt antwortet
         if (r == null || p.models.isEmpty()) return null
         if (r.status == 401 || r.status == 403) return null
-        return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true) }
+        return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true, free = free) }
     }
 
     /** Modelle des lokalen freellmapi-Gateways: (Liste oder null, HTTP-Status falls abgelehnt). */
@@ -172,9 +177,11 @@ class LlmDiscovery(
             ?: rcFiles.firstNotNullOfOrNull(::openRouterToken)
     }
 
-    fun openRouter(key: String): List<LlmModel>? {
-        val r = http.get("https://openrouter.ai/api/v1/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
-        return runCatching { parseOpenRouter(r.body, openRouterPinned()) }.getOrNull()
+    /** Voller OpenRouter-Katalog über `<base_url>/models` des Katalog-Eintrags (Standard `https://openrouter.ai/api/v1`). */
+    fun openRouter(key: String, entry: CatalogProvider? = catalog().firstOrNull { it.slug == "openrouter" }): List<LlmModel>? {
+        val base = entry?.baseUrl?.takeIf { it.startsWith("https://") } ?: return null
+        val r = http.get("$base/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
+        return runCatching { parseOpenRouter(r.body, openRouterPinned(), Provider.openRouter(base, entry.name)) }.getOrNull()
     }
 
     companion object {
@@ -196,8 +203,9 @@ class LlmDiscovery(
         /** Chat-Modelle, die erfahrungsgemäß kein Tool-Calling können. */
         private val NO_TOOLS = Regex("""(?i)olala|gemma-?[23]\b|nemo-instruct|mixtral-8x7b|\bvl\b""")
 
-        fun model(p: Provider, id: String, tools: Boolean?, vision: Boolean?, reasoning: Boolean?, ctx: Int?, anonymous: Boolean, preferred: Boolean = false) =
-            LlmModel(p, id, free = true, tools = tools ?: !NO_TOOLS.containsMatchIn(id), contextLength = ctx, anonymous = anonymous,
+        fun model(p: Provider, id: String, tools: Boolean?, vision: Boolean?, reasoning: Boolean?, ctx: Int?, anonymous: Boolean, preferred: Boolean = false,
+                  free: Boolean = true) =
+            LlmModel(p, id, free = free, tools = tools ?: !NO_TOOLS.containsMatchIn(id), contextLength = ctx, anonymous = anonymous,
                 reasoning = reasoning ?: LlmModel.guessReasoning(id), vision = vision ?: LlmModel.guessVision(id), preferred = preferred)
 
         /**
@@ -221,7 +229,7 @@ class LlmDiscovery(
             }
         }
 
-        fun parseModelList(body: String, p: Provider, catalog: List<CatalogModel>, anonymous: Boolean, max: Int = 25): List<LlmModel> {
+        fun parseModelList(body: String, p: Provider, catalog: List<CatalogModel>, anonymous: Boolean, max: Int = 25, free: Boolean = true): List<LlmModel> {
             val root = body.trim()
             val a = if (root.startsWith("[")) JSONArray(root) else JSONObject(root).let { it.optJSONArray("data") ?: it.optJSONArray("models") ?: JSONArray() }
             val best = catalog.map { it.id.removePrefix("models/").lowercase() }
@@ -251,7 +259,7 @@ class LlmDiscovery(
                     ?: o.optInt("context_window", 0).takeIf { it > 0 }
                     ?: live.maxOfOrNull { it.optInt("context_length", 0) }?.takeIf { it > 0 }
                     ?: catalog.firstOrNull { it.id.equals(id, true) }?.context
-                model(p, id, tools, vision, reasoning, ctx, anonymous, preferred = id.lowercase() in best)
+                model(p, id, tools, vision, reasoning, ctx, anonymous, preferred = id.lowercase() in best, free = free)
             }.distinctBy { it.id }
             // Katalog-Empfehlungen in Katalog-Reihenfolge zuerst
             return (out.filter { it.preferred }.sortedBy { best.indexOf(it.id.lowercase()) } + out.filterNot { it.preferred }).take(max)
@@ -285,7 +293,7 @@ class LlmDiscovery(
          * Embedding-Endpunkte (Ausgabe ohne Text, Name wie `…-image`, `…-audio`, `…embed…`) fallen weg. Angepinnte IDs,
          * die der Katalog (noch) nicht kennt, werden trotzdem angeboten.
          */
-        fun parseOpenRouter(body: String, pinned: List<String> = emptyList()): List<LlmModel> {
+        fun parseOpenRouter(body: String, pinned: List<String> = emptyList(), provider: Provider = Provider.OPENROUTER): List<LlmModel> {
             val a = JSONObject(body).getJSONArray("data")
             fun strings(arr: JSONArray?) = arr?.let { m -> (0 until m.length()).map { m.optString(it) } }
             val pins = pinned.mapNotNull(::normalizeOpenRouterId).distinct()
@@ -300,7 +308,7 @@ class LlmDiscovery(
                 val sp = strings(o.optJSONArray("supported_parameters"))
                 // Tool-Calling nur, wenn OpenRouter es ausdrücklich meldet (`supported_parameters` enthält "tools")
                 val tools = sp != null && "tools" in sp
-                LlmModel(Provider.OPENROUTER, id, o.optString("name", id), free = free, tools = tools,
+                LlmModel(provider, id, o.optString("name", id), free = free, tools = tools,
                     contextLength = o.optInt("context_length", 0).takeIf { it > 0 },
                     reasoning = (sp != null && ("reasoning" in sp || "include_reasoning" in sp)) || LlmModel.guessReasoning(id),
                     vision = inMods?.let { "image" in it } ?: LlmModel.guessVision(id), preferred = id in pins)
@@ -315,7 +323,7 @@ class LlmDiscovery(
                 .sortedWith(compareByDescending<LlmModel> { it.tools }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.id })
             // angepinnt, aber nicht im Katalog: trotzdem anbieten (Tools angenommen – OpenRouter meldet sonst einen Fehler)
             val known = all.map { it.id }.toSet()
-            val unknown = pins.filter { it !in known }.map { LlmModel(Provider.OPENROUTER, it, free = it.endsWith(":free"), tools = true, preferred = true,
+            val unknown = pins.filter { it !in known }.map { LlmModel(provider, it, free = it.endsWith(":free"), tools = true, preferred = true,
                 reasoning = LlmModel.guessReasoning(it), vision = LlmModel.guessVision(it)) }
             return free + std + pinnedPaid + unknown + rest
         }

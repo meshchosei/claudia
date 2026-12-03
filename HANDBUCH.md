@@ -297,8 +297,21 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
    hinzufügen“** jede ID dauerhaft an (`openrouter_pinned` in `config.properties`, × löst sie wieder) – auch Modelle, die der
    Katalog noch nicht kennt. Kostenpflichtige Modelle werden nie automatisch als Ausweichmodell gewählt.
 4. **Anonym ohne Key:** OVHcloud AI Endpoints, LLM7.io, Kilo Code – CLAUDiA antwortet damit auch ganz ohne Key.
-5. **Free-LLM-Katalog:** aus awesome-freellm-apis und mnfst/awesome-free-llm-apis, als bearbeitbare Kopie in
-   `~/.config/claudia/providers.json`. Jeder Anbieter mit Key wird automatisch genutzt: Umgebung (`GROQ_API_KEY`,
+5. **Anbieter aus `providers.json` + Free-LLM-Katalog:** Kein Online-Anbieter ist im Programmcode verdrahtet. Alle
+   Standard-Quellen (OpenRouter, Groq, Mistral, Hugging Face, Anthropic, OpenAI, Google Gemini, NVIDIA, Cerebras, Cohere,
+   Z AI, die anonymen OVHcloud und LLM7) samt Basis-URL, Key-Variablen, Modell-Auswahl und Katalog-Quellen stehen in der
+   Datendatei `providers.json` (Repository-Root, eingebettet im Paket). Beim ersten Start wird daraus
+   `~/.config/claudia/providers.json` (Rechte 0600). Beim Katalog-Refresh (Start mit freien Online-Quellen, ↻ nach
+   Quellen-Änderung) und mit dem Knopf **„Quellen von GitHub nachladen“** holt CLAUDiA die aktuelle Fassung von
+   `https://raw.githubusercontent.com/meshchosei/claudia/main/providers.json`: neue Standard-Quellen kommen dazu,
+   unbearbeitete werden aktualisiert; **Keys, bearbeitete, selbst angelegte und gelöschte Quellen sowie an/aus bleiben**.
+   Hat eine Quelle einen Key, wird ihre Basis-URL beim Nachladen nie auf einen anderen Host umgestellt. Abschalten bzw.
+   eigene Adresse: `providers_url=off` bzw. `providers_url=https://…` in `config.properties`. **Jede** Quelle hat unter
+   *Einstellungen → Modelle & Katalog → ANBIETER* die Knöpfe **Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs)
+   und **Löschen**; gelöschte Standard-Quellen kommen erst über **„Gelöschte Standard-Quellen wiederherstellen“** zurück.
+   OpenAI und Anthropic (`"paid": true`) sind kostenpflichtig und nie automatisches Ausweichmodell; Anthropic nutzt die
+   OpenAI-kompatible Schnittstelle mit den Modellen aus der Datei (`"list_models": false`). Zusätzlich lädt CLAUDiA die
+   freien Listen awesome-freellm-apis und mnfst/awesome-free-llm-apis in dieselbe lokale Datei. Jeder Anbieter mit Key wird automatisch genutzt: Umgebung (`GROQ_API_KEY`,
    `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, `CEREBRAS_API_KEY`, `COHERE_API_KEY`, `ZAI_API_KEY`, allgemein
    `<ANBIETER>_API_KEY`), Shell-Dateien oder „Einstellungen → Modelle & Katalog → ANBIETER“ (`provider.<slug>.key`).
 6. **Hugging Face Inference Providers** (`https://router.huggingface.co/v1`): Token `hf_…` unter ANBIETER oder als
@@ -692,7 +705,7 @@ sudo systemctl enable --now claudia-headless
 | `~/.config/claudia/commands/` | eigene /befehle (global) |
 | `<Arbeitsordner>/.claudia/commands/` | eigene /befehle (Projekt) |
 | `~/.config/claudia/memory.md`, `<Arbeitsordner>/.claudia/memory.md` | Gedächtnis |
-| `~/.config/claudia/providers.json` | Free-LLM-Katalog (bearbeitbar) |
+| `~/.config/claudia/providers.json` | Anbieter (aus `providers.json` des Pakets/GitHub + Free-LLM-Katalog, bearbeitbar, 0600) |
 | `~/.config/claudia/catalog_sources.txt` | Katalog-Quellen |
 | `~/.config/claudia/cli_backends.txt` | CLI-Programme als Modelle |
 | `~/.config/claudia/excluded_models.txt` | ausgeschlossene Modelle |

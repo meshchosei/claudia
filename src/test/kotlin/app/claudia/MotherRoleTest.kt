@@ -461,12 +461,26 @@ class MotherRoleTest {
     /** Klon übernimmt Anbieter, die er nicht kennt (z. B. Anthropic aus den Katalog-Quellen der Mutter), als eigenen Endpunkt. */
     @Test fun cloneAcceptsUnknownProviderAsEndpointAndResolvesModelByProvider() {
         val clone = securedCloneWithModels()
-        val (r, err) = mcp(clone, CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "anthropic").put("key", "sk-ant-" + "a".repeat(30))
-            .put("name", "Anthropic").put("url", "https://api.anthropic.com/v1").put("models", org.json.JSONArray(listOf("claude-x", "claude-y"))))
+        // unbekannte Quelle der Mutter → auf dem Klon mit demselben Slug (Modell-Schlüssel „acme-ai:…“ passen dann direkt)
+        val (r, err) = mcp(clone, CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "acme-ai").put("key", "sk-acme-" + "a".repeat(30))
+            .put("name", "Acme AI").put("url", "https://api.acme.example/v1").put("models", org.json.JSONArray(listOf("acme-x", "acme-y"))))
         assertFalse(r.toString(), err)
-        val p = clone.catalog.providers.value.single { it.slug == "custom-anthropic" }
-        assertEquals(listOf("claude-x", "claude-y"), p.models.map { it.id })
-        assertEquals("sk-ant-" + "a".repeat(30), clone.config["provider.custom-anthropic.key"])
+        val p = clone.catalog.providers.value.single { it.slug == "acme-ai" }
+        assertEquals(listOf("acme-x", "acme-y"), p.models.map { it.id })
+        assertEquals("sk-acme-" + "a".repeat(30), clone.config["provider.acme-ai.key"])
+        // bekannte Standard-Quelle (Anthropic aus providers.json): Key gesetzt, Modelle ohne /models direkt aus den Daten, kostenpflichtig
+        val (r2, err2) = mcp(clone, CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "anthropic").put("key", "sk-ant-" + "b".repeat(30))
+            .put("name", "Anthropic").put("url", "https://api.anthropic.com/v1").put("models", org.json.JSONArray(listOf("claude-opus-5-5"))))
+        assertFalse(r2.toString(), err2)
+        assertFalse("unverändert → nicht als bearbeitet markiert", clone.catalog.providers.value.single { it.slug == "anthropic" }.edited)
+        val claude = clone.models.value.single { it.key == "anthropic:claude-opus-5-5" }
+        assertFalse(claude.free)
+        // auf der Mutter bearbeitete Quelle (andere URL) → der Klon übernimmt dieselbe Fassung
+        val (r3, err3) = mcp(clone, CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "groq").put("key", "gsk_" + "c".repeat(40))
+            .put("name", "Groq EU").put("url", "https://eu.groq.example/openai/v1").put("edited", true).put("models", org.json.JSONArray(listOf("llama-eu"))))
+        assertFalse(r3.toString(), err3)
+        val g = clone.catalog.providers.value.single { it.slug == "groq" }
+        assertEquals("https://eu.groq.example/openai/v1", g.baseUrl); assertEquals(listOf("llama-eu"), g.models.map { it.id }); assertTrue(g.edited)
     }
 
     /** Klon lehnt Schreibzugriffe ab (schreibgeschützt / keine Freigabe) → klare Meldung, nichts übernommen. */

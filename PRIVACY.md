@@ -25,6 +25,7 @@ You can inspect, back up or delete these folders at any time.
 | **Local CLIs** (command-line tools you configured) | when you pick a CLI model | the CLI decides where it sends data – cloud CLIs send the prompt to their vendor |
 | **Online AI providers** (OpenRouter, Groq, Hugging Face, Mistral, Google, NVIDIA, Cerebras, Cohere, OVHcloud, llm7 and others) | only if you **enter your own key** or enable **"Use free online sources" / the starter setup** | model lists are fetched; **prompts** go only to the currently active online model (see below) |
 | **Free LLM catalog** (`raw.githubusercontent.com`: `open-free-llm-api/awesome-freellm-apis`, `mnfst/awesome-free-llm-apis`) | only with free online sources enabled | plain download of public lists |
+| **Default providers** (`raw.githubusercontent.com/meshchosei/claudia/main/providers.json`) | on catalog refresh (only with free online sources enabled) and on "Reload sources from GitHub" | plain download of a public file; no keys or settings are sent. Disable: `providers_url=off` in `config.properties` |
 | **Your own clones** (LAN, SSH tunnel, remote) | when you add or connect them | tasks and admin calls directly between your devices |
 | **LAN announcement** (UDP broadcast, port 47930) | only in LAN mode ("Reachable in LAN") or for the headless service | instance id, host name, port, active model name and status – only within your own network |
 | **`fetch_url`** | when CLAUDiA should fetch a web page and you approve it | a normal HTTP request for that page |

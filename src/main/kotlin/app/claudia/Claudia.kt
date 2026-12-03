@@ -135,7 +135,13 @@ class Claudia(
     val keySources: StateFlow<Map<String, String>> = _keySources
 
     /** Free-LLM-Katalog (awesome-freellm-apis) mit bearbeitbarer Kopie in `providers.json`. */
-    val catalog = app.claudia.llm.FreeCatalog(File(config.dir, "providers.json"), http)
+    val catalog = app.claudia.llm.FreeCatalog(File(config.dir, "providers.json"), http,
+        // providers_url in config.properties: eigene Adresse, „off“ = nie nachladen, fehlt = update_url aus providers.json
+        updateUrl = { when (val u = config["providers_url"]?.trim()) { null, "" -> app.claudia.llm.ProviderData.PACKAGED.updateUrl; "off" -> null; else -> u } })
+
+    /** Hat dieser Anbieter einen Key (Konfiguration, Umgebung, Shell)? Schützt seine Basis-URL beim Nachladen von GitHub. */
+    private fun hasProviderKey(slug: String): Boolean = config["provider.$slug.key"] != null || llmKeys.containsKey(slug) ||
+        (slug == "openrouter" && (config["openrouter_api_key"] != null || llmKeys.containsKey(app.claudia.llm.Provider.OPENROUTER.name)))
     /** Lokale CLI-Programme als Backends (`cli_backends.txt`, im UI bearbeitbar). */
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
@@ -419,7 +425,7 @@ class Claudia(
             discoverModels()                                   // sofort mit Cache bzw. eingebauten Anbietern
             if (gui) checkStarter()                            // Erststart ohne Online-Keys → Starter-Paket anbieten
             // Live-Katalog im Hintergrund (nur mit freien Online-Quellen oder eigenem Key); neue/geänderte Anbieter → erneut erkennen
-            if (config.onlineSources && withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }) {
+            if (config.onlineSources && withContext(Dispatchers.IO) { runCatching { catalog.refresh(::hasProviderKey) }.getOrDefault(false) }) {
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Free-LLM-Katalog aktualisiert: {0} nutzbare Anbieter", catalog.list().count { it.usable }) +
                     (catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: ""))
                 discoverModels()
@@ -696,7 +702,7 @@ class Claudia(
         if (errors.isNotEmpty()) return errors
         history.add(HistoryEvent.Kind.SYSTEM, tr("Katalog-Quellen gespeichert: {0} aktiv", catalog.sources.enabled().size))
         scope.launch {
-            val changed = withContext(Dispatchers.IO) { runCatching { catalog.refresh() }.getOrDefault(false) }
+            val changed = withContext(Dispatchers.IO) { runCatching { catalog.refresh(::hasProviderKey) }.getOrDefault(false) }
             if (!changed && catalog.sources.enabled().isNotEmpty() && catalog.source.isBlank())
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Katalog-Quellen nicht erreichbar – CLAUDiA nutzt Cache, eigene Endpunkte, Ollama und lokale CLIs."))
             discoverModels()
@@ -754,7 +760,7 @@ class Claudia(
         _starterOffer.value = false
         history.add(HistoryEvent.Kind.SYSTEM, tr("Starter-Setup geladen: freie Quellen aktiv, {0} Ausschluss-Muster, /befehle {1}",
             StarterPack.EXCLUDE_PATTERNS.size, slash.list().joinToString(" ") { "/" + it.name }))
-        scope.launch { runCatching { catalog.refresh() }; discoverModels() }
+        scope.launch { runCatching { catalog.refresh(::hasProviderKey) }; discoverModels() }
         return done
     }
 
@@ -941,7 +947,7 @@ class Claudia(
         config.onlineSources = on
         history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("Freie Online-Quellen an – anonyme Anbieter und Live-Katalog werden geladen")
             else tr("Freie Online-Quellen aus – nur lokale LLMs und Anbieter mit eigenem Key"))
-        scope.launch { if (on) runCatching { withContext(Dispatchers.IO) { catalog.refresh() } }; discoverModels() }
+        scope.launch { if (on) runCatching { withContext(Dispatchers.IO) { catalog.refresh(::hasProviderKey) } }; discoverModels() }
     }
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell; mehrere Modell-IDs durch Komma getrennt). */
@@ -953,29 +959,59 @@ class Claudia(
     }
 
     /**
-     * Eigenen Endpunkt bearbeiten: Name, Basis-URL, Modelle (Komma/Zeilen) und Key. [key] leer = Key unverändert,
-     * [removeKey] = Key löschen. Der Slug bleibt, damit Key und gespeichertes Modell weiter passen.
+     * Beliebige Online-Quelle bearbeiten (Standard-, Katalog- oder eigene): Name, Basis-URL, Modelle (Komma/Zeilen, optional)
+     * und Key. [key] leer = Key unverändert, [removeKey] = Key löschen. Der Slug bleibt, damit Key und gespeichertes Modell passen.
      */
-    fun updateCustomEndpoint(slug: String, name: String, url: String, key: String, models: String, removeKey: Boolean = false) {
+    fun updateProviderEntry(slug: String, name: String, url: String, key: String, models: String, removeKey: Boolean = false) {
         val newKey = key.trim()
-        val hasKey = when { newKey.isNotEmpty() -> true; removeKey -> false; else -> config["provider.$slug.key"] != null }
-        val p = catalog.updateCustom(slug, name, url, splitModelIds(models), anonymous = !hasKey)
-        if (newKey.isNotEmpty()) config["provider.$slug.key"] = newKey else if (removeKey) config["provider.$slug.key"] = null
+        val old = catalog.providers.value.firstOrNull { it.slug == slug } ?: throw IllegalArgumentException("Quelle nicht gefunden")
+        val hasKey = when { newKey.isNotEmpty() -> true; removeKey -> false; else -> hasProviderKey(slug) }
+        // anonym bleibt, wer es war und keinen Key bekommt; eigene Endpunkte ohne Key sind anonym
+        val anonymous = !hasKey && (old.anonymous || old.source == app.claudia.llm.CatalogProvider.SOURCE_USER)
+        val p = catalog.updateProvider(slug, name, url, splitModelIds(models), anonymous)
+        if (newKey.isNotEmpty()) storeProviderKey(slug, newKey) else if (removeKey) storeProviderKey(slug, "")
         fallback.forgetDead()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ geändert ({1}, Modelle: {2})", p.name, p.baseUrl, p.models.joinToString { it.id }))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Quelle „{0}“ geändert ({1}, Modelle: {2})", p.name, p.baseUrl,
+            p.models.joinToString { it.id }.ifEmpty { tr("automatisch") }))
         scope.launch { discoverModels() }
     }
 
-    /** Eigenen Endpunkt dauerhaft löschen: aus `providers.json`, Key aus `config.properties`, Modelle sofort aus dem Dropdown. */
-    fun removeCustomEndpoint(slug: String) {
-        val p = catalog.providers.value.firstOrNull { it.slug == slug && it.source == app.claudia.llm.CatalogProvider.SOURCE_USER } ?: return
+    /** Frühere Bezeichnung (eigene Endpunkte). */
+    fun updateCustomEndpoint(slug: String, name: String, url: String, key: String, models: String, removeKey: Boolean = false) =
+        updateProviderEntry(slug, name, url, key, models, removeKey)
+
+    /** Beliebige Online-Quelle dauerhaft löschen: aus `providers.json` (bleibt gelöscht), Key aus `config.properties`, Modelle sofort aus dem Dropdown. */
+    fun removeProviderEntry(slug: String) {
+        val p = catalog.providers.value.firstOrNull { it.slug == slug } ?: return
         catalog.remove(slug)
         config["provider.$slug.key"] = null
-        _models.value = _models.value.filter { !it.provider.name.equals(slug, true) }
-        if (_model.value?.provider?.name.equals(slug, true)) _model.value = null
+        if (slug == "openrouter") config["openrouter_api_key"] = null
+        val modelName = if (slug == "openrouter") app.claudia.llm.Provider.OPENROUTER.name else slug
+        _models.value = _models.value.filter { !it.provider.name.equals(modelName, true) }
+        if (_model.value?.provider?.name.equals(modelName, true)) _model.value = null
         refreshExcluded()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ gelöscht", p.name))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Quelle „{0}“ gelöscht", p.name))
         scope.launch { discoverModels() }
+    }
+
+    /** Frühere Bezeichnung (eigene Endpunkte). */
+    fun removeCustomEndpoint(slug: String) = removeProviderEntry(slug)
+
+    /** „Quellen von GitHub nachladen“: aktuelle providers.json holen, einarbeiten (lokale Anpassungen bleiben), Modelle neu erkennen. */
+    suspend fun reloadProvidersFromGitHub(): app.claudia.llm.FreeCatalog.ReloadResult {
+        val r = withContext(Dispatchers.IO) { runCatching { catalog.reloadDefaults(::hasProviderKey) }.getOrElse { app.claudia.llm.FreeCatalog.ReloadResult(false, error = it.message) } }
+        history.add(HistoryEvent.Kind.SYSTEM, if (r.ok) tr("Quellen von GitHub nachgeladen: {0} neu, {1} aktualisiert, {2} eigene/bearbeitete behalten", r.added, r.updated, r.kept)
+            else tr("Quellen nicht nachgeladen: {0}", tr(r.error ?: "unbekannter Fehler")))
+        if (r.ok) discoverModels()
+        return r
+    }
+
+    /** Gelöschte Standard-Quellen zurückholen. */
+    fun restoreDefaultProviders(): Int {
+        val n = catalog.restoreDefaults()
+        history.add(HistoryEvent.Kind.SYSTEM, tr("{0} Standard-Quelle(n) wiederhergestellt", n))
+        scope.launch { discoverModels() }
+        return n
     }
 
     private fun splitModelIds(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -1668,11 +1704,9 @@ class Claudia(
                 p.slug.startsWith("custom-") && p.models.isNotEmpty() -> out += JSONObject().put("providerId", "custom").put("key", k ?: "")
                     .put("name", p.name).put("url", p.baseUrl).put("model", p.models.first().id).put("models", models)
                 k == null -> continue
-                // eingebaute Anbieter kennt jeder Klon
-                p.source == app.claudia.llm.CatalogProvider.SOURCE_BUILTIN -> out += JSONObject().put("providerId", p.slug).put("key", k).put("name", p.name)
-                // Anbieter aus Katalog-Quellen/eigenen Einträgen (z. B. Anthropic, OpenAI): mit URL und Modellen, falls der Klon sie nicht kennt
+                // generisch: jede Quelle aus providers.json mit Key – samt Name, Basis-URL und Modellliste (der Klon gleicht ab)
                 else -> out += JSONObject().put("providerId", p.slug).put("key", k).put("name", p.name).put("url", p.baseUrl).put("models", models)
-                    .apply { p.models.firstOrNull()?.let { put("model", it.id) } }
+                    .put("edited", p.edited).apply { p.models.firstOrNull()?.let { put("model", it.id) } }
             }
             covered += p.slug
         }
@@ -1798,8 +1832,9 @@ class Claudia(
     private fun setProviderKeyRemote(a: JSONObject): JSONObject {
         val key = a.optString("key").trim()
         val id = providerSlug(a.optString("providerId"))
-        // unbekannter Anbieter mit URL (z. B. Anthropic/OpenAI aus den Katalog-Quellen der Mutter) → als eigener Endpunkt anlegen
-        val asEndpoint = id == "custom" || (catalog.providers.value.none { it.slug == id } && a.optString("url").isNotBlank())
+        // eigener Endpunkt der Mutter (`custom`) bzw. unbekannte Quelle mit URL → mit demselben Slug anlegen
+        val known = catalog.providers.value.firstOrNull { it.slug == id }
+        val asEndpoint = id == "custom" || (known == null && a.optString("url").isNotBlank())
         require((asEndpoint && key.isEmpty()) || (key.length in 8..512 && key.none { it.isWhitespace() })) { "key: 8–512 Zeichen ohne Leerzeichen" }
         if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, tr("Anbieter-Key setzen: {0}", id), critical = true))) error("abgelehnt (keine Freigabe)")
         val slug = if (asEndpoint) {
@@ -1807,8 +1842,16 @@ class Claudia(
             val models = (a.optJSONArray("models")?.let { m -> (0 until m.length()).map { m.optString(it) } }.orEmpty() + a.optString("model")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             require(url.startsWith("http://") || url.startsWith("https://")) { "url: http(s)-Adresse des eigenen Endpunkts" }
             require(models.isNotEmpty()) { "model: Modell-ID des eigenen Endpunkts" }
-            catalog.addCustom(a.optString("name").trim().ifEmpty { if (id == "custom") "Eigener Endpunkt" else id }, url, models, anonymous = key.isEmpty()).slug
-        } else id
+            if (id == "custom") catalog.addCustom(a.optString("name").trim().ifEmpty { "Eigener Endpunkt" }, url, models, anonymous = key.isEmpty()).slug
+            else catalog.addProvider(id, a.optString("name").trim().ifEmpty { id }, url, models, anonymous = key.isEmpty()).slug
+        } else {
+            // bekannte Quelle: hat die Mutter sie bearbeitet (andere URL/Modelle), dieselbe Fassung übernehmen
+            val url = a.optString("url").trim()
+            val models = a.optJSONArray("models")?.let { m -> (0 until m.length()).map { m.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty()
+            if (known != null && url.startsWith("https://") && (url.trimEnd('/') != known.baseUrl || (a.optBoolean("edited") && models != known.models.map { it.id })))
+                catalog.updateProvider(id, a.optString("name").trim().ifEmpty { known.name }, url, models.ifEmpty { known.models.map { it.id } }, anonymous = false)
+            id
+        }
         if (a.optBoolean("refresh", true)) applyProviderKey(slug, key) else storeProviderKey(slug, key)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Anbieter-Key für {0} per Fernverwaltung gesetzt", slug))
         return JSONObject().put("ok", true).put("providerId", slug).put("models", _models.value.size)

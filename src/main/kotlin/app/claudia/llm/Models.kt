@@ -12,7 +12,9 @@ data class Provider(val name: String, val label: String, val baseUrl: String, va
         val OLLAMA = Provider("OLLAMA", "Ollama (lokal)", "http://127.0.0.1:11434/v1", local = true)
         val LMSTUDIO = Provider("LMSTUDIO", "LM Studio (lokal)", "http://127.0.0.1:1234/v1", local = true)
         val LLAMACPP = Provider("LLAMACPP", "llama.cpp (lokal)", "http://127.0.0.1:8080/v1", local = true)
-        val OPENROUTER = Provider("OPENROUTER", "OpenRouter", "https://openrouter.ai/api/v1")
+        /** OpenRouter (Kennung `OPENROUTER`); Basis-URL aus `providers.json` – beim Erkennen gilt die des lokalen Katalogs ([openRouter]). */
+        val OPENROUTER: Provider get() = openRouter(ProviderData.PACKAGED.provider("openrouter")?.baseUrl.orEmpty())
+        fun openRouter(baseUrl: String, label: String = "OpenRouter") = Provider("OPENROUTER", label, baseUrl.trimEnd('/'))
         /** freellmapi-Gateway (Router über viele kostenlose Anbieter) – nur bei eingeschaltetem Schalter abgefragt. */
         const val FREELLMAPI_NAME = "FREELLMAPI"
         const val FREELLMAPI_DEFAULT_URL = "http://127.0.0.1:3001/v1"
@@ -54,7 +56,7 @@ enum class Tier(val title: String) {
     KEY_TOOLS("KOSTENLOS MIT KEY · TOOLS & CODING"),
     ANONYMOUS("ANONYM · OHNE ANMELDUNG"),
     FREE_OTHER("WEITERE KOSTENLOSE"),
-    PAID("OPENROUTER · STANDARD (kostenpflichtig)"),
+    PAID("KOSTENPFLICHTIG (OpenRouter, OpenAI, Anthropic …)"),
 }
 
 data class LlmModel(
@@ -62,7 +64,7 @@ data class LlmModel(
     val id: String,
     val name: String = id,
     /** Kostenlos (lokal, OpenRouter `:free`, Free-Tier eines Katalog-Anbieters). */
-    val free: Boolean = provider != Provider.OPENROUTER,
+    val free: Boolean = provider.name != "OPENROUTER",
     /** Unterstützt Tool-Calling (bei lokalen Modellen unbekannt → true angenommen). */
     val tools: Boolean = true,
     val contextLength: Int? = null,

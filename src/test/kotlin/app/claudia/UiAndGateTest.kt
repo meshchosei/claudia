@@ -83,6 +83,6 @@ class UiAndGateTest {
 
     @Test fun modelBarGroups() {
         val g = ModelGroups(listOf(LlmModel(Provider.OPENROUTER, "x:free", free = true), LlmModel(Provider.OLLAMA, "a"), LlmModel(Provider.OPENROUTER, "openai/gpt-4o-mini", free = false)))
-        assertEquals(listOf("LOKAL", "KOSTENLOS MIT KEY · TOOLS & CODING", "OPENROUTER · STANDARD (kostenpflichtig)"), g.map { it.first })
+        assertEquals(listOf("LOKAL", "KOSTENLOS MIT KEY · TOOLS & CODING", "KOSTENPFLICHTIG (OpenRouter, OpenAI, Anthropic …)"), g.map { it.first })
     }
 }

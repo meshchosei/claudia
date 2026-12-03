@@ -38,22 +38,20 @@ class CatalogSources(val file: File) {
     private fun write(t: String) { file.parentFile?.mkdirs(); file.writeText(t) }
 
     companion object {
-        const val STATUS_URL = "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/status.json"
-        const val README_URL = "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/README.md"
-        const val MNFST_DATA_URL = "https://raw.githubusercontent.com/mnfst/awesome-free-llm-apis/main/data.json"
-        const val MNFST_README_URL = "https://raw.githubusercontent.com/mnfst/awesome-free-llm-apis/main/README.md"
+        private val P get() = ProviderData.PACKAGED
+        /** Standard-Quellen – alle aus `providers.json` (`catalog_sources`), nicht aus dem Code. */
+        val STATUS_URL: String get() = P.source("status").orEmpty()
+        val README_URL: String get() = P.source("readme").orEmpty()
+        val MNFST_DATA_URL: String get() = P.source("mnfst-data").orEmpty()
+        val MNFST_README_URL: String get() = P.source("mnfst-readme").orEmpty()
 
-        val DEFAULT_TEXT = """
+        val DEFAULT_TEXT: String get() = """
             # CLAUDiA – Quellen des Free-LLM-Katalogs (eine je Zeile: <typ> <url>)
             # typ: status = JSON im Format von awesome-freellm-apis/status.json · data-json = JSON im Format von mnfst/awesome-free-llm-apis/data.json
             #      readme = Markdown (Tabelle „Base URLs & API Keys“ oder Abschnitte „### Anbieter“ + „Base URL: …“ + Modelltabelle)
             # URL: https://… oder lokale Datei file:///pfad/datei.json
             # Abschalten: Zeile mit # auskommentieren. Eigene Quellen einfach ergänzen. Ohne Quelle/offline: Cache providers.json.
-            status $STATUS_URL
-            readme $README_URL
-            data-json $MNFST_DATA_URL
-            # readme $MNFST_README_URL
-        """.trimIndent() + "\n"
+        """.trimIndent() + "\n" + P.catalogSources.joinToString("") { (if (it.enabled) "" else "# ") + "${it.type} ${it.url}\n" }
 
         private val LINE = Regex("""^\s*(#\s*)?(status|readme|data-json)\s+(\S+)\s*$""", RegexOption.IGNORE_CASE)
 

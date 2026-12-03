@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "_hinweis": "Standard-Anbieter von CLAUDiA – reine Daten, kein Code. Wird ins Paket eingebettet, beim ersten Start nach ~/.config/claudia/providers.json (0600) übernommen und beim Katalog-Refresh bzw. per „Quellen von GitHub nachladen“ von update_url aktualisiert. Lokale Keys, bearbeitete und selbst angelegte Quellen sowie gelöschte Standard-Quellen bleiben dabei erhalten. Keys gehören nie in diese Datei.",
+  "update_url": "https://raw.githubusercontent.com/meshchosei/claudia/main/providers.json",
+  "catalog_sources": [
+    { "id": "status", "type": "status", "url": "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/status.json" },
+    { "id": "readme", "type": "readme", "url": "https://raw.githubusercontent.com/open-free-llm-api/awesome-freellm-apis/main/README.md" },
+    { "id": "mnfst-data", "type": "data-json", "url": "https://raw.githubusercontent.com/mnfst/awesome-free-llm-apis/main/data.json" },
+    { "id": "mnfst-readme", "type": "readme", "url": "https://raw.githubusercontent.com/mnfst/awesome-free-llm-apis/main/README.md", "enabled": false }
+  ],
+  "featured": ["hugging-face", "openrouter", "groq", "mistral-ai", "anthropic", "openai"],
+  "rules": {
+    "openai_url": {
+      "google-gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "cohere": "https://api.cohere.ai/compatibility/v1",
+      "hugging-face": "https://router.huggingface.co/v1"
+    },
+    "anonymous": ["ovhcloud-ai-endpoints", "llm7-io", "kilo-code"],
+    "aliases": {
+      "hugging-face": ["huggingface", "hugging-face-inference", "hugging-face-inference-providers", "huggingface-inference-providers",
+        "hugging-face-inference-api", "huggingface-inference-api"]
+    },
+    "curated_models_first": ["hugging-face"],
+    "key_env": {
+      "openrouter": ["OPENROUTER_API_KEY"],
+      "groq": ["GROQ_API_KEY"],
+      "google-gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+      "mistral-ai": ["MISTRAL_API_KEY"],
+      "nvidia-nim": ["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"],
+      "cerebras": ["CEREBRAS_API_KEY"],
+      "cohere": ["COHERE_API_KEY", "CO_API_KEY"],
+      "z-ai-zhipu-ai": ["ZAI_API_KEY", "ZHIPUAI_API_KEY", "GLM_API_KEY"],
+      "llm7-io": ["LLM7_API_KEY"],
+      "ovhcloud-ai-endpoints": ["OVH_AI_ENDPOINTS_ACCESS_TOKEN"],
+      "grok-xai": ["XAI_API_KEY"],
+      "modelscope": ["MODELSCOPE_API_KEY"],
+      "siliconflow": ["SILICONFLOW_API_KEY"],
+      "chutes-ai": ["CHUTES_API_KEY"],
+      "ollama-cloud": ["OLLAMA_API_KEY"],
+      "opencode": ["OPENCODE_API_KEY"],
+      "kilo-code": ["KILO_API_KEY", "KILOCODE_API_KEY"],
+      "github-models": ["GITHUB_TOKEN"],
+      "hugging-face": ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_API_KEY", "HF_API_KEY"],
+      "anthropic": ["ANTHROPIC_API_KEY"],
+      "openai": ["OPENAI_API_KEY"]
+    }
+  },
+  "providers": [
+    { "slug": "ovhcloud-ai-endpoints", "name": "OVHcloud AI Endpoints", "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "anonymous": true,
+      "models": [
+        { "id": "qwen3.8-27b", "context": 262000, "rate_limit": "2 RPM (anonymous)", "anonymous": true },
+        { "id": "qwen3.6-27b", "context": 262000, "rate_limit": "2 RPM (anonymous)", "anonymous": true },
+        { "id": "qwen3.5-9b", "context": 262000, "rate_limit": "2 RPM (anonymous)", "anonymous": true } ] },
+    { "slug": "llm7-io", "name": "LLM7.io", "base_url": "https://api.llm7.io/v1", "anonymous": true, "api_key_url": "https://token.llm7.io" },
+    { "slug": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "api_key_url": "https://openrouter.ai/settings/keys" },
+    { "slug": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "api_key_url": "https://console.groq.com/keys" },
+    { "slug": "google-gemini", "name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key_url": "https://aistudio.google.com/app/apikey" },
+    { "slug": "mistral-ai", "name": "Mistral AI", "base_url": "https://api.mistral.ai/v1", "api_key_url": "https://console.mistral.ai/api-keys" },
+    { "slug": "nvidia-nim", "name": "NVIDIA NIM", "base_url": "https://integrate.api.nvidia.com/v1", "api_key_url": "https://build.nvidia.com/settings/api-keys" },
+    { "slug": "cerebras", "name": "Cerebras", "base_url": "https://api.cerebras.ai/v1", "api_key_url": "https://cloud.cerebras.ai" },
+    { "slug": "cohere", "name": "Cohere", "base_url": "https://api.cohere.ai/compatibility/v1", "api_key_url": "https://dashboard.cohere.com/api-keys" },
+    { "slug": "z-ai-zhipu-ai", "name": "Z AI (Zhipu AI)", "base_url": "https://open.bigmodel.cn/api/paas/v4", "api_key_url": "https://open.bigmodel.cn/usercenter/apikeys" },
+    { "slug": "hugging-face", "name": "Hugging Face", "base_url": "https://router.huggingface.co/v1", "api_key_url": "https://huggingface.co/settings/tokens",
+      "models": [
+        { "id": "Qwen/Qwen2.5-Coder-32B-Instruct", "context": 32768 },
+        { "id": "meta-llama/Llama-3.3-70B-Instruct", "context": 131072 },
+        { "id": "Qwen/Qwen3-Coder-480B-A35B-Instruct", "context": 262144 },
+        { "id": "deepseek-ai/DeepSeek-V3-0324", "context": 163840 } ] },
+    { "slug": "anthropic", "name": "Anthropic", "base_url": "https://api.anthropic.com/v1", "api_key_url": "https://console.anthropic.com/settings/keys",
+      "paid": true, "list_models": false,
+      "models": [
+        { "id": "claude-opus-5-5", "context": 1000000 },
+        { "id": "claude-sonnet-5-5", "context": 1000000 },
+        { "id": "claude-haiku-5-5", "context": 1000000 } ] },
+    { "slug": "openai", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "api_key_url": "https://platform.openai.com/api-keys",
+      "paid": true,
+      "models": [
+        { "id": "gpt-4.1" }, { "id": "gpt-4.1-mini" }, { "id": "gpt-4o" }, { "id": "gpt-4o-mini" } ] }
+  ]
+}

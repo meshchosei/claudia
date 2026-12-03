@@ -90,8 +90,11 @@ class CustomEndpointEditTest {
         assertNull(cfg["provider.$slug.key"])
         assertTrue(c.models.value.none { it.provider.name.equals(slug, true) })
         assertFalse(c.model.value?.provider?.name.equals(slug, true))
-        // Katalog-Anbieter lassen sich so nicht löschen
-        c.removeCustomEndpoint("groq")
+        // auch Standard-Anbieter lassen sich löschen – und bleiben gelöscht (Neuladen, Live-Katalog-Merge), bis man sie wiederherstellt
+        c.removeProviderEntry("groq")
+        assertTrue(c.catalog.providers.value.none { it.slug == "groq" })
+        assertTrue(FreeCatalog(c.catalog.file, http).list().none { it.slug == "groq" })
+        assertEquals(1, c.restoreDefaultProviders())
         assertTrue(c.catalog.providers.value.any { it.slug == "groq" })
     }
 
@@ -103,8 +106,9 @@ class CustomEndpointEditTest {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
-        // Katalog-Anbieter haben keine Bearbeiten-/Löschen-Knöpfe
-        onNodeWithContentDescription(CUSTOM_EDIT + "groq").assertDoesNotExist()
+        // jede Online-Quelle hat Bearbeiten/Löschen – auch Standard-Anbieter wie Groq
+        onNodeWithContentDescription(CUSTOM_EDIT + "groq").assertExists()
+        onNodeWithContentDescription(CUSTOM_DELETE + "groq").assertExists()
         onNodeWithContentDescription(CUSTOM_EDIT + slug).performScrollTo().performClick(); waitForIdle()
         // Formular vorbelegt → URL und Modelle ändern, speichern
         onNodeWithContentDescription("https://…/v1").performTextClearance()

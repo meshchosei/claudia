@@ -67,6 +67,7 @@ import app.claudia.agent.Attachments
 import app.claudia.agent.Attachment
 import app.claudia.agent.HistoryEvent
 import app.claudia.llm.CatalogProvider
+import app.claudia.llm.ProviderData
 import app.claudia.llm.LlmModel
 import app.claudia.core.UpdateCheck
 import app.claudia.llm.FreeCatalog
@@ -1252,8 +1253,8 @@ internal fun ModelNotesCard(app: Claudia) {
                     if (src == "Konfiguration") DangerButton(tr("Löschen")) { app.setProviderKey(p.slug, ""); keyFor = null }
                 }
             }
-            if (p.source == CatalogProvider.SOURCE_USER) {
-                // Eigener Endpunkt: zwei klare Aktionen – Bearbeiten (Formular darunter) und Löschen (mit Rückfrage)
+            run {
+                // Jede Online-Quelle (Standard, Katalog, eigene): zwei klare Aktionen – Bearbeiten (Formular darunter) und Löschen (mit Rückfrage)
                 Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (deleting == p.slug) {
                         Text(tr("„{0}“ endgültig löschen?", p.name), fontSize = 11.sp, color = b.red)
@@ -1287,6 +1288,7 @@ internal fun ModelNotesCard(app: Claudia) {
             modifier = Modifier.clickable { custom = !custom })
         if (custom) CustomEndpointForm(app) { custom = false }
         Spacer(Modifier.height(4.dp))
+        ProviderSourcesActions(app)
         EditLink(tr("✎ Katalog-Quellen bearbeiten")) { app.openConfig(Claudia.ConfigKind.CATALOG_SOURCES) }
         EditLink(tr("✎ CLI-Backends bearbeiten (lokale Programme)")) { app.openConfig(Claudia.ConfigKind.CLI_BACKENDS) }
         Spacer(Modifier.height(6.dp))
@@ -1538,7 +1540,9 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
     var key by remember(edit) { mutableStateOf("") }
     var model by remember(edit) { mutableStateOf(edit?.models?.joinToString(", ") { it.id }.orEmpty()) }
     var removeKey by remember(edit) { mutableStateOf(false) }
-    val hadKey = edit != null && app.config["provider.${edit.slug}.key"] != null
+    val hadKey = edit != null && (app.config["provider.${edit.slug}.key"] != null || (edit.slug == "openrouter" && app.config["openrouter_api_key"] != null))
+    // Modelle sind nur bei eigenen Endpunkten Pflicht; sonst optional (leer = über /models erkennen)
+    val modelsOptional = edit != null && edit.source != CatalogProvider.SOURCE_USER
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
@@ -1553,17 +1557,48 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
             Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (removeKey) b.red else Color.Transparent))
             Text(tr("Gespeicherten Key entfernen"), fontSize = 11.sp)
         }
-        field(model, { model = it }, tr("Modell-IDs (mehrere mit Komma)"))
+        field(model, { model = it }, if (modelsOptional) tr("Modell-IDs (optional, mehrere mit Komma)") else tr("Modell-IDs (mehrere mit Komma)"))
         error?.let { Text(tr(it), fontSize = 11.sp, color = b.red) }
         OutlinedButton(onClick = {
             runCatching { if (edit == null) app.addCustomEndpoint(name, url, key, model) else app.updateCustomEndpoint(edit.slug, name, url, key, model, removeKey) }
                 .onSuccess { onDone() }.onFailure { error = it.message }
-        }, enabled = url.isNotBlank() && model.isNotBlank(), shape = Square, modifier = Modifier.fillMaxWidth()
+        }, enabled = url.isNotBlank() && (model.isNotBlank() || modelsOptional), shape = Square, modifier = Modifier.fillMaxWidth()
             .semantics { contentDescription = if (edit == null) CUSTOM_ADD else CUSTOM_SAVE + edit.slug }) {
             Text(if (edit == null) tr("Hinzufügen") else tr("Speichern"), fontSize = 12.sp)
         }
     }
 }
+
+/**
+ * „Quellen von GitHub nachladen“ (aktuelle providers.json; lokale Keys, Anpassungen, eigene und gelöschte Quellen bleiben)
+ * und – wenn Standard-Quellen gelöscht wurden – „Gelöschte Standard-Quellen wiederherstellen“.
+ */
+@Composable
+private fun ProviderSourcesActions(app: Claudia) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val providers by app.catalog.providers.collectAsState()
+    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        NeutralButton(if (busy) tr("Lade …") else tr("Quellen von GitHub nachladen"), Modifier.semantics { contentDescription = PROVIDERS_RELOAD }, enabled = !busy) {
+            busy = true; msg = null
+            scope.launch {
+                val r = app.reloadProvidersFromGitHub()
+                msg = if (r.ok) tr("{0} neu, {1} aktualisiert, {2} eigene/bearbeitete behalten", r.added, r.updated, r.kept) else tr(r.error ?: "Fehler")
+                busy = false
+            }
+        }
+        if (app.catalog.removed.any { s -> ProviderData.PACKAGED.provider(s) != null && providers.none { it.slug == s } })
+            NeutralButton(tr("Gelöschte Standard-Quellen wiederherstellen"), Modifier.semantics { contentDescription = PROVIDERS_RESTORE }) {
+                msg = tr("{0} Standard-Quelle(n) wiederhergestellt", app.restoreDefaultProviders())
+            }
+    }
+    msg?.let { Text(it, fontSize = 10.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = PROVIDERS_RELOAD_RESULT }) }
+}
+const val PROVIDERS_RELOAD = "Quellen von GitHub nachladen"
+const val PROVIDERS_RESTORE = "Gelöschte Standard-Quellen wiederherstellen"
+const val PROVIDERS_RELOAD_RESULT = "Ergebnis Nachladen"
 
 /** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
 const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"

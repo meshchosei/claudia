@@ -180,7 +180,7 @@ class FinishTouchesTest {
             JSONObject().put("providerId", "custom").put("key", "x".repeat(20))).forEach { a ->
             try { tools.getValue(CloneAdmin.SET_PROVIDER_KEY).handler(a); fail("angenommen: $a") } catch (_: IllegalArgumentException) {}
         }
-        assertEquals(listOf("hugging-face", "openrouter", "groq", "mistral-ai", "custom"), CloneAdmin.KEY_PROVIDERS.keys.toList())
+        assertEquals(listOf("hugging-face", "openrouter", "groq", "mistral-ai", "anthropic", "openai", "custom"), CloneAdmin.KEY_PROVIDERS.keys.toList())
     }
 
     @Test fun normalInstanceAsksHumanBeforeRemoteKeyChange() {

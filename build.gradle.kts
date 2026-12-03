@@ -95,8 +95,8 @@ val generateEmbeddedSecurity by tasks.registering {
     }
 }
 sourceSets { main { kotlin.srcDir(generateVersion); kotlin.srcDir(generateEmbeddedSecurity) } }
-// Handbuch in die App einbetten (Hilfe-Overlay → „Handbuch“)
-tasks.processResources { from(layout.projectDirectory.file("HANDBUCH.md"), layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("THIRD-PARTY-LICENSES.md"),
+// Handbuch in die App einbetten (Hilfe-Overlay → „Handbuch“); providers.json = Standard-Anbieter (reine Daten, offline nutzbar)
+tasks.processResources { from(layout.projectDirectory.file("HANDBUCH.md"), layout.projectDirectory.file("providers.json"), layout.projectDirectory.file("LICENSE"), layout.projectDirectory.file("THIRD-PARTY-LICENSES.md"),
     layout.projectDirectory.file("DATENSCHUTZ.md"), layout.projectDirectory.file("PRIVACY.md")) }
 
 java {

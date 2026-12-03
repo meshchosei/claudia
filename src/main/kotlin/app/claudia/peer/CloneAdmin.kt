@@ -33,7 +33,9 @@ object CloneAdmin {
     const val PROVIDER_STATUS = "clone_get_provider_status"
     const val REFRESH_MODELS = "clone_refresh_models"
     /** Anbieter, deren Key Mutter direkt im Admin-Overlay an einen Klon senden kann (Slug → Anzeigename); `custom` = eigener Endpunkt. */
-    val KEY_PROVIDERS = linkedMapOf("hugging-face" to "Hugging Face", "openrouter" to "OpenRouter", "groq" to "Groq", "mistral-ai" to "Mistral", "custom" to "Eigener Endpunkt")
+    /** Aus `providers.json` (`featured`) – keine fest verdrahteten Anbieter im Code. */
+    val KEY_PROVIDERS: Map<String, String> get() = app.claudia.llm.ProviderData.PACKAGED.let { d ->
+        LinkedHashMap<String, String>().apply { d.featured.forEach { s -> put(s, d.provider(s)?.name ?: s) }; put("custom", "Eigener Endpunkt") } }
     val TOOLS = listOf(STATUS, EXEC, SHUTDOWN, SERVICES, LOGS, READ_FILE, WRITE_FILE, CONTROL, GET_MODELS, SET_MODEL)
     /** Höchstens so viele Zeichen je stdout/stderr. */
     const val MAX_OUTPUT = 100_000

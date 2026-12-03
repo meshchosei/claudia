@@ -53,10 +53,10 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
             // Keys gehen nur an genau ihren Anbieter; lokale Server bekommen keinen – außer dem eigenen Token des freellmapi-Gateways
             if (!model.provider.local || model.provider.name == Provider.FREELLMAPI_NAME) {
                 val key = keyFor(model.provider)
-                if (key == null && model.provider == Provider.OPENROUTER) throw LlmException("Kein OpenRouter-Key")
+                if (key == null && model.provider.name == Provider.OPENROUTER.name) throw LlmException("Kein OpenRouter-Key")
                 key?.let { put("Authorization", "Bearer $it") }
             }
-            if (model.provider == Provider.OPENROUTER) put("X-Title", "CLAUDiA")
+            if (model.provider.name == Provider.OPENROUTER.name) put("X-Title", "CLAUDiA")
         }
         // abbrechbar: Abbrechen/Esc beendet die laufende Anfrage sofort (auch bei hängendem Anbieter, 502, Timeout)
         val r = http.postAbortable("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)

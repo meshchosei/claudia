@@ -42,7 +42,7 @@ class OpenRouterCatalogTest {
 
     @Test fun fullCatalogWithKeyContainsAllChatModelsButNoImageAudioOrEmbeddings() {
         val http = FakeHttp(mapOf("https://openrouter.ai/api/v1/models" to HttpResult(200, body)))
-        val r = LlmDiscovery(http, tmp.newFolder(), env = mapOf("OPENROUTER_API_KEY" to key), onlineFree = { true }, catalog = { emptyList() }).discover()
+        val r = LlmDiscovery(http, tmp.newFolder(), env = mapOf("OPENROUTER_API_KEY" to key), onlineFree = { true }, catalog = { app.claudia.llm.FreeCatalog.DEFAULTS }).discover()
         val or = r.models.filter { it.provider.name == "OPENROUTER" }.map { it.id }
         // alle großen Chat-Modelle – nicht nur :free und die kleine Standard-Auswahl
         listOf("qwen/qwen3-coder:free", "openai/gpt-4.1-mini", "anthropic/claude-opus-4.5", "x-ai/grok-4", "some/old-chat").forEach { assertTrue("$it in $or", it in or) }
@@ -63,7 +63,7 @@ class OpenRouterCatalogTest {
 
     @Test fun withoutKeyOpenRouterIsNotQueried() {
         val http = FakeHttp(mapOf("https://openrouter.ai/api/v1/models" to HttpResult(200, body)))
-        val r = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), catalog = { emptyList() }).discover()
+        val r = LlmDiscovery(http, tmp.newFolder(), env = emptyMap(), catalog = { app.claudia.llm.FreeCatalog.DEFAULTS }).discover()
         assertTrue(r.models.none { it.provider.name == "OPENROUTER" })
         assertTrue(http.requests.none { it.first.startsWith("https://openrouter.ai/") })
     }

@@ -60,9 +60,9 @@ class LanHeadlessTest {
         val c = clone()
         val s0 = c.tool(CloneAdmin.PROVIDER_STATUS)
         val rows = (0 until s0.getJSONArray("providers").length()).map { s0.getJSONArray("providers").getJSONObject(it) }
-        assertEquals(listOf("hugging-face", "openrouter", "groq", "mistral-ai"), rows.map { it.getString("id") })
+        assertEquals(listOf("hugging-face", "openrouter", "groq", "mistral-ai", "anthropic", "openai"), rows.map { it.getString("id") })
         assertTrue(rows.none { it.getBoolean("set") })
-        assertEquals(listOf("Hugging Face", "OpenRouter", "Groq", "Mistral"), rows.map { it.getString("name") })
+        assertEquals(listOf("Hugging Face", "OpenRouter", "Groq", "Mistral AI", "Anthropic", "OpenAI"), rows.map { it.getString("name") })
         // Key setzen → gesetzt, Herkunft, Modellzahl; Key nie in der Antwort
         c.tool(CloneAdmin.SET_PROVIDER_KEY, JSONObject().put("providerId", "groq").put("key", "gsk_live_1234567890"))
         val s1 = c.tool(CloneAdmin.PROVIDER_STATUS)

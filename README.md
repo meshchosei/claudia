@@ -54,7 +54,15 @@ starten“** schließt den Start ab und wird als `disclaimer_accepted_version` g
 3. **Anonym, ohne Anmeldung und ohne Key:** OVHcloud AI Endpoints (`oai.endpoints.kepler.ai.cloud.ovh.net`, z. B. `Qwen3.8-27B`)
    und LLM7.io (`api.llm7.io`, nur die kostenlosen Stufen). Damit startet und antwortet CLAUDiA auch ganz ohne Key und ohne
    Ollama. Die anonymen Kontingente sind klein (wenige Anfragen pro Minute) – bei 429 weicht CLAUDiA automatisch aus.
-4. **Free-LLM-Katalog:** Beim Start lädt CLAUDiA im Hintergrund den Katalog von
+4. **Anbieter als reine Daten – `providers.json`:** Im Code steht kein Online-Anbieter. Die Standard-Quellen (OpenRouter,
+   Groq, Mistral, Hugging Face, Anthropic, OpenAI, die anonymen und freien Anbieter, Key-Variablen, Katalog-Quellen) liegen in
+   [`providers.json`](providers.json) im Repository und eingebettet im Paket. Beim ersten Start entsteht daraus
+   `~/.config/claudia/providers.json` (Rechte 0600); beim Katalog-Refresh und per **„Quellen von GitHub nachladen“** holt
+   CLAUDiA die aktuelle Fassung von `raw.githubusercontent.com/meshchosei/claudia/main/providers.json` – lokale Keys,
+   bearbeitete, selbst angelegte und gelöschte Quellen bleiben dabei erhalten (`providers_url=off` in `config.properties`
+   schaltet das ab). Unter *Einstellungen → Modelle & Katalog* lässt sich **jede** Quelle bearbeiten und löschen.
+   OpenAI und Anthropic sind als kostenpflichtig markiert und werden nie automatisch als Ausweichmodell gewählt.
+5. **Free-LLM-Katalog:** Beim Start lädt CLAUDiA im Hintergrund den Katalog von
    [awesome-freellm-apis](https://github.com/open-free-llm-api/awesome-freellm-apis) (`status.json`, Fallback `README.md`)
    und legt ihn als bearbeitbare Kopie in `~/.config/claudia/providers.json` ab (`"enabled": false` deaktiviert einen
    Anbieter, `"edited": true` schützt einen Eintrag vor dem Überschreiben, eigene Endpunkte mit `"source": "user"`).
