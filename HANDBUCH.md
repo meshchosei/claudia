@@ -577,6 +577,8 @@ noch für neue, nicht gekoppelte LAN-Instanzen.
 
 ## 16. Abgesicherte Headless-Klone (Mietserver, SSH-Tunnel, systemd)
 
+> **1-Klon-pro-System-Regel:** Auf jedem Zielsystem läuft nur ein Klon-Dienst. Beim Installieren eines neuen Klon-Pakets wird ein vorhandener Klon-Dienst gestoppt, bevor die neue Instanz startet. Für parallele Instanzen auf einem Rechner bitte die Vollversion verwenden.
+
 **Bauen:** „Einstellungen → Klone & Gedächtnis → + Abgesicherten Headless-Klon bauen“: Name, Zeitlimit (Unbegrenzt,
 1 Stunde, 24 Stunden, 7 Tage, 30 Tage), Architektur (amd64 mit gebündelter Java-Laufzeit, arm64 mit System-Java ≥ 17),
 optional `.deb`, Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**. Von Hand:
@@ -659,12 +661,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9_amd64.deb` bzw. `claudia-headless_0.9_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.1_amd64.deb` bzw. `claudia-headless_0.9.1_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9_amd64.deb
+sudo dpkg -i claudia-headless_0.9.1_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -753,7 +755,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.1_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

@@ -31,7 +31,7 @@ object I18n {
     private const val CliNotice = app.claudia.llm.CliBackends.NOTICE
 
     val EN: Map<String, String> = mapOf(
-        // Kopfzeile & Modelle
+
         "Suche Modelle …" to "Searching models …",
         "Ollama (lokal)" to "Ollama (local)",
         "LM Studio (lokal)" to "LM Studio (local)",
@@ -591,6 +591,11 @@ object I18n {
         "MCP-Werkzeuge dieser Instanz (eingehend)" to "MCP tools of this instance (incoming)",
         "Kommandozeile" to "Command line",
         "Dateien & Orte" to "Files & locations",
+        "Abgesicherte Headless-Klone" to "Secured headless clones",
+        "Pro Zielrechner: maximal ein abgesicherter Headless-Klon" to "Per target system: at most one secured headless clone",
+        "Pro Zielrechner ist maximal ein abgesicherter Headless-Klon zulässig – beim Installieren eines neuen Klon-Pakets wird ein älterer Klon auf demselben System automatisch abgelöst. Für mehrere parallele Instanzen auf einem Rechner bitte weitere Instanzen der Vollversion verwenden." to "At most one secured headless clone is allowed per target system — installing a new clone package automatically replaces an older clone on the same system. Use additional full-version instances for multiple parallel instances on one computer.",
+        "Pro Zielrechner: genau ein Klon-System pro System" to "Exactly one clone system per target system",
+        "Jedes System darf nur einen aktiven Klon-Dienst haben. Beim Installieren eines neuen Klon-Pakets wird ein vorhandener Klon-Dienst auf demselben System gestoppt, bevor die neue Instanz gestartet wird. Für parallele Instanzen auf einem Rechner bitte die Vollversion verwenden." to "Each system may run only one active clone service. Installing a new clone package stops any existing clone service on that system before starting the new instance. Use the full version for parallel instances on one computer.",
         "alle /befehle im Gespräch auflisten" to "list all /commands in the conversation",
         "Unbekannter Befehl /{0} – /help zeigt alle Befehle" to "Unknown command /{0} – /help shows all commands",
         "Befehl /{0} → Vorlage {1}" to "Command /{0} → template {1}",

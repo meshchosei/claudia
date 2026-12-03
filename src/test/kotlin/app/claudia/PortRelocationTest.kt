@@ -148,7 +148,7 @@ class PortRelocationTest {
         val start = File(dir, "start.sh").apply { writeText(render("start.sh.in")); setExecutable(true) }
         val stop = File(dir, "stop.sh").apply { writeText(render("stop.sh.in")); setExecutable(true) }
         listOf(start, stop).forEach { assertEquals(it.name, 0, ProcessBuilder(sh, "-n", it.path).start().waitFor()) }
-        // start.sh ruft den Starter im Hintergrund-Modus mit dem Klon-Port auf (zusätzliche Optionen durchgereicht)
+        // start.sh muss den Starter mit Klon-Port starten (zusätzliche Optionen werden durchgereicht).
         val argsFile = File(tmp.root, "args.txt")
         File(dir, "bin/claudia-clone-probe").apply { writeText("#!/bin/sh\necho \"$@\" > ${argsFile.path}\n"); setExecutable(true) }
         assertEquals(0, ProcessBuilder(start.path, "--strict-port").start().waitFor())

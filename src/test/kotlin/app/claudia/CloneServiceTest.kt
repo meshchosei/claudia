@@ -210,6 +210,10 @@ class CloneServiceTest {
         fun run(vararg a: String): Pair<Int, String> { val p = ProcessBuilder(listOf(sh!!, script.path) + a).redirectErrorStream(true).start()
             return p.waitFor() to p.inputStream.bufferedReader().readText() }
         assertEquals(0, ProcessBuilder(sh, "-n", script.path).start().waitFor())
+        assertTrue("Script muss die systemweiten alten Klone ablösen", script.readText().contains("systemctl disable --now 'claudia-clone-*.service'"))
+        assertTrue("Manuell gestartete Klon-Prozesse werden gesucht", script.readText().contains("pgrep -f '[c]laudia-clone-'"))
+        assertTrue(script.readText().contains("kill -TERM ${'$'}pids"))
+        assertTrue(script.readText().contains("kill -KILL \"${'$'}pid\" 2>/dev/null || true"))
         assertTrue(run("--help").second.contains("47993"))
         assertEquals(2, run("--port", "abc").first); assertEquals(2, run("--port", "70000").first)
         if (System.getProperty("user.name") != "root") assertEquals(1, run("--port", "47921").first)

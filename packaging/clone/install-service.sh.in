@@ -19,6 +19,27 @@ case "$PORT" in ''|*[!0-9]*) echo "--port: Zahl 1–65535" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen (sudo)" >&2; exit 1; }
 command -v systemctl >/dev/null 2>&1 || { echo "systemd (systemctl) nicht gefunden" >&2; exit 1; }
 
+# 1-Klon-pro-System-Regel: Auf diesem Zielrechner darf nur ein Klon-Dienst laufen.
+# Erst alle Klon-Dienste deaktivieren/stoppen, dann verbliebene manuell gestartete JVMs beenden.
+stop_existing_clones() {
+  systemctl disable --now 'claudia-clone-*.service' >/dev/null 2>&1 || true
+  pids=$(pgrep -f '[c]laudia-clone-' || true)
+  [ -n "$pids" ] || return 0
+  kill -TERM $pids 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    alive=
+    for pid in $pids; do
+      if kill -0 "$pid" 2>/dev/null; then alive="$alive $pid"; fi
+    done
+    [ -z "$alive" ] && return 0
+    sleep 1
+    i=$((i + 1))
+  done
+  for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+}
+stop_existing_clones
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="/opt/$PKG"
 if ! getent passwd claudia-clone >/dev/null 2>&1; then

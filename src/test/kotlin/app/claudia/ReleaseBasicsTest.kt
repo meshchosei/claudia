@@ -50,15 +50,14 @@ class ReleaseBasicsTest {
     private fun release(tag: String, draft: Boolean = false, pre: Boolean = false) = JSONObject().put("tag_name", tag)
         .put("html_url", "https://github.com/meshchosei/claudia/releases/tag/$tag").put("draft", draft).put("prerelease", pre).toString()
 
-    @Test fun versionIs09Everywhere() {
-        assertEquals("0.9", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9\""))
-        assertEquals(Banner.TEXT + "\nCLAUDiA 0.9\n", Banner.version())
-        assertTrue(Banner.help().contains("CLAUDiA 0.9 –"))
-        assertEquals("CLAUDiA 0.9\n", Banner.quiet())                                         // abgesicherte Klone
-        assertTrue(app.claudia.tools.FetchUrlTool.USER_AGENT.endsWith("/0.9"))
-        assertEquals("# CLAUDiA v0.9", File("README.md").readLines().first())
-        assertTrue(File("README.md").readText().contains("claudia_0.9_amd64.deb"))
+    @Test fun versionIs091Everywhere() {
+        assertEquals("0.9.1", AppVersion.NAME)
+        assertTrue(File("build/generated/version/kotlin/app/claudia/AppVersion.kt").readText().contains("0.9.1"))
+        assertEquals(Banner.TEXT + "\nCLAUDiA 0.9.1\n", Banner.version())
+        assertTrue(Banner.help().contains("CLAUDiA 0.9.1 –"))
+        assertEquals("CLAUDiA 0.9.1\n", Banner.quiet())                                         // abgesicherte Klone
+        assertTrue(app.claudia.tools.FetchUrlTool.USER_AGENT.endsWith("/0.9.1"))
+        assertEquals("# CLAUDiA v0.9.1", File("README.md").readLines().first())
         assertFalse("keine alte Version mehr", Regex("""claudia_0\.2_amd64|CLAUDiA v0\.2|`CLAUDiA 0\.2`""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
         assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9"))
         assertTrue(File("LICENSE").readText().startsWith("MIT License"))
@@ -72,8 +71,8 @@ class ReleaseBasicsTest {
         assertTrue(c.disclaimerAccepted); assertTrue(needsSplash(c))
         c.disclaimerAccepted = true
         assertFalse(needsSplash(c))
-        assertEquals("0.9", Config(c.dir).disclaimerAcceptedVersion)
-        assertEquals("0.9", Config(c.dir)[DISCLAIMER_VERSION_KEY])
+        assertEquals("0.9.1", Config(c.dir).disclaimerAcceptedVersion)
+        assertEquals("0.9.1", Config(c.dir)[DISCLAIMER_VERSION_KEY])
         assertFalse("dauerhaft, auch nach Neustart", needsSplash(Config(c.dir)))
         // auch ein späterer Versionswechsel zeigt ihn nicht erneut
         c[DISCLAIMER_VERSION_KEY] = "0.8"; assertFalse(needsSplash(c))
@@ -83,34 +82,34 @@ class ReleaseBasicsTest {
         val url = UpdateCheck.DEFAULT_URL
         assertEquals("https://api.github.com/repos/meshchosei/claudia/releases/latest", url)
         // Versionsvergleich
-        assertTrue(UpdateCheck.newer("0.10", "0.9")); assertTrue(UpdateCheck.newer("v0.10", "0.9")); assertTrue(UpdateCheck.newer("1.0", "0.9"))
-        assertTrue(UpdateCheck.newer("0.9.1", "0.9")); assertTrue(UpdateCheck.newer("0.9", "0.9-rc1"))
+        assertTrue(UpdateCheck.newer("0.10", "0.9.1")); assertTrue(UpdateCheck.newer("v0.10", "0.9.1")); assertTrue(UpdateCheck.newer("1.0", "0.9.1"))
+        assertTrue(UpdateCheck.newer("0.9.2", "0.9.1")); assertTrue(UpdateCheck.newer("0.9.1", "0.9-rc1"))
         assertFalse(UpdateCheck.newer("0.9", "0.9")); assertFalse(UpdateCheck.newer("0.8.9", "0.9")); assertFalse(UpdateCheck.newer("0.9-rc2", "0.9"))
         assertFalse(UpdateCheck.newer("latest", "0.9"))
-        fun st(r: HttpResult?) = UpdateCheck.status(FakeHttp(if (r == null) emptyMap() else mapOf(url to r)), url, "0.9")
-        assertEquals(Status.UpToDate("0.9", "0.9"), st(HttpResult(200, release("v0.9"))))
-        assertEquals(Status.UpToDate("0.9", "0.8"), st(HttpResult(200, release("v0.8"))))
+        fun st(r: HttpResult?) = UpdateCheck.status(FakeHttp(if (r == null) emptyMap() else mapOf(url to r)), url, "0.9.1")
+        assertEquals(Status.UpToDate("0.9.1", "0.9.1"), st(HttpResult(200, release("v0.9.1"))))
+        assertEquals(Status.UpToDate("0.9.1", "0.8"), st(HttpResult(200, release("v0.8"))))
         val a = st(HttpResult(200, release("v0.10"))) as Status.Available
         assertEquals("0.10", a.release.version); assertEquals("https://github.com/meshchosei/claudia/releases/tag/v0.10", a.release.url)
-        assertEquals(Status.UpToDate("0.9", "0.9"), st(HttpResult(200, release("v0.9"))))
+        assertEquals(Status.UpToDate("0.9.1", "0.9"), st(HttpResult(200, release("v0.9"))))
         assertTrue("Vorabversion zählt nicht", st(HttpResult(200, release("v0.7", pre = true))) is Status.Unreachable)
         assertTrue(st(null) is Status.Unreachable)                                         // offline
         assertTrue((st(HttpResult(403, "{}")) as Status.Unreachable).reason.contains("Abfragelimit"))
         assertTrue((st(HttpResult(404, "{}")) as Status.Unreachable).reason.contains("404"))
         assertTrue(st(HttpResult(200, "kein json")) is Status.Unreachable)
-        assertEquals(Status.Disabled, UpdateCheck.status(FakeHttp(), null, "0.9"))
+        assertEquals(Status.Disabled, UpdateCheck.status(FakeHttp(), null, "0.9.1"))
         // wirft nie, auch wenn die HTTP-Schicht eine Ausnahme liefert
         val throwing = object : app.claudia.core.Http {
             override fun get(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? = throw java.io.IOException("kaputt")
             override fun post(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? = null
         }
-        assertTrue(UpdateCheck.status(throwing, url, "0.9") is Status.Unreachable)
+        assertTrue(UpdateCheck.status(throwing, url, "0.9.1") is Status.Unreachable)
         // Meldungen
-        assertEquals("CLAUDiA v0.9 ist aktuell", updateStatusText(Status.UpToDate("0.9", "0.9")))
+        assertEquals("CLAUDiA v0.9.1 ist aktuell", updateStatusText(Status.UpToDate("0.9.1", "0.9.1")))
         assertTrue(updateStatusText(a).contains("v0.10"))
         // leise Prüfung beim Start nutzt dieselbe Logik
-        assertNull(UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.9")))), url, "0.9"))
-        assertEquals("0.10", UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.10")))), url, "0.9")!!.version)
+        assertNull(UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.9")))), url, "0.9.1"))
+        assertEquals("0.10", UpdateCheck.check(FakeHttp(mapOf(url to HttpResult(200, release("v0.10")))), url, "0.9.1")!!.version)
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -119,7 +118,7 @@ class ReleaseBasicsTest {
         setContent { ClaudiaTheme(false) { StartDisclaimer(onAccept = { accepted = true }, onQuit = { quit = true }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.Signet.CONTENT_DESCRIPTION).assertExists()
-        onNodeWithText("CLAUDiA").assertExists(); onNodeWithText("v0.9").assertExists()
+        onNodeWithText("CLAUDiA").assertExists(); onNodeWithText("v0.9.1").assertExists()
         DISCLAIMER_POINTS.forEach { onNodeWithText(it).assertExists() }
         listOf("Shell-Befehle", "Backups", "Klon-Pakete", "Nutzungsbedingungen").forEach { k -> assertTrue(k, DISCLAIMER_POINTS.any { k in it }) }
         onNodeWithText("Starten").performClick(); waitForIdle()
@@ -133,7 +132,7 @@ class ReleaseBasicsTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test fun aboutDialogChecksUpdatesAndShowsDisclaimer() = runDesktopComposeUiTest(width = 1360, height = 860) {
-        val routes = mutableMapOf(UpdateCheck.DEFAULT_URL to HttpResult(200, release("v0.9")))
+        val routes = mutableMapOf(UpdateCheck.DEFAULT_URL to HttpResult(200, release("v0.9.1")))
         val http = object : app.claudia.core.Http {
             override fun get(url: String, headers: Map<String, String>, timeoutMs: Long) = routes[url]
             override fun post(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? = null
@@ -144,12 +143,12 @@ class ReleaseBasicsTest {
         waitForIdle()
         onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(ABOUT_DIALOG).assertExists()
-        onNodeWithText("v0.9 · Linux").assertExists()
+        onNodeWithText("v0.9.1 · Linux").assertExists()
         onNodeWithText("Lizenz: MIT (Open Source)").assertExists()
         onNodeWithContentDescription(ABOUT_REPO).assertTextContains(REPO_URL)
         // aktuell
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
-        waitUntil(5000) { runCatching { onNodeWithText("CLAUDiA v0.9 ist aktuell").assertExists() }.isSuccess }
+        waitUntil(5000) { runCatching { onNodeWithText("CLAUDiA v0.9.1 ist aktuell").assertExists() }.isSuccess }
         // offline
         routes.clear()
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
@@ -157,7 +156,7 @@ class ReleaseBasicsTest {
         // neuere Version → Hinweis mit Direktlink (auch über dem Gespräch)
         routes[UpdateCheck.DEFAULT_URL] = HttpResult(200, release("v1.0"))
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
-        waitUntil(5000) { runCatching { onNodeWithText("Neue Version v1.0 verfügbar (installiert: v0.9)").assertExists() }.isSuccess }
+        waitUntil(5000) { runCatching { onNodeWithText("Neue Version v1.0 verfügbar (installiert: v0.9.1)").assertExists() }.isSuccess }
         onNodeWithText("https://github.com/meshchosei/claudia/releases/tag/v1.0 ↗").assertExists()
         assertEquals("1.0", c.update.value?.version)
         // Disclaimer erneut anzeigen und schließen
@@ -186,10 +185,10 @@ class ReleaseBasicsTest {
         assertTrue("Strich direkt darunter", kotlin.math.abs(rule.top - band.bottom) < 2f && rule.height < 3f && rule.width > band.width - 3f)
         val bandPx = onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_BAND, useUnmergedTree = true).captureToImage().toPixelMap()
         assertEquals(app.claudia.ui.BANNER_BAND.value, bandPx[4, 4].copy(alpha = 1f).value)
-        // Signet, „CLAUDiA“ und kleiner „v0.9“ nebeneinander in einer Reihe, die Reihe mittig
+        // Signet, „CLAUDiA“ und kleiner „v0.9.1“ nebeneinander in einer Reihe, die Reihe mittig
         val signet = box(app.claudia.ui.Signet.CONTENT_DESCRIPTION)
         val name = onNodeWithText("CLAUDiA").fetchSemanticsNode().boundsInRoot
-        val ver = onNodeWithText("v0.9").fetchSemanticsNode().boundsInRoot
+        val ver = onNodeWithText("v0.9.1").fetchSemanticsNode().boundsInRoot
         assertTrue("nebeneinander: $signet / $name / $ver", signet.right <= name.left && name.right <= ver.left)
         assertTrue("eine Reihe", kotlin.math.abs(signet.center.y - name.center.y) < 8f && ver.height < name.height)
         listOf(box(app.claudia.ui.DISCLAIMER_BRAND_ROW), box(app.claudia.ui.DISCLAIMER_BANNER), box(app.claudia.ui.DISCLAIMER_STRIPES),

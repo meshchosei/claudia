@@ -46,7 +46,9 @@ class FinalTouchesTest {
     @Test fun gradlePropertiesIsPortableAndJdkIsDetected() {
         assertFalse("kein maschinenspezifischer JDK-Pfad", File("gradle.properties").readText().contains("org.gradle.java.home"))
         assertTrue(File("README.md").readText().contains("JDK 17–21"))
-        listOf("gradlew", "build-release.sh").forEach { f ->
+        assertTrue(File("build-release.sh").readText().contains("find-jdk.sh") && File("build-release.sh").readText().contains("claudia_select_jdk"))
+        assertTrue(File("build-release.sh").readText().contains("find-jdk.sh") && File("build-release.sh").readText().contains("claudia_select_jdk"))
+        listOf("gradlew").forEach { f ->
             val t = File(f).readText(); assertTrue(f, t.contains("find-jdk.sh") && t.contains("claudia_select_jdk"))
         }
         // ungültiges JAVA_HOME → bekanntes JDK 17–21 wird gefunden (dieses Test-JDK selbst ist eines)

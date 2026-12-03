@@ -60,6 +60,10 @@ object Help {
         Section(tr("MCP-Werkzeuge dieser Instanz (eingehend)"), app.servedTools().map { Entry(it.name, firstSentence(it.description)) }),
         Section(tr("Kommandozeile"), block = Banner.options().trim()),
         Section(tr("Dateien & Orte"), PLACES),
+        Section(tr("Abgesicherte Headless-Klone"), listOf(Entry(
+            tr("Pro Zielrechner: maximal ein abgesicherter Headless-Klon"),
+            tr("Pro Zielrechner ist maximal ein abgesicherter Headless-Klon zulässig – beim Installieren eines neuen Klon-Pakets wird ein älterer Klon auf demselben System automatisch abgelöst. Für mehrere parallele Instanzen auf einem Rechner bitte weitere Instanzen der Vollversion verwenden.")
+        )))
     )
 
     /** Erster Satz – Abkürzungen wie „z. B.“, „bzw.“, „ca.“ beenden keinen Satz; lange Sätze an einer Wortgrenze mit „…“. */

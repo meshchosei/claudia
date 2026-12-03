@@ -442,6 +442,9 @@ internal fun SecureCloneBuildForm(app: Claudia) {
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
             fontSize = 11.sp, color = b.muted)
+        Spacer(Modifier.height(4.dp))
+        Text(tr("Pro Zielrechner: maximal ein abgesicherter Headless-Klon"),
+            fontSize = 11.sp, color = b.red)
         Spacer(Modifier.height(6.dp))
         CompactField(name, { name = it }, singleLine = true, shape = Square, colors = fieldColors(),
             label = { Text(tr(CLONE_NAME), fontSize = 12.sp) }, placeholder = { Text("hetzner-1", fontSize = 12.sp) },
