@@ -3,6 +3,7 @@ package app.claudia
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.onNodeWithText
@@ -118,6 +119,19 @@ class CustomEndpointEditTest {
         val delB = onNodeWithContentDescription(CUSTOM_DELETE + "groq").fetchSemanticsNode().boundsInRoot
         assertTrue("$keyB / $editB", kotlin.math.abs(editB.center.y - keyB.center.y) < 3f && editB.left > keyB.right && delB.left >= editB.right)
         assertTrue("dezent: $editB", editB.height < 30f)
+        // Schlüssel-Icon zwischen Name und Modellanzahl (innerhalb der Namenszeile), rechts nur Stift und Mülleimer
+        val headB = onNodeWithContentDescription(app.claudia.ui.PROVIDER_EXPAND + "groq").fetchSemanticsNode().boundsInRoot
+        val nameB = onNodeWithText("Groq", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$headB / $keyB", keyB.left >= headB.left && keyB.right <= headB.right && keyB.left >= nameB.right)
+        assertTrue(onAllNodes(androidx.compose.ui.test.hasText(" · 0 Modelle", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        onAllNodes(androidx.compose.ui.test.hasText("Key ✓")).assertCountEquals(0)
+        onAllNodes(androidx.compose.ui.test.hasText("Key")).assertCountEquals(0)
+        // anonyme Quelle ohne Key (LLM7): kein Schlüssel-Icon
+        onNodeWithContentDescription(app.claudia.ui.KEY_ICON + "llm7-io").assertDoesNotExist()
+        // Klick auf den Schlüssel öffnet das Key-Feld
+        onNodeWithContentDescription(app.claudia.ui.KEY_ICON + "groq").performClick(); waitForIdle()
+        onNodeWithText("API-Key", useUnmergedTree = true).assertExists()
+        onNodeWithContentDescription(app.claudia.ui.KEY_ICON + "groq").performClick(); waitForIdle()
         onNodeWithContentDescription(CUSTOM_EDIT + slug).performScrollTo().performClick(); waitForIdle()
         // Formular vorbelegt → URL und Modelle ändern, speichern
         onNodeWithContentDescription("https://…/v1").performTextClearance()

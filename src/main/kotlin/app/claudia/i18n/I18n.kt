@@ -902,6 +902,8 @@ object I18n {
         "Modell-ID hinzufügen …" to "Add model ID …",
         "Modell-IDs (Komma) – leer oder * = alle über /models abrufen" to "Model IDs (comma) – empty or * = fetch all via /models",
         " … (+{0})" to " … (+{0})",
+        "API-Key hinterlegt ({0}) – klicken zum Ändern" to "API key set ({0}) – click to change",
+        "Kein API-Key – klicken zum Eintragen" to "No API key – click to enter one",
         "OpenRouter: {0} kostenlose + {1} kostenpflichtige Modelle" to "OpenRouter: {0} free + {1} paid models",
         "+ {0} weitere kostenpflichtige OpenRouter-Modelle – Namen ins Suchfeld tippen" to "+ {0} more paid OpenRouter models – type a name into the search field",
         "Beliebige OpenRouter-Modell-ID hinzufügen" to "Add any OpenRouter model ID",

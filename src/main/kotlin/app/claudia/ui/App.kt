@@ -1225,10 +1225,14 @@ internal fun ModelNotesCard(app: Claudia) {
                 // An/aus: gefülltes Quadrat = aktiv
                 Box(Modifier.semantics { contentDescription = tr("Anbieter {0}", p.name); selected = p.enabled }.clickable { app.setProviderEnabled(p.slug, !p.enabled) }
                     .padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (p.enabled) (if (src != null || p.anonymous) b.green else b.muted) else Color.Transparent))
-                ProviderHeader(p.name, p.slug, own, excluded, p.slug in expanded, Modifier.weight(1f).alpha(if (p.enabled) 1f else INACTIVE_ALPHA)) { toggle(p.slug) }
-                Text(when { src != null -> "Key ✓"; p.anonymous -> tr("anonym"); else -> "Key" }, fontSize = 11.sp,
-                    color = if (src != null) b.green else b.blue,
-                    modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
+                // Schlüssel-Icon direkt hinter dem Namen: grün = Key hinterlegt, blass = keiner (anonyme Quellen ohne Key: kein Icon)
+                val keySlot: (@Composable () -> Unit)? = if (p.anonymous && src == null) null else { {
+                    GlyphAction(Glyph.KEY, if (src != null) tr("API-Key hinterlegt ({0}) – klicken zum Ändern", sourceLabel(src)) else tr("Kein API-Key – klicken zum Eintragen"),
+                        KEY_ICON + p.slug, if (src != null) b.green else b.muted.copy(alpha = 0.55f), active = keyFor == p.slug, boxSize = 18.dp) {
+                        keyFor = if (keyFor == p.slug) null else p.slug; key = ""
+                    }
+                } }
+                ProviderHeader(p.name, p.slug, own, excluded, p.slug in expanded, Modifier.weight(1f).alpha(if (p.enabled) 1f else INACTIVE_ALPHA), keySlot) { toggle(p.slug) }
                 // ruhige Icons statt Wörter: Stift = Bearbeiten, Mülleimer = Löschen (je mit Tooltip) – für jede Online-Quelle gleich
                 Spacer(Modifier.width(6.dp))
                 GlyphAction(Glyph.PENCIL, tr("Bearbeiten"), CUSTOM_EDIT + p.slug, if (editing == p.slug) b.ink else b.blue, active = editing == p.slug) {
@@ -1329,18 +1333,19 @@ fun sortProvidersAz(list: List<CatalogProvider>): List<CatalogProvider> =
     list.sortedWith(compareBy<CatalogProvider, String>(String.CASE_INSENSITIVE_ORDER) { it.name.trim() }.thenBy { it.slug })
 
 /** Schlichte Bauhaus-Glyphen der Anbieter-Kopfzeile. */
-enum class Glyph { PENCIL, TRASH }
+enum class Glyph { PENCIL, TRASH, KEY }
 
 /**
  * Kleines Canvas-Icon als ruhige Aktion (Stift, Mülleimer): geometrische Striche in der Themenfarbe, Klickfläche 22 dp,
  * kurzer Tooltip; beim Überfahren bzw. aktiv leicht hinterlegt.
  */
 @Composable
-internal fun GlyphAction(glyph: Glyph, tooltip: String, desc: String, color: Color, active: Boolean = false, onClick: () -> Unit) {
+internal fun GlyphAction(glyph: Glyph, tooltip: String, desc: String, color: Color, active: Boolean = false, boxSize: androidx.compose.ui.unit.Dp = 22.dp,
+                         onClick: () -> Unit) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
     Tip(tooltip) {
-        Box(Modifier.size(22.dp).background(if (hover || active) color.copy(alpha = 0.14f) else Color.Transparent)
+        Box(Modifier.size(boxSize).background(if (hover || active) color.copy(alpha = 0.14f) else Color.Transparent)
             .hoverable(source).clickable(interactionSource = source, indication = null, onClick = onClick)
             .semantics { contentDescription = desc; selected = active; role = androidx.compose.ui.semantics.Role.Button },
             contentAlignment = Alignment.Center) {
@@ -1356,6 +1361,14 @@ internal fun GlyphAction(glyph: Glyph, tooltip: String, desc: String, color: Col
                         }
                         drawPath(tip, color)
                         drawLine(color.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(w * 0.62f, w * 0.20f), androidx.compose.ui.geometry.Offset(w * 0.80f, w * 0.38f), strokeWidth = stroke * 0.6f)
+                    }
+                    Glyph.KEY -> {
+                        // Reide als Ring links, Schaft nach rechts, zwei Bart-Zähne nach unten
+                        drawCircle(color, radius = w * 0.2f, center = androidx.compose.ui.geometry.Offset(w * 0.26f, w * 0.5f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.46f, w * 0.5f), androidx.compose.ui.geometry.Offset(w * 0.96f, w * 0.5f), strokeWidth = stroke)
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.9f, w * 0.5f), androidx.compose.ui.geometry.Offset(w * 0.9f, w * 0.72f), strokeWidth = stroke)
+                        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.74f, w * 0.5f), androidx.compose.ui.geometry.Offset(w * 0.74f, w * 0.66f), strokeWidth = stroke)
                     }
                     Glyph.TRASH -> {
                         // Deckel, Griff, Korpus mit zwei Rillen
@@ -1390,13 +1403,16 @@ internal fun modelCountText(total: Int, excluded: Int): String =
 
 /** Anbietername mit Pfeil ▸/▾ und Modellanzahl – Klick klappt die Modell-Liste auf. */
 @Composable
-private fun ProviderHeader(name: String, id: String, own: List<LlmModel>, excluded: Set<String>, open: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+private fun ProviderHeader(name: String, id: String, own: List<LlmModel>, excluded: Set<String>, open: Boolean, modifier: Modifier,
+                           keySlot: (@Composable () -> Unit)? = null, onToggle: () -> Unit) {
     val b = LocalBauhaus.current
     Row(modifier.semantics(mergeDescendants = true) { contentDescription = PROVIDER_EXPAND + id; selected = open }.clickable(onClick = onToggle),
         verticalAlignment = Alignment.CenterVertically) {
         Text(if (open) "▾ " else "▸ ", fontSize = 11.sp, color = b.muted)
         Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Text("  " + modelCountText(own.size, own.count { it.key in excluded }), fontSize = 10.sp, color = b.muted, maxLines = 1, softWrap = false)
+        // „OpenAI [Schlüssel] · 3 Modelle“
+        if (keySlot != null) { Spacer(Modifier.width(4.dp)); keySlot() }
+        Text((if (keySlot != null) " · " else "  ") + modelCountText(own.size, own.count { it.key in excluded }), fontSize = 10.sp, color = b.muted, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1658,6 +1674,8 @@ const val PROVIDERS_RELOAD_RESULT = "Ergebnis Nachladen"
 /** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
 const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"
 const val CUSTOM_CANCEL = "Bearbeiten abbrechen: "
+/** Schlüssel-Icon einer Anbieter-Kopfzeile (öffnet das Key-Feld). */
+const val KEY_ICON = "Key: "
 /** Hinweis im Modellfeld eigener Endpunkte. */
 const val CUSTOM_MODELS_HINT = "Modell-IDs (Komma) – leer oder * = alle über /models abrufen"
 const val CUSTOM_EDIT = "Endpunkt bearbeiten: "

@@ -306,7 +306,9 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
    unbearbeitete werden aktualisiert; **Keys, bearbeitete, selbst angelegte und gelöschte Quellen sowie an/aus bleiben**.
    Hat eine Quelle einen Key, wird ihre Basis-URL beim Nachladen nie auf einen anderen Host umgestellt. Abschalten bzw.
    eigene Adresse: `providers_url=off` bzw. `providers_url=https://…` in `config.properties`. **Jede** Quelle hat unter
-   *Einstellungen → Modelle & Katalog → ANBIETER* rechts in ihrer Kopfzeile neben `Key ✓` / `Key` / `anonym` zwei ruhige Icons:
+   *Einstellungen → Modelle & Katalog → ANBIETER* direkt hinter ihrem Namen ein **Schlüssel-Icon** (grün = API-Key
+   hinterlegt, blass = kein Key; Klick öffnet das Key-Feld; anonyme Quellen ohne Key haben keines), z. B.
+   „OpenAI 🔑 · 4 Modelle“, und rechts in der Kopfzeile nur zwei ruhige Icons:
    **Stift = Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs; **Speichern** oder **Abbrechen**/`Esc` verwirft die
    Eingaben) und **Mülleimer = Löschen** (mit Rückfrage). Die Anbieter stehen dauerhaft **alphabetisch (A → Z)** – An-/Ausschalten
    oder ein neuer Key ändern ihre Position nicht; lokale Quellen (Ollama, CLI-Programme) folgen fest darunter. Aufgeklappt (Klick auf
