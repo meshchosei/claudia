@@ -148,6 +148,13 @@ class Claudia(
         freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources },
         openRouterPinned = { config.openRouterPinned }) }
 
+    init {
+        // frühere OpenRouter-Pins (config.properties) in den Katalog übernehmen – dort gelten Pins jetzt für jeden Anbieter
+        config.openRouterPinned.takeIf { it.isNotEmpty() }?.let { old ->
+            catalog.providers.value.firstOrNull { it.slug == "openrouter" }?.let { or -> catalog.setPinned("openrouter", or.pinned + old); config.openRouterPinned = emptyList() }
+        }
+    }
+
     // ---- Arbeitsordner & Git
     private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
     val workspace: StateFlow<File> = _workspace
@@ -652,28 +659,56 @@ class Claudia(
     }
 
     /**
-     * Beliebige OpenRouter-Modell-ID anpinnen (Einstellungen → Modelle & Katalog): dauerhaft in `config.properties`, sofort
-     * im Modell-Menü (auch ohne Suche). Liefert eine Fehlermeldung oder null.
+     * „Modell-ID hinzufügen“ bei einem beliebigen Anbieter: eine oder mehrere (Komma) Modell-IDs dauerhaft anpinnen
+     * (`pinned` in providers.json). Sie erscheinen sofort im Modell-Menü, auch wenn `/models` sie nicht nennt.
+     * Liefert eine Meldung (Fehler oder Hinweis) oder null.
      */
-    fun pinOpenRouterModel(input: String): String? {
-        val id = LlmDiscovery.normalizeOpenRouterId(input) ?: return tr("Keine gültige OpenRouter-Modell-ID (Form: anbieter/modell, z. B. openai/gpt-4.1-mini)")
-        config.openRouterPinned = config.openRouterPinned + id
-        val known = _models.value.firstOrNull { it.provider.name == app.claudia.llm.Provider.OPENROUTER.name && it.id == id }
-        val pinned = known?.copy(preferred = true) ?: LlmModel(app.claudia.llm.Provider.OPENROUTER, id, free = id.endsWith(":free"), tools = true, preferred = true,
-            reasoning = LlmModel.guessReasoning(id), vision = LlmModel.guessVision(id))
-        _models.value = if (known != null) _models.value.map { if (it === known) pinned else it } else _models.value + pinned
+    fun pinModels(slug: String, input: String): String? {
+        val p = catalog.providers.value.firstOrNull { it.slug == slug } ?: return tr("Quelle nicht gefunden")
+        val ids = app.claudia.llm.FreeCatalog.modelIds(input)
+        if (ids.isEmpty()) return tr("Keine gültige Modell-ID (z. B. openai/gpt-4.1-mini oder llama-3.3-70b)")
+        catalog.setPinned(slug, p.pinned + ids)
+        val or = slug == "openrouter"
+        val prov = if (or) app.claudia.llm.Provider.openRouter(p.baseUrl, p.name) else app.claudia.llm.Provider(p.slug, p.name, p.baseUrl)
+        var ms = _models.value
+        for (id in ids) {
+            val known = ms.firstOrNull { it.provider.name == prov.name && it.id == id }
+            val m = known?.copy(preferred = true) ?: LlmModel(prov, id, free = if (or) id.endsWith(":free") else !p.paid, tools = true, preferred = true,
+                anonymous = p.anonymous && !hasProviderKey(slug), reasoning = LlmModel.guessReasoning(id), vision = LlmModel.guessVision(id))
+            ms = if (known != null) ms.map { if (it === known) m else it } else ms + m
+        }
+        _models.value = ms
         refreshExcluded()
-        if (!llmKeys.containsKey(app.claudia.llm.Provider.OPENROUTER.name)) return tr(PINNED_WITHOUT_KEY)
-        return null
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Modell-ID(s) bei {0} hinzugefügt: {1}", p.name, ids.joinToString()))
+        return if (!p.anonymous && !hasProviderKey(slug)) tr(PINNED_WITHOUT_KEY) else null
     }
 
-    /** Hinweis (kein Fehler) beim Anpinnen ohne OpenRouter-Key. */
-    val PINNED_WITHOUT_KEY = "Angepinnt – nutzbar, sobald ein OpenRouter-Key eingetragen ist"
+    /** Frühere Bezeichnung (nur OpenRouter). */
+    fun pinOpenRouterModel(input: String): String? = pinModels("openrouter", input)
 
-    /** Angepinnte OpenRouter-Modell-ID wieder lösen; Modelle neu erkennen (das Modell bleibt, wenn der Katalog es kennt). */
-    fun unpinOpenRouterModel(id: String) {
-        config.openRouterPinned = config.openRouterPinned - id
+    /** Hinweis (kein Fehler) beim Anpinnen ohne Key. */
+    val PINNED_WITHOUT_KEY = "Hinzugefügt – nutzbar, sobald ein Key für diesen Anbieter eingetragen ist"
+
+    /** Angepinnte Modell-ID wieder entfernen; Modelle neu erkennen (das Modell bleibt, wenn `/models` es kennt). */
+    fun unpinModel(slug: String, id: String) {
+        val p = catalog.providers.value.firstOrNull { it.slug == slug } ?: return
+        catalog.setPinned(slug, p.pinned - id)
         scope.launch { discoverModels() }
+    }
+
+    /** Frühere Bezeichnung (nur OpenRouter). */
+    fun unpinOpenRouterModel(id: String) = unpinModel("openrouter", id)
+
+    /**
+     * Modellfeld eines eigenen Endpunkts auflösen: leer oder `*` → alle Modelle über `GET <url>/models` (mit Key) abfragen;
+     * sonst die eingetragenen IDs. Wirft mit klarer Meldung, wenn der Endpunkt keine Liste liefert. Blockiert (Netz) –
+     * aus der Oberfläche auf Dispatchers.IO aufrufen.
+     */
+    fun resolveEndpointModels(url: String, key: String?, models: String): List<String> {
+        val t = models.trim()
+        if (t.isNotEmpty() && t != "*") return splitModelIds(t)
+        val (ids, err) = discovery().listModelIds(url, key)
+        return ids ?: throw IllegalArgumentException(tr("Modelle nicht automatisch abrufbar: {0} – bitte Modell-ID eintragen", tr(err ?: "unbekannter Fehler")))
     }
 
     /** Key für einen Katalog-Anbieter speichern (`config.properties`, 0600) bzw. löschen (leer) und neu erkennen. */
@@ -952,9 +987,10 @@ class Claudia(
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell; mehrere Modell-IDs durch Komma getrennt). */
     fun addCustomEndpoint(name: String, url: String, key: String, model: String) {
-        val p = catalog.addCustom(name, url, splitModelIds(model), anonymous = key.isBlank())
+        val p = catalog.addCustom(name, url, resolveEndpointModels(url, key, model), anonymous = key.isBlank())
         if (key.isNotBlank()) config["provider.${p.slug}.key"] = key.trim()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl, p.models.joinToString { it.id }))
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl,
+            p.models.take(5).joinToString { it.id } + (if (p.models.size > 5) tr(" … (+{0})", p.models.size - 5) else "")))
         scope.launch { discoverModels() }
     }
 
@@ -968,11 +1004,16 @@ class Claudia(
         val hasKey = when { newKey.isNotEmpty() -> true; removeKey -> false; else -> hasProviderKey(slug) }
         // anonym bleibt, wer es war und keinen Key bekommt; eigene Endpunkte ohne Key sind anonym
         val anonymous = !hasKey && (old.anonymous || old.source == app.claudia.llm.CatalogProvider.SOURCE_USER)
-        val p = catalog.updateProvider(slug, name, url, splitModelIds(models), anonymous)
+        // eigener Endpunkt mit leerem Feld bzw. `*`: Modelle über /models (Key: neu eingegeben oder gespeichert); sonst leer = automatisch
+        val ids = if (old.source == app.claudia.llm.CatalogProvider.SOURCE_USER || models.trim() == "*")
+            (if (old.source == app.claudia.llm.CatalogProvider.SOURCE_USER) resolveEndpointModels(url, newKey.ifEmpty { if (removeKey) null else config["provider.$slug.key"] }, models)
+             else emptyList())
+        else splitModelIds(models)
+        val p = catalog.updateProvider(slug, name, url, ids, anonymous)
         if (newKey.isNotEmpty()) storeProviderKey(slug, newKey) else if (removeKey) storeProviderKey(slug, "")
         fallback.forgetDead()
         history.add(HistoryEvent.Kind.SYSTEM, tr("Quelle „{0}“ geändert ({1}, Modelle: {2})", p.name, p.baseUrl,
-            p.models.joinToString { it.id }.ifEmpty { tr("automatisch") }))
+            (p.models.take(5).joinToString { it.id } + (if (p.models.size > 5) tr(" … (+{0})", p.models.size - 5) else "")).ifEmpty { tr("automatisch") }))
         scope.launch { discoverModels() }
     }
 

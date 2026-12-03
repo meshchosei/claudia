@@ -109,13 +109,20 @@ class CustomEndpointEditTest {
         // jede Online-Quelle hat Bearbeiten/Löschen – auch Standard-Anbieter wie Groq
         onNodeWithContentDescription(CUSTOM_EDIT + "groq").assertExists()
         onNodeWithContentDescription(CUSTOM_DELETE + "groq").assertExists()
+        // klein und dezent rechts in der Kopfzeile, direkt neben „Key“ – keine großen Knöpfe unter der Zeile
+        val keyB = onNodeWithContentDescription("Key: groq").performScrollTo().fetchSemanticsNode().boundsInRoot
+        val editB = onNodeWithContentDescription(CUSTOM_EDIT + "groq").fetchSemanticsNode().boundsInRoot
+        val delB = onNodeWithContentDescription(CUSTOM_DELETE + "groq").fetchSemanticsNode().boundsInRoot
+        assertTrue("$keyB / $editB", kotlin.math.abs(editB.center.y - keyB.center.y) < 3f && editB.left > keyB.right && delB.left > editB.right)
+        assertTrue("dezent: $editB", editB.height < 30f)
         onNodeWithContentDescription(CUSTOM_EDIT + slug).performScrollTo().performClick(); waitForIdle()
         // Formular vorbelegt → URL und Modelle ändern, speichern
         onNodeWithContentDescription("https://…/v1").performTextClearance()
         onNodeWithContentDescription("https://…/v1").performTextInput("https://neu.example.org/v1")
-        onNodeWithContentDescription("Modell-IDs (mehrere mit Komma)").performTextClearance()
-        onNodeWithContentDescription("Modell-IDs (mehrere mit Komma)").performTextInput("modell-c, modell-d")
-        onNodeWithContentDescription(CUSTOM_SAVE + slug).performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.CUSTOM_MODELS_HINT).performTextClearance()
+        onNodeWithContentDescription(app.claudia.ui.CUSTOM_MODELS_HINT).performTextInput("modell-c, modell-d")
+        onNodeWithContentDescription(CUSTOM_SAVE + slug).performScrollTo().performClick()
+        waitUntil(10_000) { c.catalog.providers.value.single { it.slug == slug }.baseUrl == "https://neu.example.org/v1" }; waitForIdle()
         val p = c.catalog.providers.value.single { it.slug == slug }
         assertEquals("Mein Server", p.name); assertEquals("https://neu.example.org/v1", p.baseUrl)
         assertEquals(listOf("modell-c", "modell-d"), p.models.map { it.id })
@@ -127,5 +134,44 @@ class CustomEndpointEditTest {
         assertTrue(c.catalog.providers.value.none { it.slug == slug })
         onNodeWithContentDescription(CUSTOM_EDIT + slug).assertDoesNotExist()
         assertFalse(File(c.catalog.file.path).readText().contains(slug))
+    }
+
+    /** Leeres Modellfeld oder `*` beim eigenen Endpunkt → GET <url>/models mit Bearer-Key, alle Modelle übernommen. */
+    @Test fun emptyOrStarModelFieldFetchesAllModelsWithBearerKey() {
+        val c = claudia()
+        val key = "ck-" + "s".repeat(30)
+        c.addCustomEndpoint("Mein Server", "https://llm.example.org/v1/", key, "")
+        val slug = c.catalog.providers.value.single { it.source == CatalogProvider.SOURCE_USER }.slug
+        assertEquals(listOf("modell-a", "modell-b"), c.catalog.providers.value.single { it.slug == slug }.models.map { it.id })
+        assertTrue(http.requests.any { it.first == "https://llm.example.org/v1/models" && it.third["Authorization"] == "Bearer $key" })
+        // Bearbeiten mit „*“ und neuer URL: gespeicherter Key wird genutzt
+        c.updateProviderEntry(slug, "Mein Server", "https://neu.example.org/v1", "", "*")
+        assertEquals(listOf("modell-c"), c.catalog.providers.value.single { it.slug == slug }.models.map { it.id })
+        assertTrue(http.requests.any { it.first == "https://neu.example.org/v1/models" && it.third["Authorization"] == "Bearer $key" })
+        // nicht erreichbar → klare Meldung, nichts angelegt
+        val err = runCatching { c.addCustomEndpoint("Tot", "https://tot.example.org/v1", "", "*") }.exceptionOrNull()
+        assertTrue(err?.message.orEmpty(), err?.message.orEmpty().contains("/models") || err?.message.orEmpty().contains("Modell-ID"))
+        assertTrue(c.catalog.providers.value.none { it.name == "Tot" })
+    }
+
+    /** „Modell-ID hinzufügen“ bei einem beliebigen Anbieter (hier Groq): erscheint auch, wenn /models sie nicht nennt. */
+    @Test fun pinnedModelIdsWorkForAnyProvider() {
+        val groqHttp = FakeHttp(mapOf("https://api.groq.com/openai/v1/models" to HttpResult(200, """{"data":[{"id":"llama-3.1-8b-instant"}]}""")))
+        val cfg = Config(tmp.newFolder()); val home = tmp.newFolder()
+        lateinit var c: Claudia
+        c = Claudia(cfg, groqHttp, mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+            discovery = { LlmDiscovery(groqHttp, home, env = emptyMap(), catalog = { c.catalog.list() }) })
+        apps += c
+        cfg["provider.groq.key"] = "gsk_" + "p".repeat(40)
+        assertNull(c.pinModels("groq", "moonshotai/kimi-k2-instruct, qwen/qwen3-32b"))
+        assertEquals(listOf("moonshotai/kimi-k2-instruct", "qwen/qwen3-32b"), c.catalog.list().single { it.slug == "groq" }.pinned)
+        runBlocking { c.discoverModels() }
+        val groq = c.models.value.filter { it.provider.name == "groq" }.map { it.id }
+        assertEquals(listOf("llama-3.1-8b-instant", "moonshotai/kimi-k2-instruct", "qwen/qwen3-32b"), groq.sorted())
+        assertTrue(c.models.value.single { it.id == "qwen/qwen3-32b" }.preferred)
+        // Pins überstehen das Nachladen von GitHub und markieren die Quelle nicht als bearbeitet
+        assertFalse(c.catalog.list().single { it.slug == "groq" }.edited)
+        c.unpinModel("groq", "qwen/qwen3-32b")
+        assertEquals(listOf("moonshotai/kimi-k2-instruct"), c.catalog.list().single { it.slug == "groq" }.pinned)
     }
 }

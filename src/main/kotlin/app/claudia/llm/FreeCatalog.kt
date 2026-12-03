@@ -45,6 +45,8 @@ data class CatalogProvider(
     val paid: Boolean = false,
     /** `/models` abfragen? false = nur die Modelle aus diesem Eintrag (Anbieter ohne kompatible Modellliste). */
     val listModels: Boolean = true,
+    /** Selbst angepinnte Modell-IDs („Modell-ID hinzufügen“): erscheinen immer, auch wenn `/models` sie nicht nennt. */
+    val pinned: List<String> = emptyList(),
 ) {
     /** Nutzbar: aktiv, OpenAI-kompatibel, HTTPS-URL ohne Platzhalter (z. B. `{account_id}`). */
     val usable: Boolean get() = enabled && openAi && '{' !in baseUrl && status?.equals("offline", true) != true &&
@@ -53,7 +55,7 @@ data class CatalogProvider(
     fun toJson(): JSONObject = JSONObject().put("slug", slug).put("name", name).put("base_url", baseUrl).put("enabled", enabled)
         .put("anonymous", anonymous).put("key_env", JSONArray(keyEnv)).putOpt("api_key_url", apiKeyUrl).putOpt("max_context", maxContext)
         .put("models", JSONArray(models.map { it.toJson() })).put("openai_compatible", openAi).putOpt("status", status)
-        .put("source", source).put("edited", edited).put("paid", paid).put("list_models", listModels)
+        .put("source", source).put("edited", edited).put("paid", paid).put("list_models", listModels).put("pinned", JSONArray(pinned))
 
     companion object {
         const val SOURCE_CATALOG = "catalog"
@@ -67,7 +69,8 @@ data class CatalogProvider(
             return CatalogProvider(slug, o.optString("name").ifBlank { slug }, o.optString("base_url").trim().trimEnd('/'), o.optBoolean("enabled", true),
                 o.optBoolean("anonymous"), env, o.optString("api_key_url").takeIf { it.isNotBlank() }, o.optInt("max_context", 0).takeIf { it > 0 },
                 models, o.optBoolean("openai_compatible", true), o.optString("status").takeIf { it.isNotBlank() }, o.optString("source", SOURCE_CATALOG),
-                o.optBoolean("edited"), o.optBoolean("paid"), o.optBoolean("list_models", true))
+                o.optBoolean("edited"), o.optBoolean("paid"), o.optBoolean("list_models", true),
+                o.optJSONArray("pinned")?.let { a -> (0 until a.length()).mapNotNull { FreeCatalog.modelId(a.optString(it)) } }.orEmpty().distinct())
         }
 
         private val ENV_NAME = Regex("[A-Z][A-Z0-9_]{1,63}")
@@ -115,7 +118,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         val list = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(CatalogProvider::parse) }
         // Stammen die Standard-Anbieter aus dem Paket, gilt nach einem App-Update die neue eingebettete Fassung (unbearbeitete Einträge)
         val synced = if (defaultsFrom != PACKAGED_MARK) list else list.map { p ->
-            if (p.source == CatalogProvider.SOURCE_BUILTIN && !p.edited) ProviderData.PACKAGED.provider(p.slug)?.copy(enabled = p.enabled) ?: p else p
+            if (p.source == CatalogProvider.SOURCE_BUILTIN && !p.edited) ProviderData.PACKAGED.provider(p.slug)?.copy(enabled = p.enabled, pinned = p.pinned) ?: p else p
         }
         return withLocalDefaults(synced)
     }
@@ -265,6 +268,13 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         return p
     }
 
+    /** Angepinnte Modell-IDs einer Quelle setzen – ändert sonst nichts (keine „bearbeitet“-Markierung, GitHub-Updates gelten weiter). */
+    fun setPinned(slug: String, ids: List<String>): CatalogProvider? {
+        if (_providers.value.none { it.slug == slug }) return null
+        update(slug) { it.copy(pinned = ids.mapNotNull(::modelId).distinct()) }
+        return _providers.value.firstOrNull { it.slug == slug }
+    }
+
     /** Frühere Bezeichnung für eigene Endpunkte. */
     fun updateCustom(slug: String, name: String, baseUrl: String, models: List<String>, anonymous: Boolean): CatalogProvider =
         updateProvider(slug, name, baseUrl, models, anonymous)
@@ -298,6 +308,14 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         const val HINT = "Free-LLM-Anbieter für CLAUDiA (aus awesome-freellm-apis, beim Start aktualisiert). Bearbeitbar: \"enabled\": false " +
             "deaktiviert einen Anbieter, \"edited\": true schützt einen Eintrag vor dem Überschreiben, eigene Endpunkte mit \"source\": \"user\". " +
             "Keys gehören nicht hierher, sondern in Umgebungsvariablen (key_env) oder config.properties (provider.<slug>.key)."
+
+        private val MODEL_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
+
+        /** Bereinigte Modell-ID (`OPENROUTER:`-/`slug:`-Präfix aus dem Modell-Schlüssel nur bei OpenRouter entfernt) oder null. */
+        fun modelId(input: String): String? = input.trim().removePrefix("OPENROUTER:").trim().takeIf { MODEL_ID.matches(it) }
+
+        /** „a, b\nc“ → Modell-IDs; ungültige fallen weg. */
+        fun modelIds(text: String): List<String> = text.split(',', '\n', ';').mapNotNull { modelId(it) }.distinct()
 
         fun slug(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
@@ -404,7 +422,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
                     c == null -> { added++; r }
                     c.edited || c.source == CatalogProvider.SOURCE_USER -> { kept++; c }
                     hasKey(r.slug) && host(c.baseUrl) != host(r.baseUrl) -> { kept++; c }
-                    else -> { if (r.copy(enabled = c.enabled) != c) updated++; r.copy(enabled = c.enabled) }
+                    else -> r.copy(enabled = c.enabled, pinned = c.pinned).also { if (it != c) updated++ }
                 }
             }
             val rest = current.filter { c -> fresh.none { it.slug == c.slug } }
@@ -480,7 +498,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
                     // Kosten- und Modelllisten-Kennzeichen aus providers.json bleiben erhalten (die Live-Listen kennen sie nicht)
                     else -> f.copy(enabled = c.enabled, keyEnv = (f.keyEnv + c.keyEnv).distinct(), models = f.models.ifEmpty { c.models },
                         anonymous = f.anonymous || (c.anonymous && c.source == CatalogProvider.SOURCE_BUILTIN),
-                        paid = c.paid || f.paid, listModels = c.listModels && f.listModels)
+                        paid = c.paid || f.paid, listModels = c.listModels && f.listModels, pinned = c.pinned)
                 }
             }
             val kept = current.filter { c -> fresh.none { it.slug == c.slug } && (c.source != CatalogProvider.SOURCE_CATALOG || c.edited) }

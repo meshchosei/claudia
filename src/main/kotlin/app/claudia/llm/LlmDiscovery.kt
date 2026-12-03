@@ -117,6 +117,18 @@ class LlmDiscovery(
 
     /** Modelle eines Katalog-Anbieters über `/models` (mit Key oder anonym); ohne Liste die Modelle aus dem Katalog. */
     fun providerModels(p: CatalogProvider, key: String?): List<LlmModel>? {
+        val found = providerModelsRaw(p, key)
+        if (p.pinned.isEmpty()) return found
+        // angepinnte Modell-IDs: immer anbieten (hervorgehoben) – auch wenn /models sie nicht nennt; nicht ohne Antwort/Key
+        if (found == null && !(p.anonymous || key != null)) return null
+        val provider = Provider(p.slug, p.name, p.baseUrl)
+        val have = found.orEmpty().associateBy { it.id }
+        val pins = p.pinned.map { id -> have[id]?.copy(preferred = true)
+            ?: model(provider, id, true, null, null, null, key == null, preferred = true, free = !p.paid) }
+        return pins + found.orEmpty().filter { it.id !in p.pinned }
+    }
+
+    private fun providerModelsRaw(p: CatalogProvider, key: String?): List<LlmModel>? {
         val provider = Provider(p.slug, p.name, p.baseUrl)
         val free = !p.paid
         // Anbieter ohne kompatible Modellliste (listModels=false, z. B. Anthropic): die Modelle aus providers.json
@@ -129,6 +141,26 @@ class LlmDiscovery(
         if (r == null || p.models.isEmpty()) return null
         if (r.status == 401 || r.status == 403) return null
         return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true, free = free) }
+    }
+
+    /**
+     * Alle Modell-IDs eines OpenAI-kompatiblen Endpunkts über `GET <baseUrl>/models` (Bearer-Key, falls vorhanden) –
+     * für eigene Endpunkte, deren Modellfeld leer bzw. `*` ist. Reine Bild-/Audio-/Embedding-Modelle fallen weg.
+     * Ergebnis: IDs oder eine Fehlermeldung.
+     */
+    fun listModelIds(baseUrl: String, key: String?): Pair<List<String>?, String?> {
+        val base = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
+        val r = http.get("$base/models", key?.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to "Bearer ${it.trim()}") } ?: emptyMap(), timeoutMs = 8000)
+            ?: return null to "Endpunkt nicht erreichbar"
+        if (r.status == 401 || r.status == 403) return null to "Key fehlt oder falsch (HTTP ${r.status})"
+        if (r.status != 200) return null to "Modellliste nicht abrufbar (HTTP ${r.status})"
+        val ids = runCatching {
+            val root = r.body.trim()
+            val a = if (root.startsWith("[")) JSONArray(root) else JSONObject(root).let { it.optJSONArray("data") ?: it.optJSONArray("models") ?: JSONArray() }
+            (0 until a.length()).mapNotNull { i -> (a.opt(i) as? JSONObject)?.let { o -> o.optString("id").ifBlank { o.optString("name") } } ?: (a.opt(i) as? String) }
+                .map { it.removePrefix("models/").trim() }.filter { it.isNotEmpty() && !NON_CHAT.containsMatchIn(it) }.distinct()
+        }.getOrNull()
+        return if (ids.isNullOrEmpty()) null to "Endpunkt meldet keine Modelle" else ids to null
     }
 
     /** Modelle des lokalen freellmapi-Gateways: (Liste oder null, HTTP-Status falls abgelehnt). */
@@ -181,7 +213,7 @@ class LlmDiscovery(
     fun openRouter(key: String, entry: CatalogProvider? = catalog().firstOrNull { it.slug == "openrouter" }): List<LlmModel>? {
         val base = entry?.baseUrl?.takeIf { it.startsWith("https://") } ?: return null
         val r = http.get("$base/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
-        return runCatching { parseOpenRouter(r.body, openRouterPinned(), Provider.openRouter(base, entry.name)) }.getOrNull()
+        return runCatching { parseOpenRouter(r.body, (entry.pinned + openRouterPinned()).distinct(), Provider.openRouter(base, entry.name)) }.getOrNull()
     }
 
     companion object {

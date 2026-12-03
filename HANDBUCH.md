@@ -290,12 +290,11 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
    eigene Adresse (z. B. Mini-Server im LAN), optional mit Token `freellmapi-…`.
 3. **OpenRouter:** Key aus `OPENROUTER_API_KEY`, Shell-Dateien, einem `sk-or-v1-…` in `ANTHROPIC_AUTH_TOKEN` oder den
    Einstellungen – der **vollständige Chat-Katalog** über `https://openrouter.ai/api/v1/models`: alle kostenlosen
-   (`:free`) und alle kostenpflichtigen Chat-/Tool-Modelle; reine Bild-, Audio- und Embedding-Endpunkte fallen weg. Im
-   Modell-Menü stehen ohne Suche die kostenlosen, einige Standard-Modelle (z. B. `openai/gpt-4.1-mini`) und angepinnte;
-   alle übrigen kostenpflichtigen erscheinen, sobald man ihren Namen ins Suchfeld tippt (z. B. „opus“, „grok“). Unter
-   *Einstellungen → Modelle & Katalog → ANBIETER → OpenRouter* pinnt das Feld **„Beliebige OpenRouter-Modell-ID
-   hinzufügen“** jede ID dauerhaft an (`openrouter_pinned` in `config.properties`, × löst sie wieder) – auch Modelle, die der
-   Katalog noch nicht kennt. Kostenpflichtige Modelle werden nie automatisch als Ausweichmodell gewählt.
+   (`:free`) und alle kostenpflichtigen Chat-/Tool-Modelle; reine Bild-, Audio- und Embedding-Endpunkte fallen weg. Das
+   Modell-Menü oben zeigt **alle** geladenen Modelle (oft 400+), die kostenpflichtigen in der Gruppe „KOSTENPFLICHTIG“:
+   aktives Modell, angepinnte und bekannte Top-Modelle (z. B. `openai/gpt-4.1-mini`) zuerst, danach alphabetisch; das
+   Suchfeld grenzt ein (z. B. „opus“, „grok“). Eigene Modell-IDs ergänzt man wie bei jedem Anbieter über
+   **„Modell-ID hinzufügen“** (siehe unten). Kostenpflichtige Modelle werden nie automatisch als Ausweichmodell gewählt.
 4. **Anonym ohne Key:** OVHcloud AI Endpoints, LLM7.io, Kilo Code – CLAUDiA antwortet damit auch ganz ohne Key.
 5. **Anbieter aus `providers.json` + Free-LLM-Katalog:** Kein Online-Anbieter ist im Programmcode verdrahtet. Alle
    Standard-Quellen (OpenRouter, Groq, Mistral, Hugging Face, Anthropic, OpenAI, Google Gemini, NVIDIA, Cerebras, Cohere,
@@ -307,8 +306,11 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
    unbearbeitete werden aktualisiert; **Keys, bearbeitete, selbst angelegte und gelöschte Quellen sowie an/aus bleiben**.
    Hat eine Quelle einen Key, wird ihre Basis-URL beim Nachladen nie auf einen anderen Host umgestellt. Abschalten bzw.
    eigene Adresse: `providers_url=off` bzw. `providers_url=https://…` in `config.properties`. **Jede** Quelle hat unter
-   *Einstellungen → Modelle & Katalog → ANBIETER* die Knöpfe **Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs)
-   und **Löschen**; gelöschte Standard-Quellen kommen erst über **„Gelöschte Standard-Quellen wiederherstellen“** zurück.
+   *Einstellungen → Modelle & Katalog → ANBIETER* rechts in ihrer Kopfzeile neben `Key ✓` / `Key` / `anonym` die dezenten
+   Aktionen **Bearbeiten** (Name, Basis-URL, Key, optionale Modell-IDs) · **Löschen** (mit Rückfrage). Aufgeklappt (Klick auf
+   den Namen) hat jede Quelle die Zeile **„Modell-ID hinzufügen … [Hinzufügen]“**: eine oder mehrere IDs (Komma) werden
+   dauerhaft angepinnt (`pinned` in `providers.json`, bleiben auch beim Nachladen von GitHub), stehen im Modell-Menü oben
+   und erscheinen auch, wenn `/models` sie nicht nennt; × entfernt sie wieder. Gelöschte Standard-Quellen kommen erst über **„Gelöschte Standard-Quellen wiederherstellen“** zurück.
    OpenAI und Anthropic (`"paid": true`) sind kostenpflichtig und nie automatisches Ausweichmodell; Anthropic nutzt die
    OpenAI-kompatible Schnittstelle mit den Modellen aus der Datei (`"list_models": false`). Zusätzlich lädt CLAUDiA die
    freien Listen awesome-freellm-apis und mnfst/awesome-free-llm-apis in dieselbe lokale Datei. Jeder Anbieter mit Key wird automatisch genutzt: Umgebung (`GROQ_API_KEY`,
@@ -317,8 +319,10 @@ CLAUDiA sucht beim Start (und mit **↻** neben der Modell-Auswahl) automatisch 
 6. **Hugging Face Inference Providers** (`https://router.huggingface.co/v1`): Token `hf_…` unter ANBIETER oder als
    `HF_TOKEN`; Chat-Modelle über `GET /v1/models` (nur „live“), Standard-Auswahl Qwen2.5-Coder-32B, Llama-3.3-70B,
    Qwen3-Coder-480B, DeepSeek-V3.
-7. **Eigener Endpunkt:** beliebige OpenAI-kompatible URL + optional Key + Modell(e) (mehrere IDs mit Komma). Unter
-   *Einstellungen → Modelle & Katalog → ANBIETER* hat jeder eigene Endpunkt zwei Knöpfe: **Bearbeiten** öffnet das
+7. **Eigener Endpunkt:** beliebige OpenAI-kompatible URL + optional Key + Modell(e) (mehrere IDs mit Komma). Bleibt das
+   Modellfeld **leer oder steht dort `*`**, fragt CLAUDiA `GET <basis-url>/models` mit dem Key (`Authorization: Bearer …`) ab
+   und übernimmt alle angebotenen Modelle (ohne Bild/Audio/Embedding); liefert der Endpunkt keine Liste, kommt eine klare
+   Meldung. Wie jede Quelle hat er rechts in der Kopfzeile **Bearbeiten** · **Löschen**: **Bearbeiten** öffnet das
    vorbelegte Formular (Name, Basis-URL, Modelle; Key-Feld leer = Key bleibt, „Gespeicherten Key entfernen“ löscht ihn),
    **Löschen** entfernt den Endpunkt nach einer Rückfrage dauerhaft aus `providers.json`, seinen Key aus
    `config.properties` und seine Modelle sofort aus dem Modell-Menü. Beim Bearbeiten bleibt die interne Kennung

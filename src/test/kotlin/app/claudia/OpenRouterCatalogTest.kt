@@ -2,12 +2,12 @@ package app.claudia
 
 import app.claudia.core.Config
 import app.claudia.core.HttpResult
+import app.claudia.llm.FreeCatalog
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
 import app.claudia.llm.Tier
 import app.claudia.ui.filterModels
-import app.claudia.ui.hiddenPaidHint
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,32 +78,38 @@ class OpenRouterCatalogTest {
         assertEquals("openrouter/auto", LlmDiscovery.normalizeOpenRouterId("  openrouter/auto "))
     }
 
-    @Test fun modelMenuShowsUnpinnedPaidModelsOnlyWhenSearching() {
-        val ms = LlmDiscovery.parseOpenRouter(body) + LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b")
-        val plain = filterModels(ms, "").map { it.id }
-        assertTrue("openai/gpt-4.1-mini" in plain && "qwen/qwen3-coder:free" in plain && "qwen2.5-coder:7b" in plain)
-        assertFalse("x-ai/grok-4" in plain)
-        assertEquals(listOf("x-ai/grok-4"), filterModels(ms, "grok").map { it.id })
-        // aktives Modell bleibt immer sichtbar
-        assertTrue("x-ai/grok-4" in filterModels(ms, "", keep = "OPENROUTER:x-ai/grok-4").map { it.id })
-        val hint = hiddenPaidHint(ms, "")
-        assertNotNull(hint); assertTrue(hint!!, hint.contains("3 weitere"))
-        assertNull(hiddenPaidHint(ms, "grok"))
+    @Test fun mainModelMenuShowsAllPaidOpenRouterModelsWithPinnedAndTopFirstThenAz() {
+        val pinned = LlmDiscovery.parseOpenRouter(body, listOf("x-ai/grok-4")) + LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b")
+        // ohne Suche: alle – auch bezahlte ohne :free
+        val plain = filterModels(pinned, "").map { it.id }
+        listOf("openai/gpt-4.1-mini", "anthropic/claude-opus-4.5", "x-ai/grok-4", "some/old-chat", "qwen/qwen3-coder:free", "qwen2.5-coder:7b").forEach { assertTrue("$it in $plain", it in plain) }
+        assertEquals(listOf("x-ai/grok-4"), filterModels(pinned, "grok").map { it.id })
+        // Gruppe KOSTENPFLICHTIG: aktives Modell, dann angepinnte/Top-Modelle, dann A–Z
+        val groups = app.claudia.ui.ModelGroups(filterModels(pinned, ""), first = "OPENROUTER:some/old-chat")
+        val paid = groups.single { it.first == Tier.PAID.title }.second.map { it.id }
+        assertEquals(listOf("some/old-chat", "openai/gpt-4.1-mini", "x-ai/grok-4", "anthropic/claude-opus-4.5"), paid)
     }
 
-    @Test fun pinningAnyIdPersistsAndAppearsImmediately() {
+    @Test fun pinningAnyIdPersistsInTheCatalogAndAppearsImmediately() {
         val cfg = Config(tmp.newFolder()); val home = tmp.newFolder()
         val app = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) })
         apps += app
-        assertNotNull(app.pinOpenRouterModel("kaputt"))
-        assertTrue(cfg.openRouterPinned.isEmpty())
-        app.pinOpenRouterModel("openai/gpt-5")          // ohne Key: angepinnt mit Hinweis
-        assertEquals(listOf("openai/gpt-5"), Config(cfg.dir).openRouterPinned)
+        assertNotNull(app.pinModels("openrouter", "kaputt mit leerzeichen"))
+        assertTrue(app.catalog.list().single { it.slug == "openrouter" }.pinned.isEmpty())
+        app.pinModels("openrouter", "openai/gpt-5")          // ohne Key: hinzugefügt mit Hinweis
+        assertEquals(listOf("openai/gpt-5"), app.catalog.list().single { it.slug == "openrouter" }.pinned)
+        assertEquals(listOf("openai/gpt-5"), FreeCatalog(app.catalog.file, FakeHttp()).list().single { it.slug == "openrouter" }.pinned)
         val m = app.models.value.single { it.key == "OPENROUTER:openai/gpt-5" }
-        assertTrue(m.preferred && m in filterModels(app.models.value, ""))
-        app.pinOpenRouterModel("openai/gpt-5")
-        assertEquals(listOf("openai/gpt-5"), cfg.openRouterPinned)
-        app.unpinOpenRouterModel("openai/gpt-5")
+        assertTrue(m.preferred && !m.free && m in filterModels(app.models.value, ""))
+        app.unpinModel("openrouter", "openai/gpt-5")
+        assertTrue(app.catalog.list().single { it.slug == "openrouter" }.pinned.isEmpty())
+    }
+
+    @Test fun oldOpenRouterPinsFromConfigMoveIntoTheCatalog() {
+        val cfg = Config(tmp.newFolder()); cfg.openRouterPinned = listOf("openai/gpt-4.1", "x-ai/grok-4")
+        val app = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), discovery = { LlmDiscovery(FakeHttp(), tmp.root, env = emptyMap()) })
+        apps += app
+        assertEquals(listOf("openai/gpt-4.1", "x-ai/grok-4"), app.catalog.list().single { it.slug == "openrouter" }.pinned)
         assertTrue(cfg.openRouterPinned.isEmpty())
     }
 }

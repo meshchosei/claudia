@@ -243,7 +243,7 @@ private fun TopBar(app: Claudia) {
               }
               Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
                Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
-                val groups = ModelGroups(filterModels(models, query, model?.key), down, excluded)
+                val groups = ModelGroups(filterModels(models, query), down, excluded, first = model?.key)
                 groups.forEachIndexed { gi, (title, list) ->
                     GroupHeader(tr(title), groupAccent(gi, b))
                     list.forEach { m ->
@@ -260,9 +260,6 @@ private fun TopBar(app: Claudia) {
                 }
                 if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) })
                 else if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
-                hiddenPaidHint(models, query, model?.key, excluded)?.let {
-                    Text(it, fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { contentDescription = MODEL_MENU_MORE })
-                }
                }
                Box(Modifier.matchParentSize()) {
                    // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
@@ -326,19 +323,8 @@ fun modelMatches(id: String, provider: String, query: String): Boolean {
 }
 
 /** Modelle nach Suchtext filtern (für das Menü oben). */
-fun filterModels(models: List<LlmModel>, query: String, keep: String? = null): List<LlmModel> =
-    models.filter { modelMatches(it.id, it.provider.label, query) && (query.isNotBlank() || !searchOnly(it) || it.key == keep) }
+fun filterModels(models: List<LlmModel>, query: String): List<LlmModel> = models.filter { modelMatches(it.id, it.provider.label, query) }
 
-/**
- * Kostenpflichtige OpenRouter-Modelle außerhalb der Standard-Auswahl und ohne Pin (voller Katalog, oft 300+) erscheinen im
- * Modell-Menü erst über das Suchfeld – sonst würde die Liste unübersichtlich und träge.
- */
-fun searchOnly(m: LlmModel): Boolean = !m.free && !m.id.endsWith(":free") && !m.preferred && m.provider.name == app.claudia.llm.Provider.OPENROUTER.name
-
-/** „+ 312 weitere kostenpflichtige OpenRouter-Modelle – Namen ins Suchfeld tippen“ (nur ohne Suche und wenn es welche gibt). */
-fun hiddenPaidHint(models: List<LlmModel>, query: String, keep: String? = null, excluded: Set<String> = emptySet()): String? =
-    if (query.isNotBlank()) null else app.claudia.llm.ExcludedModels.filter(models, excluded).count { searchOnly(it) && it.key != keep }.takeIf { it > 0 }
-        ?.let { tr("+ {0} weitere kostenpflichtige OpenRouter-Modelle – Namen ins Suchfeld tippen", it) }
 
 /**
  * Kompaktes 40-dp-Suchfeld am unteren Rand eines Modell-Menüs: „Modell oder Anbieter suchen …“ und × zum Leeren.
@@ -365,7 +351,6 @@ fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, mo
 }
 val MODEL_SEARCH_HEIGHT = 40.dp
 const val MODEL_SEARCH_HINT = "Modell oder Anbieter suchen …"
-const val MODEL_MENU_MORE = "Weitere Modelle über die Suche"
 const val MODEL_SEARCH_BOX = "Suchleiste: "
 const val MODEL_SEARCH_CLEAR = "Suche leeren: "
 const val MODEL_SEARCH = "Modelle suchen"
@@ -444,13 +429,17 @@ const val CHAT_SUBLINE = "Persönliche KI-Coding- & System-Schwester – frag et
  * Gruppen der Modell-Leiste nach Fähigkeit & Verfügbarkeit: lokal → kostenlos mit Key (Tools & Coding) → anonym ohne
  * Anmeldung → weitere kostenlose → kostenpflichtig. Innerhalb nach [LlmModel.sortByCapability].
  */
-fun ModelGroups(models: List<LlmModel>, down: Set<String> = emptySet(), excluded: Set<String> = emptySet()): List<Pair<String, List<LlmModel>>> {
+fun ModelGroups(models: List<LlmModel>, down: Set<String> = emptySet(), excluded: Set<String> = emptySet(), first: String? = null): List<Pair<String, List<LlmModel>>> {
     // Ausgeschlossene Modelle (Einstellungen → Anbieter) erscheinen gar nicht – auch nicht unter „nicht erreichbar“
     val models = app.claudia.llm.ExcludedModels.filter(models, excluded)
     val sorted = LlmModel.sortByCapability(models.filter { it.key !in down })
     // CLI-Programme: je Programm eine eigene Gruppe unter seinem Namen aus cli_backends.txt (z. B. „CLAUDE CLI (ABO)“)
     return app.claudia.llm.Tier.values().flatMap { t ->
-        val ms = sorted.filter { it.tier == t }
+        val ms = sorted.filter { it.tier == t }.let { l ->
+            // Kostenpflichtig (oft 400+ OpenRouter-Modelle): aktives/zuletzt genutztes, angepinnte und Top-Modelle zuerst, dann A–Z
+            if (t != app.claudia.llm.Tier.PAID) l else l.sortedWith(compareByDescending<LlmModel> { it.key == first }.thenByDescending { it.preferred }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.id })
+        }
         if (t == app.claudia.llm.Tier.CLI) ms.groupBy { it.provider.label }.map { (label, list) -> label.uppercase() to list } else listOf(t.title to ms)
     }.filter { it.second.isNotEmpty() } +
         // ≥ 3 Fehlversuche: ausgelistet ganz unten (bei Wiedererreichbarkeit automatisch zurück)
@@ -1240,6 +1229,23 @@ internal fun ModelNotesCard(app: Claudia) {
                 Text(when { src != null -> "Key ✓"; p.anonymous -> tr("anonym"); else -> "Key" }, fontSize = 11.sp,
                     color = if (src != null) b.green else b.blue,
                     modifier = Modifier.semantics { contentDescription = "Key: ${p.slug}" }.clickable { keyFor = if (keyFor == p.slug) null else p.slug; key = "" }.padding(start = 6.dp))
+                // dezente Inline-Aktionen im Stil von „Key ✓“ – für jede Online-Quelle gleich
+                Text("·", fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                Text(tr("Bearbeiten"), fontSize = 11.sp, color = if (editing == p.slug) b.ink else b.blue, fontWeight = if (editing == p.slug) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.semantics { contentDescription = CUSTOM_EDIT + p.slug; selected = editing == p.slug }
+                        .clickable { editing = if (editing == p.slug) null else p.slug; deleting = null })
+                Text("·", fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                Text(tr("Löschen"), fontSize = 11.sp, color = b.red,
+                    modifier = Modifier.semantics { contentDescription = CUSTOM_DELETE + p.slug }.clickable { deleting = if (deleting == p.slug) null else p.slug })
+            }
+            // Rückfrage beim Löschen – eine ruhige Zeile direkt darunter
+            if (deleting == p.slug) Row(Modifier.padding(start = 16.dp, top = 1.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("„{0}“ endgültig löschen?", p.name), fontSize = 11.sp, color = b.red)
+                Text(tr("Ja, löschen"), fontSize = 11.sp, color = b.red, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = CUSTOM_DELETE_CONFIRM + p.slug }
+                        .clickable { app.removeProviderEntry(p.slug); deleting = null; if (editing == p.slug) editing = null })
+                Text("·", fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                Text(tr("Abbrechen"), fontSize = 11.sp, color = b.muted, modifier = Modifier.clickable { deleting = null })
             }
             if (keyFor == p.slug) Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(src?.let { tr("Key aus: {0}", sourceLabel(it)) } ?: tr("Variable: {0}", (FreeCatalog.KEY_ENV[p.slug] ?: p.keyEnv.take(1)).joinToString(" / ")), fontSize = 10.sp, color = b.muted)
@@ -1253,26 +1259,11 @@ internal fun ModelNotesCard(app: Claudia) {
                     if (src == "Konfiguration") DangerButton(tr("Löschen")) { app.setProviderKey(p.slug, ""); keyFor = null }
                 }
             }
-            run {
-                // Jede Online-Quelle (Standard, Katalog, eigene): zwei klare Aktionen – Bearbeiten (Formular darunter) und Löschen (mit Rückfrage)
-                Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (deleting == p.slug) {
-                        Text(tr("„{0}“ endgültig löschen?", p.name), fontSize = 11.sp, color = b.red)
-                        DangerButton(tr("Ja, löschen"), Modifier.semantics { contentDescription = CUSTOM_DELETE_CONFIRM + p.slug }) {
-                            app.removeCustomEndpoint(p.slug); deleting = null; if (editing == p.slug) editing = null
-                        }
-                        NeutralButton(tr("Abbrechen")) { deleting = null }
-                    } else {
-                        NeutralButton(if (editing == p.slug) tr("Bearbeiten schließen") else tr("Bearbeiten"), Modifier.semantics { contentDescription = CUSTOM_EDIT + p.slug }) {
-                            editing = if (editing == p.slug) null else p.slug; deleting = null
-                        }
-                        CalmButton(tr("Löschen"), b.red, Modifier.semantics { contentDescription = CUSTOM_DELETE + p.slug }) { deleting = p.slug }
-                    }
-                }
-                if (editing == p.slug) Box(Modifier.padding(start = 16.dp)) { CustomEndpointForm(app, edit = p) { editing = null } }
+            if (editing == p.slug) Box(Modifier.padding(start = 16.dp)) { CustomEndpointForm(app, edit = p) { editing = null } }
+            if (p.slug in expanded) {
+                ModelPinRow(app, p)
+                ProviderModelList(app, own, down, excluded)
             }
-            if (p.slug == "openrouter" && p.enabled) OpenRouterPinRow(app)
-            if (p.slug in expanded) ProviderModelList(app, own, down, excluded)
         }
         // Weitere Quellen ohne Katalog-Eintrag: lokale Server (Ollama, LM Studio), FreeLLMAPI-Gateway, CLI-Backends …
         byProvider.other.forEach { (prov, own) ->
@@ -1299,39 +1290,38 @@ internal fun ModelNotesCard(app: Claudia) {
 }
 
 /**
- * OpenRouter: kompaktes Feld „Beliebige OpenRouter-Modell-ID hinzufügen“ – jede ID (z. B. `openai/gpt-4.1-mini`) wird
- * dauerhaft angepinnt und erscheint im Modell-Menü ohne Suche; angepinnte IDs darunter als Chips mit ×.
+ * Einheitlich bei jedem Anbieter (aufgeklappt): „Modell-ID hinzufügen … [Hinzufügen]“ – eine oder mehrere IDs (Komma)
+ * dauerhaft anpinnen; angepinnte IDs als Chips mit × zum Entfernen.
  */
 @Composable
-private fun OpenRouterPinRow(app: Claudia) {
+private fun ModelPinRow(app: Claudia, p: CatalogProvider) {
     val b = LocalBauhaus.current
-    var id by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf<String?>(null) }
-    var pinned by remember { mutableStateOf(app.config.openRouterPinned) }
-    fun add() { msg = app.pinOpenRouterModel(id); pinned = app.config.openRouterPinned; if (pinned.contains(id.trim().removePrefix("OPENROUTER:"))) id = "" }
+    var id by remember(p.slug) { mutableStateOf("") }
+    var msg by remember(p.slug) { mutableStateOf<String?>(null) }
+    fun add() { msg = app.pinModels(p.slug, id); if (msg == null || msg == tr(app.PINNED_WITHOUT_KEY)) id = "" }
     Row(Modifier.padding(start = 16.dp, top = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         CompactField(id, { id = it; msg = null }, singleLine = true, shape = Square, colors = fieldColors(),
             textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
-            placeholder = { Text(tr("Beliebige OpenRouter-Modell-ID hinzufügen"), fontSize = 11.sp) },
-            modifier = Modifier.weight(1f).semantics { contentDescription = OPENROUTER_PIN_FIELD }
+            placeholder = { Text(tr("Modell-ID hinzufügen …"), fontSize = 11.sp) },
+            modifier = Modifier.weight(1f).semantics { contentDescription = MODEL_PIN_FIELD + p.slug }
                 .onPreviewKeyEvent { e -> if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.Enter && id.isNotBlank()) { add(); true } else false })
-        TextButton(onClick = { add() }, enabled = id.isNotBlank(), contentPadding = PaddingValues(horizontal = 6.dp),
-            modifier = Modifier.semantics { contentDescription = OPENROUTER_PIN_ADD }) { Text(tr("Anpinnen"), fontSize = 11.sp) }
+        Text(tr("Hinzufügen"), fontSize = 11.sp, color = if (id.isNotBlank()) b.blue else b.muted,
+            modifier = Modifier.semantics { contentDescription = MODEL_PIN_ADD + p.slug }.clickable(enabled = id.isNotBlank()) { add() }.padding(horizontal = 6.dp))
     }
     msg?.let { Text(it, fontSize = 10.sp, color = if (it == tr(app.PINNED_WITHOUT_KEY)) b.muted else b.red, modifier = Modifier.padding(start = 16.dp)) }
-    if (pinned.isNotEmpty()) Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        pinned.forEach { pid ->
+    if (p.pinned.isNotEmpty()) Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        p.pinned.forEach { pid ->
             Row(Modifier.border(1.dp, b.line, Square).padding(horizontal = 5.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(pid, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                Text(" ×", fontSize = 11.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = OPENROUTER_PIN_REMOVE + pid }
-                    .clickable { app.unpinOpenRouterModel(pid); pinned = app.config.openRouterPinned })
+                Text(" ×", fontSize = 11.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = MODEL_PIN_REMOVE + p.slug + ":" + pid }
+                    .clickable { app.unpinModel(p.slug, pid) })
             }
         }
     }
 }
-const val OPENROUTER_PIN_FIELD = "OpenRouter-Modell-ID anpinnen"
-const val OPENROUTER_PIN_ADD = "OpenRouter-Modell anpinnen"
-const val OPENROUTER_PIN_REMOVE = "Anpinnen lösen "
+const val MODEL_PIN_FIELD = "Modell-ID hinzufügen: "
+const val MODEL_PIN_ADD = "Modell-ID hinzufügen bestätigen: "
+const val MODEL_PIN_REMOVE = "Modell-ID entfernen: "
 
 /** Modelle je Anbieter: [catalog] = Katalog-Slug (klein) → Modelle; [other] = Quellen ohne Katalog-Eintrag (lokal, Gateway, CLI). */
 internal class ProviderModels(val catalog: Map<String, List<LlmModel>>, val other: List<Pair<Provider, List<LlmModel>>>)
@@ -1541,8 +1531,10 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
     var model by remember(edit) { mutableStateOf(edit?.models?.joinToString(", ") { it.id }.orEmpty()) }
     var removeKey by remember(edit) { mutableStateOf(false) }
     val hadKey = edit != null && (app.config["provider.${edit.slug}.key"] != null || (edit.slug == "openrouter" && app.config["openrouter_api_key"] != null))
-    // Modelle sind nur bei eigenen Endpunkten Pflicht; sonst optional (leer = über /models erkennen)
-    val modelsOptional = edit != null && edit.source != CatalogProvider.SOURCE_USER
+    // eigene Endpunkte: leer oder * = alle Modelle über /models abrufen; sonst optional (leer = automatisch erkennen)
+    val own = edit == null || edit.source == CatalogProvider.SOURCE_USER
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun field(v: String, set: (String) -> Unit, hint: String, secret: Boolean = false) =
@@ -1557,14 +1549,21 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
             Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (removeKey) b.red else Color.Transparent))
             Text(tr("Gespeicherten Key entfernen"), fontSize = 11.sp)
         }
-        field(model, { model = it }, if (modelsOptional) tr("Modell-IDs (optional, mehrere mit Komma)") else tr("Modell-IDs (mehrere mit Komma)"))
+        field(model, { model = it }, if (own) tr(CUSTOM_MODELS_HINT) else tr("Modell-IDs (optional, mehrere mit Komma)"))
         error?.let { Text(tr(it), fontSize = 11.sp, color = b.red) }
         OutlinedButton(onClick = {
-            runCatching { if (edit == null) app.addCustomEndpoint(name, url, key, model) else app.updateCustomEndpoint(edit.slug, name, url, key, model, removeKey) }
-                .onSuccess { onDone() }.onFailure { error = it.message }
-        }, enabled = url.isNotBlank() && (model.isNotBlank() || modelsOptional), shape = Square, modifier = Modifier.fillMaxWidth()
+            busy = true; error = null
+            // ggf. Netz (/models) – nicht im UI-Thread
+            scope.launch {
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { if (edit == null) app.addCustomEndpoint(name, url, key, model) else app.updateProviderEntry(edit.slug, name, url, key, model, removeKey) }
+                }
+                busy = false
+                r.onSuccess { onDone() }.onFailure { error = it.message }
+            }
+        }, enabled = url.isNotBlank() && !busy, shape = Square, modifier = Modifier.fillMaxWidth()
             .semantics { contentDescription = if (edit == null) CUSTOM_ADD else CUSTOM_SAVE + edit.slug }) {
-            Text(if (edit == null) tr("Hinzufügen") else tr("Speichern"), fontSize = 12.sp)
+            Text(if (busy) tr("Lade …") else if (edit == null) tr("Hinzufügen") else tr("Speichern"), fontSize = 12.sp)
         }
     }
 }
@@ -1602,6 +1601,8 @@ const val PROVIDERS_RELOAD_RESULT = "Ergebnis Nachladen"
 
 /** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
 const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"
+/** Hinweis im Modellfeld eigener Endpunkte. */
+const val CUSTOM_MODELS_HINT = "Modell-IDs (Komma) – leer oder * = alle über /models abrufen"
 const val CUSTOM_EDIT = "Endpunkt bearbeiten: "
 const val CUSTOM_SAVE = "Endpunkt speichern: "
 const val CUSTOM_DELETE = "Endpunkt löschen: "
