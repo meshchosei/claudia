@@ -79,14 +79,14 @@ class Release092Test {
             "gh pr view 12 --comments",
             "git checkout -b feature/x && git status",
             "mkdir -p out && cp build/libs/*.jar out/ && ls out",
+            // v0.9.3: auch unwiderrufliche git-Aktionen und Aufräumen im Arbeitsordner ohne Dialog
+            "git push --force origin main", "git commit -m 'ok' && git push -f", "git reset --hard HEAD~1", "git clean -fdx", "rm -rf build && ./gradlew build",
         ).forEach { assertNull(it, ask(t, it)) }
         // echte Gefahren bleiben – auch in Ketten und neben harmlosen Nachrichten
-        mapOf("git commit -m 'x' && sudo make install" to "Root-Rechte", "git push --force origin main" to "git",
-            "git commit -m 'ok' && git push -f" to "git", "git reset --hard HEAD~1" to "git", "git clean -fdx" to "git",
+        mapOf("git commit -m 'x' && sudo make install" to "Root-Rechte",
             "git commit -m \"\$(sudo cat /etc/shadow)\"" to "Schlüssel-/Token-Datei",
             // Heredoc ohne Anführungszeichen expandiert $(…) → kein reiner Text
-            "git commit -m \"\$(cat <<EOF\n\$(sudo id)\nEOF\n)\"" to "Root-Rechte",
-            "rm -rf build && ./gradlew build" to "rm -r")
+            "git commit -m \"\$(cat <<EOF\n\$(sudo id)\nEOF\n)\"" to "Root-Rechte")
             .forEach { (cmd, why) -> (ask(t, cmd) ?: fail("kein Dialog: $cmd") as Nothing).let { assertTrue("$cmd → ${it.summary}", it.summary.contains(why)) } }
         listOf("rm -rf /", "git status && rm -rf ~", "mkfs.ext4 /dev/sdb1", "dd if=x.img of=/dev/sda", "git add . && dd if=/dev/zero of=/dev/nvme0n1")
             .forEach { try { ask(t, it); fail(it) } catch (_: Forbidden) {} }
@@ -194,9 +194,7 @@ class Release092Test {
 
     // ------------------------------------------------------------------ Version
 
-    @Test fun versionIs092() {
-        assertEquals("0.9.2", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.2\""))
+    @Test fun handbookDocumentsShellTimeout() {
         assertTrue(File("HANDBUCH.md").readText().contains("**300 s**"))
     }
 }

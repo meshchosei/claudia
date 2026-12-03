@@ -1,4 +1,4 @@
-# CLAUDiA v0.9.2
+# CLAUDiA v0.9.3
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.9.2_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.9.3_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -34,7 +34,7 @@ Der Build warnt, wenn eine gebündelte Bibliothek eine neuere glibc als 2.31 ver
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.2`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.3`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -137,6 +137,12 @@ Name, darunter Anbieter · Zugang · Tools · Vision · Kontext), direkt daneben
 Karten – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutzen dieselbe Komponente `BauhausCard` im ruhigen
 meshchōsei-Stil: neutrale Fläche, feiner Rahmen, links ein vertikaler 4-dp-Bauhaus-Farbbalken, Titel in Textfarbe.
 
+**Chat-Tabs:** Unter der Kopfleiste eine schlanke Tab-Leiste mit **+** (neuer Tab), **×** ab zwei Tabs und Titel aus der
+ersten Nachricht (Doppelklick = umbenennen). Jeder Tab hat eigenes Gespräch, Modell, Arbeitsordner und eigenen Agenten-Lauf –
+ein Build in Tab 1 läuft im Hintergrund weiter, während in Tab 2 ein anderes Gespräch läuft. Status-Quadrat im Tab: blau
+pulsierend = arbeitet, gelb = wartet auf Freigabe, grün = neu fertig. Offene Tabs stehen in `~/.config/claudia/tabs.json`
+(0600) und kommen nach einem Neustart wieder.
+
 Die schmale rechte Spalte ist eine ruhige **Status- & Schnellzugriffsleiste** ohne eigenen Einstellungs-Kasten; ein Klick in
 den MCP- bzw. Klon-Abschnitt springt direkt zum passenden Reiter der Einstellungen. Status-Karten: Arbeitsordner & Git-Branch (mit
 „Ordner wechseln“), MCP-Server (eingehend + externe, mit Status-Punkten), externe Hinweise (nur wenn vorhanden) und
@@ -165,7 +171,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.9.2_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_0.9.3_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -186,6 +192,8 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `F1` | Hilfe / Handbuch öffnen bzw. schließen |
 | `F2` | Einstellungen öffnen bzw. schließen |
 | `Strg+N` | Neuer Chat |
+| `Strg+Umschalt+T` / `Strg+W` | Chat-Tab öffnen / schließen |
+| `Strg+Tab`, `Strg+Bild↓` / `Strg+Umschalt+Tab`, `Strg+Bild↑` | nächster / vorheriger Chat-Tab |
 | `Strg+L` | Chat leeren |
 | `Strg+M` | Modell-Auswahl öffnen |
 | `Strg+,` | Einstellungen öffnen |
@@ -306,9 +314,9 @@ Freigabe-Prüfung). Bei der Claude CLI wird der Text nie so ausgewertet.
 | Lesen im Arbeitsordner und unter `~`, Git lesen, lesende Shell-Befehle (`ls`, `cat`, `grep`, `git status` …), `list_available_models`, `query_model`, `search_history`, `remember_fact`, `forget_fact`, lesende MCP-Werkzeuge | direkt |
 | `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Dateien im Scratch-Ordner | direkt |
 | `fetch_url` (nur öffentliche Adressen) | einmal je Host, für die Aufgabe freigebbar |
-| **Automatik an (Standard):** `write_file`/`edit_file` im Arbeitsordner und unter `~`; Shell-Befehle im Arbeitsordner (bauen, testen, `npm`, `git commit`, einzelne Datei löschen …) | direkt |
-| Login-/Autostart-Dateien unter `~` (`.bashrc`, `.profile`, `~/.config/autostart`, `~/.local/bin` …), Fernzugriff (`ssh`, `scp` …), Code in eine Shell leiten (`… \| sh`, `eval`), Dienste/Autostart ändern | Bestätigung |
-| `sudo`, `su`, `pkexec`, `doas`; Schreiben außerhalb von `~` und Arbeitsordner (`/etc`, `/usr`, `/opt`, `/mnt/…`); Systempfade in Befehlen; `rm -r`/`rm -rf`, `dd`, `mkfs`, `shred`, `find -delete`, `chmod -R`, `git reset --hard` …; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`, `reboot…`) | Bestätigung bei **jedem** Aufruf (rot) |
+| **Automatik an (Standard):** `write_file`/`edit_file` im Arbeitsordner und unter `~`; Shell-Befehle inkl. Verkettungen (`&&`), `git`/`gh`, `rm -rf` im Arbeitsordner, `ssh`/`scp`, `source`, Lesen von Systempfaden (`/usr/lib/jvm`, `/dev/ttyUSB0` …) | direkt |
+| Login-/Autostart-Dateien unter `~` (`.bashrc`, `.profile`, `~/.config/autostart`, `~/.local/bin` …) über die Datei-Werkzeuge | Bestätigung |
+| `sudo`, `su`, `pkexec`, `doas`; **Schreiben** in Systemordner (`/etc`, `/boot`, `/usr`, `/opt`, `/var`, `/dev` …); `fdisk`, `parted`, `wipefs`, `cryptsetup`; rekursives Löschen außerhalb des Arbeitsordners; Dateien außerhalb von `~` und Arbeitsordner schreiben; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`, `reboot…`) | Bestätigung bei **jedem** Aufruf (rot) |
 | Sensible Pfade (`~/.ssh`, `~/.gnupg`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot markiert) |
 | **Automatik aus:** Dateien schreiben/ändern, alle nicht lesenden Shell-Befehle, nicht-lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` … | gesperrt |
@@ -387,7 +395,7 @@ Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Kl
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.2`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.3`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 

@@ -38,6 +38,9 @@ enum class Shortcut(val keys: String, val action: String) {
     RELOAD_MODELS("Strg+R", "Modelle neu laden"),
     ESCAPE("Esc", "Geöffnetes Overlay schließen (Editor, Admin, Hilfe, Einstellungen) – sonst laufende Generierung abbrechen"),
     SEND("Strg+Enter", "Nachricht senden"),
+    NEW_TAB("Strg+Umschalt+T", "Neuer Chat-Tab (eigenes Gespräch, Modell und Arbeitsordner)"),
+    CLOSE_TAB("Strg+W", "Chat-Tab schließen (ab zwei Tabs)"),
+    NEXT_TAB("Strg+Tab / Strg+Bild↓", "Nächster Chat-Tab (mit Umschalt bzw. Strg+Bild↑: vorheriger)"),
 }
 
 /**

@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.2"
+val appVersion = "0.9.3"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen

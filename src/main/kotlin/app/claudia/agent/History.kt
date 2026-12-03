@@ -27,6 +27,14 @@ class History(private val max: Int = 1000, private val now: () -> Long = System:
         return e
     }
 
+    /** Gespeicherten Eintrag wiederherstellen (Tabs nach Neustart) – mit ursprünglicher Zeit, neuer laufender Nummer. */
+    @Synchronized
+    fun restore(kind: HistoryEvent.Kind, text: String, timeMs: Long, tool: String? = null, file: String? = null): HistoryEvent {
+        val e = HistoryEvent(timeMs, kind, Redact.text(text), tool, file, seq = ++counter)
+        _events.update { (it + e).takeLast(max) }
+        return e
+    }
+
     fun clear() { _events.value = emptyList() }
     fun last(n: Int, kinds: Set<HistoryEvent.Kind>? = null): List<HistoryEvent> = _events.value.filter { kinds == null || it.kind in kinds }.takeLast(n)
 }

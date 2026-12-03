@@ -84,7 +84,7 @@ class ConfigEditorTest {
         val cfg = Config(tmp.newFolder("cfg")); val home = tmp.newFolder("home")
         return Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), home, env = mapOf("PATH" to (bin?.path ?: "/nonexistent")),
-                cliText = { File(cfg.dir, "cli_backends.txt").takeIf { it.isFile }?.readText() ?: "" }) })
+                cliText = { runCatching { File(cfg.dir, "cli_backends.txt").takeIf { it.isFile }?.readText() }.getOrNull() ?: "" }) })  // Temp-Ordner kann nach Testende schon weg sein
             .also { apps += it; it.setWorkspace(tmp.newFolder("ws")) }
     }
 

@@ -97,7 +97,8 @@ class CloneCommandsTest {
         onNodeWithContentDescription(CLONE_COPY + "Paket: testbox").performScrollTo().performClick(); waitForIdle()
         assertEquals("~/claudia-clones/claudia-clone-testbox.tar.gz", clip)
         // zuklappbar
-        onNodeWithContentDescription(CLONE_COMMANDS_TOGGLE + "claudia-clone-testbox").performScrollTo().performClick(); waitForIdle()
+        // ungemergter Baum: die Einstellungs-Ebene fasst ihre Kinder zusammen – nur so findet performScrollTo die Scroll-Spalte
+        onNodeWithContentDescription(CLONE_COMMANDS_TOGGLE + "claudia-clone-testbox", useUnmergedTree = true).performScrollTo().performClick(); waitForIdle()
         onNodeWithText("~/claudia-clones/claudia-clone-testbox/start.sh").assertDoesNotExist()
     }
 

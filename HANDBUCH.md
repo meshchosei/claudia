@@ -114,6 +114,19 @@ Die Kürzel in den Tooltips folgen der eigenen Belegung (Einstellungen → Oberf
 Icons tragen keinen Text, ihre Bedeutung steht im Tooltip; sie haben keinen Rahmen, alle die gleiche 38-dp-Klickfläche und
 heben sich nur beim Überfahren mit der Maus ruhig ab; auch **Über** hat keinen Rahmen mehr (gleiche Klickfläche, Hover-Highlight).
 
+**Chat-Tabs:** Unter der Kopfleiste liegt eine schlanke Tab-Leiste. **+** (oder `Strg+Umschalt+T`) öffnet einen neuen
+Tab mit Arbeitsordner und Modell des aktuellen Tabs. Jeder Tab hat sein **eigenes Gespräch, Modell, Arbeitsordner und
+seinen eigenen Agenten-Lauf**: Ein Build in Tab 1 läuft im Hintergrund weiter, während du in Tab 2 ein anderes Gespräch
+führst; Werkzeuge eines Tabs arbeiten immer in dessen Ordner. Modell-Auswahl, Ordnerwechsel, Anhänge, Abbrechen (`Esc`)
+und Freigabe-Dialoge gelten für den angezeigten Tab. Das kleine Quadrat im Tab zeigt den Stand: **blau pulsierend** =
+arbeitet, **gelb** = wartet auf Freigabe (der Dialog erscheint, sobald du den Tab öffnest), **grün** = im Hintergrund
+fertig geworden, noch nicht angesehen; ein leeres Quadrat = bereit. Der Titel entsteht aus der ersten Nachricht;
+**Doppelklick** benennt um (Enter übernimmt, Esc verwirft, leer = wieder automatisch). **×** erscheint ab zwei Tabs –
+bei einem arbeitenden Tab braucht es einen zweiten Klick, der Auftrag wird dann abgebrochen; das Gespräch landet im
+Sitzungsarchiv. Offene Tabs (Titel, Ordner, Modell, Eingabe-Entwurf und das sichtbare Gespräch) speichert CLAUDiA in
+`~/.config/claudia/tabs.json` (0600) und stellt sie beim nächsten Start wieder her; das Modell bekommt die früheren Fragen
+und Antworten wieder als Kontext. Headless-Instanzen und abgesicherte Klone haben genau ein Gespräch und speichern keine Tabs.
+
 **Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
 Git-Repositories der Festplatte werden nicht aufgelistet.
 
@@ -196,6 +209,10 @@ Fest und nicht belegbar:
 | `Strg+R` | Modelle neu laden |
 | `Esc` | zuerst das oberste Overlay schließen (Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |
 | `Strg+Enter` | Nachricht senden |
+| `Strg+Umschalt+T` | neuer Chat-Tab |
+| `Strg+W` | Chat-Tab schließen (ab zwei Tabs) |
+| `Strg+Tab` / `Strg+Bild↓` | nächster Chat-Tab |
+| `Strg+Umschalt+Tab` / `Strg+Bild↑` | vorheriger Chat-Tab |
 | `Bild↑` / `Bild↓` | Gespräch seitenweise scrollen |
 | `Pos1` / `Ende` | an den Anfang / das Ende des Gesprächs (Fokus im Verlauf oder leeres Eingabefeld, sonst mit `Strg`) |
 | `↑` / `↓` | Gespräch zeilenweise scrollen (Fokus im Verlauf – ein Klick hinein genügt – oder leeres Eingabefeld) |
@@ -432,9 +449,9 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
 | Lesen im Arbeitsordner und unter `~`, Git lesen, lesende Shell-Befehle, `list_available_models`, `query_model`, `search_history`, Gedächtnis, lesende MCP-Werkzeuge | direkt |
 | `mcp_watch` auf lesende Werkzeuge, `analyze` in der Sandbox, Scratch-Ordner | direkt |
 | `fetch_url` | einmal je Host, für die Aufgabe freigebbar; private Ziele gesperrt |
-| Automatik an (Standard): `write_file`/`edit_file` im Arbeitsordner und unter `~`, Shell-Befehle im Arbeitsordner | direkt |
-| Login-/Autostart-Dateien, Fernzugriff (`ssh`, `scp`), Code in eine Shell leiten, Dienste ändern | Bestätigung |
-| `sudo`, `su`, `pkexec`, `doas`; Schreiben außerhalb von `~` und Arbeitsordner; `rm -r`, `dd`, `mkfs`, `chmod -R`, `git reset --hard`; schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`) | Bestätigung bei jedem Aufruf (rot) |
+| Automatik an (Standard): `write_file`/`edit_file` im Arbeitsordner und unter `~`; Shell-Befehle einschließlich Verkettungen, `git`/`gh` (auch `push --force`, `reset --hard`), `rm -rf` im Arbeitsordner, `ssh`/`scp`, `source`, Lesen von Systempfaden (`/usr/lib/jvm`, `/etc/os-release`, `/dev/ttyUSB0`) | direkt |
+| Login-/Autostart-Dateien (Datei-Werkzeuge) | Bestätigung |
+| `sudo`, `su`, `pkexec`, `doas`; **Schreiben** in Systemordner (`/etc`, `/boot`, `/usr`, `/opt`, `/var`, `/dev` …) per Umleitung, `tee`, `cp`/`mv`/`install`-Ziel, `rm`/`touch`/`mkdir`/`chmod`, `sed -i`, `dd of=`, `tar -C`, `unzip -d`, `find -delete/-exec` oder nach `cd` in einen Systemordner; `fdisk`, `parted`, `wipefs`, `cryptsetup`; rekursives Löschen außerhalb des Arbeitsordners (`rm -rf ~/Fotos`); Dateien außerhalb von `~` und Arbeitsordner schreiben (Datei-Werkzeuge); schreibende Geräte-MCP-Werkzeuge (`set_…`, `send_…`, `flash_…`) | Bestätigung bei jedem Aufruf (rot) |
 | Sensible Pfade (`~/.ssh`, `~/.gnupg`, `.env`, Keystores, Token-Dateien) | Bestätigung (rot) |
 | Automatik aus: Schreiben, nicht lesende Shell-Befehle, nicht lesende MCP-Werkzeuge | Bestätigung mit Vorschau |
 | `rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … \| sh`, `shutdown` | gesperrt |
@@ -465,11 +482,13 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
 - `run_shell`: Befehle, die Schlüssel-/Token-Dateien ansprechen, fragen immer kritisch nach – auch rein lesende wie `cat`,
   `grep`, `head`. Relative `../`-Pfade, die aus Arbeitsordner und `~` herausführen, gelten wie absolute Systempfade.
-- `run_shell` mit Automatik: verkettete Befehle (`&&`), `git` (add, commit, push, pull …) und `gh` laufen ohne Dialog.
-  Commit-Nachrichten und PR-Texte (`-m`, `--message`, `--title`, `--body`, `--notes`, auch `"$(cat <<'EOF' … EOF)"`) zählen
-  als Text, nicht als Befehl – ein Wort wie `sudo`, `.env` oder `/etc` darin löst keinen Dialog und keine Sperre aus.
-  `git push --force`, `git reset --hard` und `git clean -f` fragen weiter; ein `-f` eines späteren Befehls in derselben
-  Kette (z. B. `gh pr create -f`) gilt nicht als Force-Push.
+- `run_shell` mit Automatik (seit 0.9.3): Rückfragen nur noch bei echten System-Gefahren (rote Zeile oben). Früher fragte
+  jede bloße *Erwähnung* eines Systempfads kritisch nach – auch reines Lesen wie `JAVA_HOME=/usr/lib/jvm/… ./gradlew build`
+  oder `esptool.py --port /dev/ttyUSB0 …` –, und kritische Rückfragen sind nie „für diese Aufgabe“ freigebbar; deshalb kam
+  bei jedem Folgeaufruf erneut ein Dialog. Jetzt zählen nur echte Schreibziele. Commit-Nachrichten und PR-Texte (`-m`,
+  `--message`, `--title`, `--body`, `--notes`, auch `"$(cat <<'EOF' … EOF)"`) gelten als Text, nicht als Befehl.
+  Schlüssel-/Token-Dateien fragen weiter (sonst ginge ihr Inhalt ans Modell). Gesperrt bleibt `rm -rf /`, `mkfs`,
+  `dd of=/dev/…`, `curl … | sh`, `shutdown`.
 - Zeitlimit je `run_shell`-Aufruf: **300 s** (5 Minuten), danach wird der Befehl samt Kindprozessen beendet – genug für
   Gradle-, Test- und Firmware-Builds; noch längere Läufe im Hintergrund starten (`nohup … &`) und das Log lesen.
 - Web-Abfragen (Seiten, APIs, Wetter) laufen über `fetch_url`, nicht über `curl`/`wget`: `fetch_url` sperrt lokale und
@@ -673,12 +692,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.2_amd64.deb` bzw. `claudia-headless_0.9.2_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.3_amd64.deb` bzw. `claudia-headless_0.9.3_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.2_amd64.deb
+sudo dpkg -i claudia-headless_0.9.3_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -736,6 +755,7 @@ sudo systemctl enable --now claudia-headless
 | `~/.config/claudia/secure_clones.json` | gebaute abgesicherte Klone mit Schlüssel (0600) |
 | `~/.config/claudia/instances/` | laufende Instanzen auf diesem Rechner |
 | `~/.config/claudia/shortcuts.json` | Tastenkürzel (Vorgabe bzw. eigene Belegung) |
+| `~/.config/claudia/tabs.json` | offene Chat-Tabs: Titel, Ordner, Modell, Entwurf, sichtbares Gespräch (0600) |
 | `~/.config/claudia/schedules.json` | Zeitplan / Automationen (0600) |
 | `~/.config/claudia/watches.json` | aktive MCP-Beobachtungen (`mcp_watch`), werden beim Start fortgesetzt (0600) |
 | `~/.local/state/claudia/mother.lock` | Mutter-Sperre |
@@ -767,7 +787,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.2_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.3_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

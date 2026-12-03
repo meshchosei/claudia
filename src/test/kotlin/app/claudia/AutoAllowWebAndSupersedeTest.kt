@@ -58,10 +58,11 @@ class AutoAllowWebAndSupersedeTest {
         listOf("free -h", "df -h", "uname -a", "uptime", "ps aux", "ss -tuln").forEach { assertEquals(it, CommandSafety.Level.READ, CommandSafety.classify(it)) }
         assertEquals("ss -K beendet Verbindungen", CommandSafety.Level.WRITE, CommandSafety.classify("ss -K dst 1.2.3.4"))
         // rote Regeln bleiben streng
-        listOf("sudo apt update" to true, "rm -rf build" to true, "cat /etc/shadow > /tmp/x" to true, "ssh vserver uptime" to false,
-            "scp a.txt vserver:" to false, "systemctl restart nginx" to false).forEach { (c, critical) ->
+        listOf("sudo apt update" to true, "echo x > /etc/hosts" to true, "cat /etc/shadow > /tmp/x" to true).forEach { (c, critical) ->
             val r = dialog(c); assertNotNull("Dialog: $c", r); assertEquals("kritisch: $c", critical, r!!.critical)
         }
+        // v0.9.3: Fernzugriff, Dienste und Aufräumen im Arbeitsordner ohne Dialog
+        listOf("rm -rf build", "ssh vserver uptime", "scp a.txt vserver:", "systemctl --user restart claudia").forEach { assertNull("ohne Dialog: $it", dialog(it)) }
         assertTrue(runCatching { dialog("rm -rf /") }.exceptionOrNull() is Forbidden)
         // Schlüsseldateien: Schreiben nur mit Dialog
         assertTrue(AutoAllow.shellReason("sudo cat ~/.ssh/id_ed25519", ws, home)!!.critical)

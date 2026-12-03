@@ -67,6 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Banner
 import app.claudia.Claudia
+import app.claudia.ChatSession
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateFloat
 import app.claudia.AppVersion
 import app.claudia.agent.Attachments
 import app.claudia.agent.Attachment
@@ -169,16 +173,19 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundatio
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
                palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> handleShortcut(app, e, pickFolder) }) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> tabKey(app, e) || handleShortcut(app, e, pickFolder) }) {
         TopBar(app)
         // Feine 2-dp-Bauhaus-Akzentlinie unter der ruhigen Kopfleiste
         Box(Modifier.fillMaxWidth().height(TOP_BAR_LINE).background(b.accent).semantics { contentDescription = TOP_BAR_ACCENT })
-        Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        ChatTabBar(app)
+        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, bottom = 14.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
             val editing by app.editing.collectAsState()
             val settings by app.settings.collectAsState()
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                ChatPane(app, Modifier.fillMaxSize())
+                // je Tab eigene Ansicht (Eingabe-Entwurf, Scroll-Position, Mitscrollen); der Lauf selbst gehört dem Tab, nicht der Ansicht
+                val tab by app.activeTab.collectAsState()
+                androidx.compose.runtime.key(tab.id) { ChatPane(app, Modifier.fillMaxSize()) }
                 settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
                 val help by app.help.collectAsState()
                 if (help) HelpLayer(app, Modifier.fillMaxSize())
@@ -193,6 +200,135 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
     ConfirmDialog(app)
     val starter by app.starterOffer.collectAsState()
     if (starter) StarterDialog(app)
+}
+
+// ------------------------------------------------------------------ Chat-Tabs
+
+const val TAB_BAR = "Chat-Tabs"
+const val TAB_PREFIX = "Tab: "
+const val TAB_NEW = "Neuer Chat-Tab"
+const val TAB_CLOSE = "Tab schließen: "
+const val TAB_STATUS = "Tab-Status: "
+const val TAB_RENAME = "Tab umbenennen"
+val TAB_HEIGHT = 30.dp
+
+/** Tab-Kürzel: Strg+Umschalt+T neu, Strg+W schließen, Strg+Tab / Strg+Bild↓ weiter, Strg+Umschalt+Tab / Strg+Bild↑ zurück. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed || e.isAltPressed || app.shortcutRecording) return false
+    return when {
+        e.key == Key.T && e.isShiftPressed -> { app.newTab(); app.requestInputFocus(); true }
+        e.key == Key.W && !e.isShiftPressed -> app.sessions.value.size > 1 && app.closeTab(app.activeTab.value.id)
+        e.key == Key.Tab -> { app.cycleTab(if (e.isShiftPressed) -1 else 1); true }
+        e.key == Key.PageDown -> { app.cycleTab(1); true }
+        e.key == Key.PageUp -> { app.cycleTab(-1); true }
+        else -> false
+    }
+}
+
+/**
+ * Schlanke Tab-Leiste unter der Kopfleiste: je Tab Status-Quadrat (blau pulsierend = arbeitet, gelb = wartet auf Freigabe,
+ * grün = neu fertig), Titel (Doppelklick = umbenennen), × ab 2 Tabs; rechts „+“ für einen neuen Tab.
+ */
+@Composable
+private fun ChatTabBar(app: Claudia) {
+    val b = LocalBauhaus.current
+    val tabs by app.sessions.collectAsState()
+    val active by app.activeTab.collectAsState()
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp).height(TAB_HEIGHT).semantics { contentDescription = TAB_BAR },
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEach { s -> androidx.compose.runtime.key(s.id) { ChatTab(app, s, s === active, closable = tabs.size > 1) } }
+        }
+        Spacer(Modifier.width(4.dp))
+        SmallIcon(Icons.Filled.Add, tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)", b.muted, id = TAB_NEW) { app.newTab(); app.requestInputFocus() }
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(b.line.copy(alpha = 0.6f)))
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: Boolean) {
+    val b = LocalBauhaus.current
+    val title by s.title.collectAsState()
+    val busy by s.busy.collectAsState()
+    val pending by s.pending.collectAsState()
+    val unseen by s.unseen.collectAsState()
+    val status = when { pending != null -> ChatSession.Status.WAITING; busy -> ChatSession.Status.WORKING; unseen -> ChatSession.Status.DONE; else -> ChatSession.Status.IDLE }
+    var renaming by remember { mutableStateOf(false) }
+    // Schließen eines arbeitenden Tabs braucht einen zweiten Klick (bricht den Auftrag ab)
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) { if (armed) { kotlinx.coroutines.delay(3000); armed = false } }
+    Column(Modifier.width(IntrinsicSize.Max)) {
+        Row(Modifier.height(TAB_HEIGHT - 2.dp).background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .semantics { contentDescription = TAB_PREFIX + title; this.selected = selected }
+            .combinedClickable(onClick = { app.selectTab(s.id) }, onDoubleClick = { app.selectTab(s.id); renaming = true })
+            .padding(start = 8.dp, end = if (closable) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabStatusMark(status)
+            Spacer(Modifier.width(7.dp))
+            if (renaming) TabRenameField(title, onDone = { t -> if (t != null) app.renameTab(s.id, t); renaming = false })
+            else Text(title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else b.muted)
+            if (closable) {
+                Spacer(Modifier.width(2.dp))
+                SmallIcon(Icons.Filled.Close, if (armed) tr("Nochmal klicken: Auftrag abbrechen und Tab schließen") else tr("Tab schließen") + " (Ctrl+W)",
+                    if (armed) b.red else b.muted, size = 11.dp, id = TAB_CLOSE + title) {
+                    if (busy && !armed) armed = true else app.closeTab(s.id)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) b.accent else Color.Transparent))
+    }
+}
+
+/** Kleines Status-Quadrat im Tab (mit Tooltip). */
+@Composable
+private fun TabStatusMark(status: ChatSession.Status) {
+    val b = LocalBauhaus.current
+    val text = when (status) {
+        ChatSession.Status.WORKING -> tr("arbeitet")
+        ChatSession.Status.WAITING -> tr("wartet auf Freigabe")
+        ChatSession.Status.DONE -> tr("neu fertig")
+        ChatSession.Status.IDLE -> tr("bereit")
+    }
+    val pulse = if (status == ChatSession.Status.WORKING) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition()
+        t.animateFloat(0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700),
+            androidx.compose.animation.core.RepeatMode.Reverse)).value
+    } else 1f
+    Tip(text) {
+        Box(Modifier.size(8.dp).semantics { contentDescription = TAB_STATUS + status.name }.then(when (status) {
+            ChatSession.Status.WORKING -> Modifier.alpha(pulse).background(b.blue)
+            ChatSession.Status.WAITING -> Modifier.background(b.yellow)
+            ChatSession.Status.DONE -> Modifier.background(b.green)
+            ChatSession.Status.IDLE -> Modifier.border(1.dp, b.line)
+        }))
+    }
+}
+
+/** Inline-Umbenennen: Enter übernimmt, Esc verwirft, Klick daneben übernimmt. null = abgebrochen. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun TabRenameField(title: String, onDone: (String?) -> Unit) {
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(title, androidx.compose.ui.text.TextRange(0, title.length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    androidx.compose.foundation.text.BasicTextField(text, { text = it }, singleLine = true,
+        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier.width(150.dp).focusRequester(focus).semantics { contentDescription = TAB_RENAME }
+            .onFocusChanged { if (focused && !it.isFocused) onDone(text.text); focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                when {
+                    e.type != KeyEventType.KeyDown -> false
+                    e.key == Key.Enter -> { onDone(text.text); true }
+                    e.key == Key.Escape -> { onDone(null); true }
+                    else -> false
+                }
+            })
 }
 
 // ------------------------------------------------------------------ Kopfzeile: Logo, Modell-Leiste, Design
@@ -516,9 +652,11 @@ const val INPUT_HINT = "Aufgabe für CLAUDiA … (Strg+Enter sendet)"
 @Composable
 private fun ChatPane(app: Claudia, modifier: Modifier) {
     val b = LocalBauhaus.current
-    val events by app.history.events.collectAsState()
+    val events by app.events.collectAsState()
     val busy by app.busy.collectAsState()
-    var input by remember { mutableStateOf("") }
+    val tab = remember { app.activeTab.value }
+    var input by remember { mutableStateOf(tab.draft) }
+    LaunchedEffect(input) { tab.draft = input }
     // Column + verticalScroll statt LazyColumn: alle Nachrichten sind im SelectionContainer zusammengesetzt, damit eine
     // Maus-Auswahl über beliebig viele Nachrichten hinweg (auch über den sichtbaren Bereich hinaus) mit Strg+C kopiert werden kann
     val list = rememberScrollState()
@@ -1619,7 +1757,7 @@ fun EditLink(label: String, onClick: () -> Unit) {
 internal fun MemoryCard(app: Claudia) {
     val b = LocalBauhaus.current
     val ws by app.workspace.collectAsState()
-    val events by app.history.events.collectAsState()
+    val events by app.events.collectAsState()
     val editing by app.editing.collectAsState()
     // nach Gedächtnis-Änderungen (Werkzeug, Editor, Ordnerwechsel) neu zählen
     val g = remember(events.size, editing, ws) { app.memory.facts(MemoryStore.Scope.GLOBAL).size }

@@ -53,7 +53,7 @@ class CloneServiceWorkspaceTest {
         assertNull(AutoAllow.shellReason("ls -la /var/lib/claudia-clone-vserver/notes && wc -l bericht.md", ws, home))
         assertNull(AutoAllow.shellReason("echo hallo > /var/lib/claudia-clone-vserver/out.txt", ws, home))
         assertNotNull(AutoAllow.shellReason("cat /etc/shadow", ws, home))
-        assertNotNull(AutoAllow.shellReason("tail /var/log/syslog", ws, home))
+        assertNotNull(AutoAllow.shellReason("echo x >> /var/log/syslog", ws, home))
         assertNotNull(AutoAllow.shellReason("cat .config/claudia/config.properties", ws, home))
         // ohne Dienst-Arbeitsordner bleibt /var/lib/claudia-* ein Systemordner
         assertTrue(AutoAllow.systemPath("/var/lib/claudia-clone-vserver/x", tmp.root))

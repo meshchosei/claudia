@@ -57,50 +57,182 @@ object AutoAllow {
     // ------------------------------------------------------------------ Shell
 
     private val PRIVILEGED = Regex("""(^|[\s;&|(`$])(sudo|su|pkexec|doas|run0)(\s|$)""")
-    private val DESTRUCTIVE = listOf(
-        Regex("""\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR]""") to "rekursives Löschen (rm -r)",
-        Regex("""\brm\s+.*--recursive\b""") to "rekursives Löschen (rm --recursive)",
-        Regex("""\b(dd|mkfs(\.\w+)?|mkswap|wipefs|shred|fdisk|sfdisk|cfdisk|parted|gdisk|sgdisk|blkdiscard|cryptsetup)\b""") to "Datenträger-/Formatier-Befehl",
-        Regex("""\bfind\b.*\s-delete\b""") to "Löschen mit find -delete",
-        Regex("""\b(chmod|chown|chgrp)\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*R""") to "rekursive Rechteänderung",
-        Regex("""\bgit\s+(clean\s+[^;&|]*-[a-zA-Z]*f|reset\s+--hard|push\b[^;&|]*\s(--force|-f\b))""") to "unwiderrufliche git-Aktion",
-        Regex("""\b(truncate|kill\s+-9\s+-1|killall|pkill)\b""") to "Prozesse beenden / Dateien kürzen",
-        Regex("""\bcrontab\s+-r\b""") to "crontab löschen",
-    )
-    private val REMOTE = Regex("""(^|[\s;&|(])(ssh|scp|sftp|rsync\s+.*:|telnet|nc|ncat|socat)(\s|$)""")
-    private val PIPE_TO_SHELL = Regex("""\|\s*(sudo\s+)?(ba|z|da|fi)?sh\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s+\S""")
+    /** Partitionieren, Formatieren, Verschlüsseln von Datenträgern (mkfs und dd auf Geräte sind ohnehin gesperrt). */
+    private val DISK = Regex("""(^|[\s;&|(])(mkswap|wipefs|fdisk|sfdisk|cfdisk|parted|gdisk|sgdisk|blkdiscard|cryptsetup)(\s|$)""")
     private val KEY_FILES = Regex("""(^|[\s/'"=])(\.ssh|\.gnupg)(/|\s|$)|\.config/claudia/(config\.properties|remotes\.json|secure_clones\.json)|(^|[\s/'"=])\.(env|netrc|git-credentials)(\s|$|\.)|\.java/\.userPrefs""")
-    private val PERSIST = Regex("""\bcrontab\b|\bsystemctl\s+(--user\s+)?(enable|disable|mask|stop|start|restart|daemon-reload)\b|\bat\s+now\b""")
+    /** Gerätedateien, in die jedes Programm gefahrlos schreibt. */
+    private val HARMLESS_DEV = setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty", "/dev/fd")
 
     /**
      * Grund, warum ein (nicht rein lesender) Shell-Befehl trotz Automatik einen Dialog braucht – null = ohne Dialog erlaubt.
-     * [critical] in der Antwort: Root-Rechte, Systempfade und destruktive Befehle fragen bei jedem Aufruf.
+     * Mit Automatik fragt CLAUDiA nur noch bei echten System-Gefahren (immer kritisch, jedes Mal):
+     *  - Root-Rechte (`sudo`, `su`, `pkexec`, `doas`, `run0`);
+     *  - **Schreiben** in Systemordner (`/etc`, `/boot`, `/usr`, `/opt`, `/var`, `/dev` …): Umleitungen (`>`, `>>`, `tee`),
+     *    Ziele von `cp`/`mv`/`install`/`ln`/`rsync`, `rm`/`touch`/`mkdir`/`chmod`/`chown`, `sed -i`, `dd of=`, `tar -C`,
+     *    `unzip -d`, `find … -delete/-exec` und jeder nicht lesende Befehl nach `cd` in einen Systemordner;
+     *  - Partitionieren/Formatieren (`fdisk`, `parted`, `wipefs`, `cryptsetup` …);
+     *  - rekursives Löschen außerhalb von Arbeitsordner und `/tmp` (`rm -r ~/Fotos`);
+     *  - Schlüssel-, Token- und Zugangsdateien (`~/.ssh`, `.env`, `config.properties` …) – deren Inhalt ginge sonst ans Modell.
+     * Ohne Dialog: Lesen überall (auch `/usr/lib/jvm`, `/etc/os-release`, `/dev/ttyUSB0` als Argument), Verkettungen, git/gh
+     * (auch `push --force`, `reset --hard`), `rm -rf build` im Arbeitsordner, ssh/scp, `source venv/bin/activate` …
+     * Gesperrt bleibt, was [CommandSafety] sperrt (`rm -rf /`, `mkfs`, `dd of=/dev/…`, `curl … | sh`, `shutdown`).
      */
     data class Reason(val text: String, val critical: Boolean)
 
     fun shellReason(command: String, workspace: File, home: File): Reason? {
-        // Nachrichtentexte von git/gh (Commit-Nachricht, PR-Titel/-Text) sind Daten, kein Befehl: „fix .env in /etc docs“
-        // oder „sudo-Hinweis“ darin lösen keinen Dialog aus
+        // Nachrichtentexte von git/gh (Commit-Nachricht, PR-Titel/-Text) sind Daten, kein Befehl
         val c = messageArgsBlanked(command.trim())
         if (PRIVILEGED.containsMatchIn(c)) return Reason("Root-Rechte (sudo/su/pkexec/doas)", true)
-        DESTRUCTIVE.firstOrNull { it.first.containsMatchIn(c) }?.let { return Reason(it.second, true) }
+        if (DISK.containsMatchIn(c)) return Reason("Datenträger-/Formatier-Befehl", true)
         if (systemPath(workspace.canonicalPath, workspace)) return Reason("Arbeitsordner ist ein Systemordner", true)
-        // absolute Pfade in Systemordnern (außer /dev/null & Co.) – auch als Ziel von Umleitungen oder cd
-        Regex("""(?<![\w.~-])(/[\w.+@-]+(?:/[\w.+@-]*)*)""").findAll(c).map { it.groupValues[1] }
-            .firstOrNull { systemPath(it, workspace) && it !in setOf("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/tty") }
-            ?.let { return Reason("Systempfad $it", true) }
-        // relative ../-Ausbrüche: wie absolute Pfade prüfen (Systemordner bzw. außerhalb von Arbeitsordner und ~)
-        pathArgs(c).filter { it.split('/').contains("..") }.forEach { t ->
-            val r = resolveArg(t, workspace, home) ?: return@forEach
-            if (systemPath(r, workspace)) return Reason("Systempfad $r", true)
-            if (!under(File(r), home) && !under(File(r), workspace)) return Reason("außerhalb des Nutzerbereichs: $r", true)
-        }
+        systemWrite(c, workspace, home)?.let { return it }
         // Schlüssel-, Token- und Zugangsdateien (auch relativ, z. B. im Dienst-Arbeitsordner eines Klons) nie ohne Dialog
         sensitiveReference(c, workspace, home)?.let { return Reason("Schlüssel-/Token-Datei", true) }
-        if (PIPE_TO_SHELL.containsMatchIn(c)) return Reason("führt erzeugten Code in einer Shell aus", false)
-        if (REMOTE.containsMatchIn(c)) return Reason("Fernzugriff (ssh/scp …)", false)
-        if (PERSIST.containsMatchIn(c)) return Reason("Dienste/Autostart ändern", false)
-        // ~-Pfade außerhalb des Nutzerbereichs gibt es nicht; ../-Ausbrüche aus ~ werden über absolute Pfade oben erfasst
+        return null
+    }
+
+    // ---- Schreibziele eines Befehls (kleiner Shell-Lexer)
+
+    private class Seg(val words: MutableList<String> = mutableListOf(), val outs: MutableList<String> = mutableListOf())
+
+    /** Zerlegt einen Befehl in einfache Befehle (Wörter ohne Anführungszeichen) samt Umleitungszielen; `$(…)`/Backticks rekursiv. */
+    private fun lex(s: String, out: MutableList<Seg>, depth: Int = 0) {
+        if (depth > 8) return
+        var seg = Seg().also { out += it }
+        val word = StringBuilder(); var inWord = false; var redirect = false
+        fun endWord() {
+            if (inWord) { val w = word.toString(); if (redirect) { seg.outs += w; redirect = false } else seg.words += w }
+            word.clear(); inWord = false
+        }
+        fun newSeg() { endWord(); redirect = false; seg = Seg().also { out += it } }
+        fun nested(from: Int, to: Int) { lex(s.substring(from, minOf(to, s.length)), out, depth + 1); word.append("\$X"); inWord = true }
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            when {
+                ch == '\\' -> { if (i + 1 < s.length) { word.append(s[i + 1]); inWord = true }; i += 2; continue }
+                ch == '\'' -> { val e = s.indexOf('\'', i + 1).let { if (it < 0) s.length else it }; word.append(s, i + 1, e); inWord = true; i = e + 1; continue }
+                ch == '"' -> {
+                    var j = i + 1; inWord = true
+                    while (j < s.length && s[j] != '"') {
+                        when {
+                            s[j] == '\\' && j + 1 < s.length -> { word.append(s[j + 1]); j += 2 }
+                            s[j] == '$' && j + 1 < s.length && s[j + 1] == '(' -> { val e = closing(s, j + 1); nested(j + 2, e); j = e + 1 }
+                            s[j] == '`' -> { val e = s.indexOf('`', j + 1).let { if (it < 0) s.length else it }; nested(j + 1, e); j = e + 1 }
+                            else -> { word.append(s[j]); j++ }
+                        }
+                    }
+                    i = j + 1; continue
+                }
+                (ch == '$' || ch == '<' || ch == '>') && i + 1 < s.length && s[i + 1] == '(' -> { val e = closing(s, i + 1); nested(i + 2, e); i = e + 1; continue }
+                ch == '`' -> { val e = s.indexOf('`', i + 1).let { if (it < 0) s.length else it }; nested(i + 1, e); i = e + 1; continue }
+                ch == '<' && s.startsWith("<<", i) && !s.startsWith("<<<", i) -> {
+                    // Heredoc: Text bis zur Endmarke ist Eingabe, kein Befehl
+                    val m = Regex("""<<-?\s*['"]?(\w+)['"]?""").find(s, i)?.takeIf { it.range.first == i }
+                    if (m == null) { i += 2; continue }
+                    endWord()
+                    val nl = s.indexOf('\n', m.range.last + 1)
+                    if (nl < 0) { i = m.range.last + 1; continue }
+                    // Rest der Zeile weiter lesen, Text danach bis zur Endmarke überspringen
+                    val rest = s.substring(m.range.last + 1, nl)
+                    val end = Regex("""(?m)^\s*""" + Regex.escape(m.groupValues[1]) + """\s*$""").find(s, nl + 1)
+                    val after = if (end == null) "" else s.substring(end.range.last + 1)
+                    lex(rest + after, out, depth + 1)
+                    return
+                }
+                ch == '<' -> { endWord(); redirect = false; i++; if (i < s.length && s[i] == '<') i++; while (i < s.length && s[i].isWhitespace()) i++
+                    // Eingabe-Datei überspringen (wird nur gelesen)
+                    while (i < s.length && !s[i].isWhitespace() && s[i] !in ";&|()") i++; continue }
+                ch == '>' || (ch == '&' && i + 1 < s.length && s[i + 1] == '>') -> {
+                    if (inWord && word.all { it.isDigit() }) { word.clear(); inWord = false } else endWord()
+                    i += if (ch == '&') 2 else 1
+                    if (i < s.length && (s[i] == '>' || s[i] == '|')) i++
+                    if (i < s.length && s[i] == '&') { i++; while (i < s.length && (s[i].isDigit() || s[i] == '-')) i++; continue }   // 2>&1
+                    redirect = true; continue
+                }
+                ch in ";|&\n(){}" -> { newSeg(); i++; continue }
+                ch.isWhitespace() -> { endWord(); i++; continue }
+                else -> { word.append(ch); inWord = true }
+            }
+            i++
+        }
+        endWord()
+    }
+
+    /** Index der schließenden Klammer zu `(` an [open] (grob, Anführungszeichen übersprungen). */
+    private fun closing(s: String, open: Int): Int {
+        var d = 0; var i = open; var q = 0.toChar()
+        while (i < s.length) {
+            val ch = s[i]
+            if (q != 0.toChar()) { if (ch == q) q = 0.toChar() else if (ch == '\\' && q == '"') i++ }
+            else when (ch) { '\'', '"' -> q = ch; '\\' -> i++; '(' -> d++; ')' -> { d--; if (d == 0) return i } }
+            i++
+        }
+        return s.length
+    }
+
+    private val ASSIGN = Regex("""^[A-Za-z_][A-Za-z0-9_]*=.*""")
+    private val PREFIX = setOf("nohup", "nice", "ionice", "stdbuf", "time", "timeout", "command", "exec", "env", "then", "do", "else", "elif", "if", "while", "until", "!")
+    private val TARGET_LAST = setOf("cp", "mv", "install", "ln", "rsync")
+    private val TARGET_ALL = setOf("rm", "rmdir", "touch", "mkdir", "chmod", "chown", "chgrp", "truncate", "shred", "unlink", "mkfifo", "mknod", "tee")
+    private val SHELLS = setOf("sh", "bash", "zsh", "dash", "fish", "ksh")
+
+    private val TMP = File("/tmp")
+
+    private fun systemWrite(command: String, workspace: File, home: File, start: File = workspace): Reason? {
+        val segs = mutableListOf<Seg>()
+        lex(command, segs)
+        var cwd = start.canonicalFile
+        fun res(t: String): File? = runCatching {
+            val p = when { t == "~" -> home.path; t.startsWith("~/") -> File(home, t.drop(2)).path; else -> t }
+            (File(p).takeIf { it.isAbsolute } ?: File(cwd, p)).canonicalFile
+        }.getOrNull()
+        fun sys(f: File) = systemPath(f.path, workspace) && HARMLESS_DEV.none { f.path == it || f.path.startsWith("$it/") }
+        fun writeTo(t: String): Reason? = res(t)?.takeIf { sys(it) }?.let { Reason("Schreibzugriff auf Systempfad ${it.path}", true) }
+        fun deleteTree(t: String): Reason? = res(t)?.takeIf { f -> !under(f, workspace) && (under(f, home) || !under(f, TMP)) }
+            ?.let { Reason("rekursives Löschen außerhalb des Arbeitsordners: ${it.path}", true) }
+        var previous: List<String> = emptyList()
+        for (seg in segs) {
+            seg.outs.forEach { t -> writeTo(t)?.let { return it } }
+            var w: List<String> = seg.words.dropWhile { ASSIGN.matches(it) }
+            while (w.isNotEmpty() && w[0] in PREFIX) {
+                w = w.drop(1).dropWhile { it.startsWith("-") || ASSIGN.matches(it) }
+                if (w.firstOrNull()?.matches(Regex("""\d+(\.\d+)?[smhd]?""")) == true) w = w.drop(1)
+            }
+            val cmd = w.firstOrNull()?.substringAfterLast('/')
+            val args = w.drop(1)
+            val paths = args.filter { !it.startsWith("-") }
+            val reason: Reason? = when {
+                cmd == null -> null
+                cmd == "cd" || cmd == "pushd" -> { cwd = res(paths.firstOrNull() ?: home.path) ?: cwd; null }
+                cmd in SHELLS -> args.indexOf("-c").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }?.let { systemWrite(it, workspace, home, cwd) }
+                cmd == "eval" -> systemWrite(args.joinToString(" "), workspace, home, cwd)
+                cmd == "rm" && args.any { it == "--recursive" || (it.startsWith("-") && !it.startsWith("--") && (it.contains('r') || it.contains('R'))) } ->
+                    paths.firstNotNullOfOrNull { writeTo(it) ?: deleteTree(it) }
+                cmd in TARGET_ALL -> paths.firstNotNullOfOrNull { writeTo(it) }
+                cmd in TARGET_LAST -> paths.lastOrNull()?.takeIf { !it.contains(':') }?.let { writeTo(it) }
+                cmd == "dd" -> args.filter { it.startsWith("of=") }.firstNotNullOfOrNull { writeTo(it.removePrefix("of=")) }
+                (cmd == "sed" || cmd == "perl") && args.any { it.startsWith("-i") || it.startsWith("--in-place") || (it.startsWith("-") && !it.startsWith("--") && 'i' in it && cmd == "perl") } ->
+                    paths.firstNotNullOfOrNull { writeTo(it) }
+                cmd == "tar" -> (args.zipWithNext().filter { it.first == "-C" }.map { it.second } + args.filter { it.startsWith("--directory=") }.map { it.substringAfter('=') } +
+                    (if (args.firstOrNull()?.let { !it.startsWith("--") && 'c' in it && 'f' in it } == true) listOfNotNull(args.getOrNull(1)) else emptyList()))
+                    .firstNotNullOfOrNull { writeTo(it) }
+                cmd == "unzip" -> args.zipWithNext().filter { it.first == "-d" }.firstNotNullOfOrNull { writeTo(it.second) }
+                cmd == "find" && args.any { it in setOf("-delete", "-exec", "-execdir", "-ok", "-okdir") } ->
+                    args.takeWhile { !it.startsWith("-") && it != "(" && it != "!" }.ifEmpty { listOf(".") }
+                        .firstNotNullOfOrNull { writeTo(it) ?: if ("-delete" in args) deleteTree(it) else null }
+                cmd == "xargs" || cmd == "parallel" -> {
+                    val inner = args.firstOrNull { !it.startsWith("-") }?.substringAfterLast('/')
+                    if (inner in TARGET_ALL || inner in TARGET_LAST || inner == "sed")
+                        (paths.drop(1) + previous.filter { !it.startsWith("-") }.drop(1)).firstNotNullOfOrNull { writeTo(it) } else null
+                }
+                // nicht lesender Befehl, während der aktuelle Ordner ein Systemordner ist (cd /opt/tool && make)
+                sys(cwd) && CommandSafety.classify(w.joinToString(" ")) != CommandSafety.Level.READ -> Reason("Schreibzugriff auf Systempfad ${cwd.path}", true)
+                else -> null
+            }
+            if (reason != null) return reason
+            if (w.isNotEmpty()) previous = w
+        }
         return null
     }
 

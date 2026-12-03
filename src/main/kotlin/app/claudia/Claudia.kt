@@ -1,5 +1,6 @@
 package app.claudia
 
+import kotlinx.coroutines.asContextElement
 import app.claudia.i18n.tr
 import app.claudia.agent.AgentLoop
 import app.claudia.agent.MemoryStore
@@ -117,13 +118,30 @@ class Claudia(
 ) {
     /** Abgesicherter Klon: Zeitlimit abgelaufen (eine Anfrage wurde mit 403 abgelehnt) – Headless beendet sich dann. */
     @Volatile var onExpired: () -> Unit = {}
-    val history = History()
+
+    // ---- Chat-Tabs: jeder Tab hat eigenen Verlauf, Agenten, Modell und Arbeitsordner (siehe [ChatSession])
+    private val tabCounter = java.util.concurrent.atomic.AtomicInteger(0)
+    private val _sessions = MutableStateFlow(listOf(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", Workspace.initial(last = config.workspace), null)))
+    /** Offene Chat-Tabs in Anzeigereihenfolge. */
+    val sessions: StateFlow<List<ChatSession>> = _sessions
+    private val _active = MutableStateFlow(_sessions.value.first())
+    /** Angezeigter Tab. `history`, `agent`, `busy`, `model`, `workspace` … beziehen sich auf ihn. */
+    val activeTab: StateFlow<ChatSession> = _active
+    /** Verlauf des angezeigten Tabs. */
+    val history: History get() = _active.value.history
+    /** Verlaufseinträge des angezeigten Tabs (folgt dem Tab-Wechsel). */
+    val events: StateFlow<List<HistoryEvent>> = ActiveFlow(_active) { it.history.events }
+    /**
+     * Tab, in dessen Auftrag gerade gearbeitet wird: im Lauf eines Tabs (auch im Hintergrund) dieser Tab, sonst der
+     * angezeigte. Werkzeuge, Freigaben, System-Prompt und Hinweise landen so immer im richtigen Tab.
+     */
+    fun current(): ChatSession = CURRENT_SESSION.get()?.takeIf { s -> _sessions.value.any { it === s } } ?: _active.value
 
     // ---- Modelle
     private val _models = MutableStateFlow<List<LlmModel>>(emptyList())
     val models: StateFlow<List<LlmModel>> = _models
-    private val _model = MutableStateFlow<LlmModel?>(null)
-    val model: StateFlow<LlmModel?> = _model
+    /** Modell des angezeigten Tabs (jeder Tab hat sein eigenes). */
+    val model: StateFlow<LlmModel?> = ActiveFlow(_active) { it.model }
     private val _discovering = MutableStateFlow(false)
     val discovering: StateFlow<Boolean> = _discovering
     private val _llmNotes = MutableStateFlow<List<String>>(emptyList())
@@ -156,19 +174,20 @@ class Claudia(
     }
 
     // ---- Arbeitsordner & Git
-    private val _workspace = MutableStateFlow(Workspace.initial(last = config.workspace))
-    val workspace: StateFlow<File> = _workspace
+    /** Arbeitsordner des angezeigten Tabs. */
+    val workspace: StateFlow<File> = ActiveFlow(_active) { it.workspace }
+    /** Arbeitsordner des Tabs, für den gerade gearbeitet wird ([current]). */
+    private fun ws(): File = current().workspace.value
     private val _git = MutableStateFlow<List<GitInfo>>(emptyList())
     val git: StateFlow<List<GitInfo>> = _git
 
     // ---- Freigaben, Reviews, Agent-Status
-    private val _pending = MutableStateFlow<Pair<ConfirmRequest, CompletableDeferred<Boolean>>?>(null)
-    val pending: StateFlow<Pair<ConfirmRequest, CompletableDeferred<Boolean>>?> = _pending
+    /** Offene Freigabe-Rückfrage des angezeigten Tabs (andere Tabs zeigen „wartet auf Freigabe“ im Tab). */
+    val pending: StateFlow<Pair<ConfirmRequest, CompletableDeferred<Boolean>>?> = ActiveFlow(_active) { it.pending }
     private val _reviews = MutableStateFlow<List<Review>>(emptyList())
     val reviews: StateFlow<List<Review>> = _reviews
-    private val _busy = MutableStateFlow(false)
-    val busy: StateFlow<Boolean> = _busy
-    private var job: Job? = null
+    /** Arbeitet der angezeigte Tab? */
+    val busy: StateFlow<Boolean> = ActiveFlow(_active) { it.busy }
     /** Frist nach Abbrechen/Esc, bis ein nicht reagierender Lauf abgekoppelt wird. */
     var STOP_GRACE_MS = 1500L
     /** Zeitlimit je Modell-Anfrage in einem Teilauftrag (Klon) – die Mutter bekommt zügig eine klare Antwort. */
@@ -176,17 +195,18 @@ class Claudia(
 
     /** Oberfläche fragt den Menschen; Tests ersetzen das. */
     var gate: ConfirmationGate = ConfirmationGate { req ->
+        val s = current()
         val d = CompletableDeferred<Boolean>()
-        _pending.value = req to d
-        try { d.await() } finally { _pending.value = null }
+        s.pending.value = req to d
+        try { d.await() } finally { s.pending.value = null }
     }
 
     val mcp = McpRegistry(http, config)
-    private val runner = ProcessRunner { _workspace.value }
-    private val guard = FileGuard({ _workspace.value }, scratch = scratchDir, autoAllow = { config.autoAllowHome })
+    private val runner = ProcessRunner { ws() }
+    private val guard = FileGuard({ ws() }, scratch = scratchDir, autoAllow = { config.autoAllowHome })
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
     /** Gedächtnis: Kurz-Gedächtnis (global + Projekt) und durchsuchbares Sitzungsarchiv. */
-    val memory = MemoryStore(File(config.dir, "memory.md")) { _workspace.value }
+    val memory = MemoryStore(File(config.dir, "memory.md")) { ws() }
     val archive = SessionArchive(archiveDir)
     // ---- Mehrere Instanzen: Verzeichnis, Handshake, Arbeitsteilung
     val instances = if (instanceId != null) InstanceRegistry(instancesDir, selfId = instanceId, alive = instanceAlive) else InstanceRegistry(instancesDir, alive = instanceAlive)
@@ -274,8 +294,8 @@ class Claudia(
 
     /** Eigene Ankündigung – nur im LAN-Modus bei laufendem Server (sonst wäre die Instanz von außen gar nicht erreichbar). */
     private fun lanAnnounce(): app.claudia.peer.LanAnnounce? = if (lock.active || !server.running || !server.boundLan) null else
-        app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, _model.value?.id,
-            if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis(), role = roleName(),
+        app.claudia.peer.LanAnnounce(instances.selfId, app.claudia.peer.LanDiscovery.hostname(), server.actualPort, current().model.value?.id,
+            if (current().busy.value || current().model.value == null) STATUS_BUSY else STATUS_READY, System.currentTimeMillis(), role = roleName(),
             since = if (isMother) motherSince else 0, noAuth = lanNoAuth)
 
     private fun roleName(): String = when (_role.value) { app.claudia.peer.Role.MOTHER -> app.claudia.peer.ROLE_MOTHER
@@ -362,39 +382,45 @@ class Claudia(
         runCatching { peers.hello(app.claudia.peer.PeerTarget(r.url, r.token, app.claudia.peer.PeerKind.REMOTE, label = r.name)) }
     }
     /** Läuft gerade ein von einer Schwester-Instanz übernommener Teilauftrag? (dann nicht weiterdelegieren) */
-    @Volatile private var runningDelegated = false
+    /** Läuft im aktuellen Tab ein übernommener Teilauftrag? */
+    private val runningDelegated: Boolean get() = current().runningDelegated
     private val delegatedTasks = java.util.concurrent.ConcurrentHashMap<String, DelegatedTask>()
 
     /** Aktive MCP-Beobachtungen (`watches.json`) – überstehen Neustarts. */
     val watchStore = app.claudia.mcp.WatchStore(File(config.dir, "watches.json"))
     private val watchTool = McpWatchTool(jobs, mcp::readOnly, mcp::call, store = watchStore)
 
-    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { _workspace.value })) +
-        GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
-        listOf(watchTool, AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
+    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { ws() })) +
+        GitTool.all(runner) { ws() } + mcp.agentTools() +
+        listOf(watchTool, AnalyzeTool(runner, { scratchDir }, { ws() })) + jobs.agentTools() +
         // fetch_url: Weiterleitungen selbst verfolgen (jede Station wird gegen lokale/private Adressen geprüft)
         listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http,
             autoAllow = { config.autoAllowHome })) +
-        app.claudia.tools.ModelTools.all({ _models.value }, { _model.value }, { rawLlm }) +
+        app.claudia.tools.ModelTools.all({ _models.value }, { current().model.value }, { rawLlm }) +
         listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
-    private val note: (String) -> Unit = { history.add(HistoryEvent.Kind.SYSTEM, it) }
+    private val note: (String) -> Unit = { current().history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
-        app.claudia.llm.CliChat({ _workspace.value }))
+        app.claudia.llm.CliChat({ ws() }))
     /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
     val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
         includeLocal = { !gui }, keyAvailable = { m -> llmKeys.isEmpty() || llmKeys[m.provider.name] != null })
     private val llm: ChatBackend = fallback
-    private val _activity = MutableStateFlow<String?>(null)
-    /** Live-Aktivität der laufenden Antwort (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
-    val activity: StateFlow<String?> = _activity
-    val agent = AgentLoop(llm, tools, { gate.confirm(it) }, history, ::systemPrompt, steps = { config.maxToolSteps }, onActivity = { _activity.value = it; lastProgressMs = System.currentTimeMillis() },
-        requestTimeoutMs = { if (runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null })
+    /** Live-Aktivität der laufenden Antwort im angezeigten Tab (`▸ Lese …`, `▸ Führe aus …`); null = nichts läuft. */
+    val activity: StateFlow<String?> = ActiveFlow(_active) { it.activity }
+    /** Agent des angezeigten Tabs. */
+    val agent: AgentLoop get() = _active.value.agent
 
-    /** Letzter Fortschritt des laufenden Auftrags (Schritt, Werkzeug) – erkennt hängende Teilaufträge. */
-    @Volatile private var lastProgressMs = 0L
+    /** Eigener Agent je Tab: gemeinsame Werkzeuge und Modelle, eigener Verlauf, eigene Freigaben und Aktivität. */
+    private fun attachAgent(s: ChatSession): ChatSession {
+        s.agent = AgentLoop(llm, tools, { gate.confirm(it) }, s.history, ::systemPrompt, steps = { config.maxToolSteps },
+            onActivity = { s.activity.value = it; s.lastProgressMs = System.currentTimeMillis() },
+            requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null })
+        return s
+    }
+    init { _sessions.value.forEach(::attachAgent); restoreTabs() }
     /** Ein laufender Teilauftrag ohne Fortschritt so lange gilt als hängend und wird von einem neuen Teilauftrag abgelöst. */
     var SUPERSEDE_AFTER_MS = 60_000L
 
@@ -519,7 +545,7 @@ class Claudia(
         val tag = "[" + tr("Zeitplan") + " · ${s.name}]"
         fun done(result: String) = schedules.update(s.id) { it.copy(lastResult = result.lineSequence().firstOrNull().orEmpty().take(200)) }
         if (s.isLocal) {
-            if (_busy.value || _model.value == null) return false
+            if (current().busy.value || current().model.value == null) return false
             if (!runningSchedules.add(s.id)) return false
             val ok = send("$tag ${s.prompt}") { a, e ->
                 runningSchedules.remove(s.id)
@@ -577,7 +603,9 @@ class Claudia(
 
     /** Sauber abmelden: Mutter-Sperre lösen, LAN-Abmeldung senden, Instanz-Eintrag entfernen – keine Geister beim nächsten Start. */
     fun shutdown() {
-        archiveSession(); job?.cancel(); peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); peerNotes.cancel()
+        // alle Tabs ins Archiv (nur der neue Teil); die Tabs selbst bleiben über den Neustart erhalten (tabs.json)
+        _sessions.value.forEach { archiveTab(it, clear = !persistTabs) }; saveTabs()
+        _sessions.value.forEach { it.job?.cancel() }; peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); peerNotes.cancel()
         runCatching { motherLock?.release() }
         lan.stop(); runCatching { instances.unregister() }; server.stop()
     }
@@ -597,8 +625,8 @@ class Claudia(
 
     /** Handshake-Daten dieser Instanz (`claudia_hello`). */
     fun helloJson(): JSONObject = JSONObject().put("instance_id", instances.selfId).put("port", server.actualPort)
-        .put("model", _model.value?.id ?: JSONObject.NULL).put("workspace", _workspace.value.path)
-        .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY).put("version", AppVersion.NAME)
+        .put("model", current().model.value?.id ?: JSONObject.NULL).put("workspace", ws().path)
+        .put("status", if (current().busy.value || current().model.value == null) STATUS_BUSY else STATUS_READY).put("version", AppVersion.NAME)
         .put("role", roleName()).put("gui", gui).put("hostname", app.claudia.peer.LanDiscovery.hostname())
         .put("models", JSONArray(modelIdsForPeers()))
 
@@ -633,29 +661,37 @@ class Claudia(
             refreshExcluded(ms)
             _models.value = ms
             _llmNotes.value = r.notes
-            val keep = _model.value?.takeIf { m -> ms.any { it.key == m.key } }
-            _model.value = keep ?: LlmDiscovery.pickDefault(ms.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
+            val default = LlmDiscovery.pickDefault(ms.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
+            // jeder Tab behält sein Modell, solange es verfügbar ist (auch das nach einem Neustart gewünschte)
+            _sessions.value.forEach { s ->
+                s.model.value = s.model.value?.takeIf { m -> ms.any { it.key == m.key } }
+                    ?: s.preferredModelKey?.let { k -> ms.firstOrNull { it.key == k } } ?: default
+            }
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
             if (r.models.isEmpty() && !noModelNoted) {
                 noModelNoted = true
                 history.add(HistoryEvent.Kind.SYSTEM, tr("Kein LLM gefunden – Ollama oder LM Studio starten oder einen kostenlosen Key eintragen (Einstellungen → Modelle & Katalog)."))
             } else if (r.models.isNotEmpty() && noModelNoted) {
                 noModelNoted = false
-                history.add(HistoryEvent.Kind.SYSTEM, tr("Modell bereit: {0} ({1} erkannt)", _model.value?.id, r.models.size))
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Modell bereit: {0} ({1} erkannt)", current().model.value?.id, r.models.size))
             }
         } finally { _discovering.value = false }
     }
     @Volatile private var noModelNoted = false
 
-    fun selectModel(m: LlmModel) { _model.value = m; config.lastModel = m.key; fallback.reset(); cliNotice(m) }
+    /** Modell für den angezeigten Tab wählen (andere Tabs behalten ihres); zugleich Standard für neue Tabs und Neustarts. */
+    fun selectModel(m: LlmModel) {
+        val s = _active.value
+        s.model.value = m; s.preferredModelKey = m.key; config.lastModel = m.key; fallback.reset(); cliNotice(m); saveTabs()
+    }
 
     /** Beim Wechsel auf ein CLI-Modell einmal klar sagen, dass Werkzeuge dann vom CLI-Programm ausgeführt werden. */
     @Volatile private var cliNoticeFor: String? = null
-    private fun cliNotice(m: LlmModel) {
+    private fun cliNotice(m: LlmModel, s: ChatSession = _active.value) {
         if (!m.cli) { cliNoticeFor = null; return }
         if (cliNoticeFor == m.key) return
         cliNoticeFor = m.key
-        history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.CliBackends.NOTICE, m.provider.label, File(m.provider.baseUrl).name))
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr(app.claudia.llm.CliBackends.NOTICE, m.provider.label, File(m.provider.baseUrl).name))
     }
 
     /**
@@ -776,7 +812,7 @@ class Claudia(
     fun closeHelp() { _help.value = false }
 
     /** Eigene /befehle aus `~/.config/claudia/commands/` und `<Arbeitsordner>/.claudia/commands/`. */
-    val slash = app.claudia.agent.SlashCommands(app.claudia.agent.SlashCommands.defaultDir(config.dir)) { _workspace.value }
+    val slash = app.claudia.agent.SlashCommands(app.claudia.agent.SlashCommands.defaultDir(config.dir)) { ws() }
 
     // ------------------------------------------------------------------ Erststart-Starter-Paket
 
@@ -873,7 +909,7 @@ class Claudia(
     /** „Prüfen“: lokale Prüfung des Editor-Texts, dann Einschätzung des aktuell gewählten Modells (Keys geschwärzt). */
     suspend fun checkConfig(text: String): ConfigChecker.Result {
         val doc = _editing.value ?: return ConfigChecker.Result(listOf(ConfigChecker.Finding(ConfigChecker.Level.ERROR, "Keine Datei geöffnet")))
-        return checker.check(doc.kind, doc.file.name, text, _model.value, rawLlm)
+        return checker.check(doc.kind, doc.file.name, text, current().model.value, rawLlm)
     }
 
     // ------------------------------------------------------------------ Erreichbarkeits-Check (3 Strikes → ★)
@@ -1029,7 +1065,7 @@ class Claudia(
         if (slug == "openrouter") config["openrouter_api_key"] = null
         val modelName = if (slug == "openrouter") app.claudia.llm.Provider.OPENROUTER.name else slug
         _models.value = _models.value.filter { !it.provider.name.equals(modelName, true) }
-        if (_model.value?.provider?.name.equals(modelName, true)) _model.value = null
+        _sessions.value.forEach { s -> if (s.model.value?.provider?.name.equals(modelName, true)) s.model.value = null }
         refreshExcluded()
         history.add(HistoryEvent.Kind.SYSTEM, tr("Quelle „{0}“ gelöscht", p.name))
         scope.launch { discoverModels() }
@@ -1057,58 +1093,178 @@ class Claudia(
 
     private fun splitModelIds(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
 
+    /** Arbeitsordner des angezeigten Tabs wechseln (andere Tabs behalten ihren). */
     fun setWorkspace(dir: File) {
-        _workspace.value = dir.canonicalFile
+        val s = _active.value
+        s.workspace.value = dir.canonicalFile
         config.workspace = dir.canonicalPath
-        agent.reset()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsordner: {0}", dir.canonicalPath))
+        s.agent.reset()
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsordner: {0}", dir.canonicalPath))
+        saveTabs()
         scope.launch { refreshWorkspace() }
     }
 
+    /** Git-Stand des angezeigten Tabs (Seitenleiste, System-Prompt). */
     suspend fun refreshWorkspace() = withContext(Dispatchers.IO) {
-        _git.value = Workspace.findRepos(_workspace.value).mapNotNull { Workspace.gitInfo(it) }
+        _git.value = Workspace.findRepos(_active.value.workspace.value).mapNotNull { Workspace.gitInfo(it) }
     }
 
     // ------------------------------------------------------------------ Agent
 
-    /** Auswertungen fertiger Hintergrundjobs, die warten, bis der Agent frei ist. */
-    private val followUps = java.util.concurrent.ConcurrentLinkedQueue<String>()
-
     /**
-     * Prompt an den Agenten; false = nicht gestartet (kein Modell, beschäftigt, leer). [onResult] bekommt Antwort oder Fehler.
+     * Prompt an den Agenten eines Tabs (Standard: [current] – im Lauf eines Tabs dieser, sonst der angezeigte); false = nicht
+     * gestartet (kein Modell, Tab beschäftigt, leer). [onResult] bekommt Antwort oder Fehler. Jeder Tab arbeitet unabhängig:
+     * ein laufender Build in Tab 1 läuft weiter, während Tab 2 einen eigenen Auftrag bekommt.
      * [delegated] = Teilauftrag einer Schwester-Instanz (wird nicht weiterdelegiert).
      */
     @Synchronized fun send(prompt: String, delegated: Boolean = false, attachments: List<app.claudia.agent.Attachment> = emptyList(),
                            /** Nur für diesen Auftrag (z. B. von der Mutter vorgegeben) – das Standard-Modell bleibt unverändert. */
                            model: LlmModel? = null,
+                           session: ChatSession? = null,
                            onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
-        val m = model ?: _model.value ?: run { history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
-        if (_busy.value || (prompt.isBlank() && attachments.isEmpty())) return false
-        cliNotice(m)
-        _busy.value = true
-        lastProgressMs = System.currentTimeMillis()
-        runningDelegated = delegated
+        val s = session ?: current()
+        val m = model ?: s.model.value ?: run { s.history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
+        if (s.busy.value || (prompt.isBlank() && attachments.isEmpty())) return false
+        cliNotice(m, s)
+        s.busy.value = true; s.unseen.value = false
+        s.lastProgressMs = System.currentTimeMillis()
+        s.runningDelegated = delegated
+        // Tab-Titel aus der ersten eigenen Nachricht (nicht aus Teilaufträgen, Zeitplänen oder automatischen Meldungen)
+        if (s.autoTitle && !delegated && !prompt.trimStart().startsWith("[")) { s.title.value = ChatSession.titleFrom(prompt); s.autoTitle = false; saveTabs() }
         // ATOMIC: auch ein sofortiger Abbruch (Esc direkt nach dem Senden) läuft durch catch/finally – sonst bliebe busy hängen
         // Jeder Lauf hat eine Nummer; ein per Abbrechen abgekoppelter Lauf (siehe [stop]) darf danach nichts mehr verändern
-        val gen = runGen.incrementAndGet()
-        val previous = job
+        val gen = s.runGen.incrementAndGet()
+        val previous = s.job
         val answered = java.util.concurrent.atomic.AtomicBoolean(false)
         val result: (String?, String?) -> Unit = { a, e -> if (answered.compareAndSet(false, true)) onResult?.invoke(a, e) }
-        runResult = result
-        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
-            val current = { runGen.get() == gen }
+        s.runResult = result
+        // Der Lauf trägt seinen Tab im Kontext: Werkzeuge (Arbeitsordner), Freigaben und Hinweise gehören zu diesem Tab
+        s.job = scope.launch(CURRENT_SESSION.asContextElement(s), start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            val current = { s.runGen.get() == gen }
             try {
                 // ein gerade abgebrochener Vorgänger wird noch zu Ende abgeräumt (kurz), damit nie zwei Läufe gleichzeitig am Gespräch schreiben
                 previous?.let { p -> kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { p.join() } }
-                val a = agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null)
+                val a = s.agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null)
             }
-            catch (e: kotlinx.coroutines.CancellationException) { if (current()) { history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); result(null, "abgebrochen") } }
+            catch (e: kotlinx.coroutines.CancellationException) { if (current()) { s.history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); result(null, "abgebrochen") } }
             catch (e: Exception) {
-                if (current()) { val msg = providerError(e, m, delegated); history.add(HistoryEvent.Kind.ERROR, msg); result(null, msg) }
+                if (current()) { val msg = providerError(e, m, delegated); s.history.add(HistoryEvent.Kind.ERROR, msg); result(null, msg) }
             }
-            finally { if (current()) finishRun() }
+            finally { if (current()) finishRun(s) }
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ Chat-Tabs
+
+    /** Neuer Chat-Tab mit Arbeitsordner und Modell des angezeigten Tabs; wird sofort angezeigt. */
+    fun newTab(): ChatSession {
+        val from = _active.value
+        val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", from.workspace.value, from.model.value))
+        s.preferredModelKey = from.model.value?.key ?: from.preferredModelKey
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neuer Chat-Tab · Arbeitsordner: {0}", s.workspace.value.path))
+        val list = _sessions.value
+        val at = list.indexOf(from).let { if (it < 0) list.size else it + 1 }
+        _sessions.value = list.take(at) + s + list.drop(at)
+        selectTab(s.id)
+        return s
+    }
+
+    /** Tab anzeigen; „neu fertig“ ist damit gesehen. */
+    fun selectTab(id: String) {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return
+        s.unseen.value = false
+        if (_active.value === s) return
+        _active.value = s
+        saveTabs()
+        scope.launch { runCatching { refreshWorkspace() } }
+    }
+
+    /** Nächsten (+1) bzw. vorigen (−1) Tab anzeigen. */
+    fun cycleTab(step: Int) {
+        val list = _sessions.value
+        if (list.size < 2) return
+        val i = list.indexOf(_active.value).coerceAtLeast(0)
+        selectTab(list[(i + step).mod(list.size)].id)
+    }
+
+    /** Tab umbenennen (Doppelklick); leer = Titel wieder automatisch. */
+    fun renameTab(id: String, title: String) {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return
+        val t = title.replace(Regex("\\s+"), " ").trim().take(60)
+        if (t.isEmpty()) { s.autoTitle = s.history.events.value.none { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }; if (s.autoTitle) s.title.value = "Chat" }
+        else { s.title.value = t; s.autoTitle = false }
+        saveTabs()
+    }
+
+    /**
+     * Tab schließen (ab 2 Tabs): ein laufender Auftrag darin wird abgebrochen, das Gespräch landet im Sitzungsarchiv.
+     * false = letzter Tab (bleibt offen).
+     */
+    fun closeTab(id: String): Boolean {
+        val list = _sessions.value
+        val s = list.firstOrNull { it.id == id } ?: return false
+        if (list.size < 2) return false
+        stop(tr("Tab geschlossen"), s)
+        archiveTab(s, clear = true)
+        val i = list.indexOf(s)
+        _sessions.value = list - s
+        if (_active.value === s) { val next = _sessions.value[i.coerceAtMost(_sessions.value.size - 1)]; next.unseen.value = false; _active.value = next; scope.launch { runCatching { refreshWorkspace() } } }
+        saveTabs()
+        return true
+    }
+
+    /** Offene Tabs speichern (nur die Oberfläche; abgesicherte Klone und Headless nie): `tabs.json`, 0600, atomar. */
+    private val persistTabs: Boolean get() = gui && !lock.active
+    private val tabsFile: File get() = File(config.dir, TABS_FILE)
+
+    @Synchronized fun saveTabs() {
+        if (!persistTabs) return
+        runCatching {
+            val json = JSONObject().put("version", 1).put("active", _active.value.id)
+                .put("tabs", JSONArray(_sessions.value.map { it.toJson() }))
+            config.dir.mkdirs()
+            val tmp = File(config.dir, "$TABS_FILE.tmp")
+            java.nio.file.Files.newBufferedWriter(tmp.toPath()).use { it.write(json.toString(1)) }
+            runCatching { java.nio.file.Files.setPosixFilePermissions(tmp.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+            java.nio.file.Files.move(tmp.toPath(), tabsFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }
+    }
+
+    /**
+     * Gespeicherte Tabs wiederherstellen: Titel, Arbeitsordner (fehlt er, der Startordner), gewünschtes Modell, Entwurf und
+     * das sichtbare Gespräch; der Gesprächskontext fürs Modell wird aus Fragen und Antworten neu aufgebaut.
+     */
+    private fun restoreTabs() {
+        if (!persistTabs) return
+        val json = runCatching { JSONObject(tabsFile.readText()) }.getOrNull() ?: return
+        val arr = json.optJSONArray("tabs") ?: return
+        val restored = (0 until arr.length()).mapNotNull { i -> runCatching { restoreTab(arr.getJSONObject(i)) }.getOrNull() }
+        if (restored.isEmpty()) return
+        _sessions.value = restored
+        _active.value = restored.firstOrNull { it.id == json.optString("active") } ?: restored.first()
+        tabCounter.set(restored.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: restored.size)
+    }
+
+    private fun restoreTab(o: JSONObject): ChatSession {
+        val dir = o.optString("workspace").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory } ?: Workspace.initial(last = config.workspace)
+        val s = attachAgent(ChatSession(o.getString("id"), o.optString("title", "Chat").ifBlank { "Chat" }, dir, null))
+        s.autoTitle = o.optBoolean("auto_title", true)
+        s.preferredModelKey = o.optString("model").takeIf { it.isNotBlank() }
+        s.draft = o.optString("draft", "")
+        val ev = o.optJSONArray("events") ?: JSONArray()
+        for (i in 0 until ev.length()) {
+            val e = ev.getJSONObject(i)
+            val kind = runCatching { HistoryEvent.Kind.valueOf(e.getString("kind")) }.getOrNull() ?: continue
+            s.history.restore(kind, e.optString("text"), e.optLong("time", System.currentTimeMillis()), e.optString("tool").ifEmpty { null }, e.optString("file").ifEmpty { null })
+            when (kind) {
+                HistoryEvent.Kind.PROMPT -> s.agent.conversation += JSONObject().put("role", "user").put("content", e.optString("text"))
+                HistoryEvent.Kind.ANSWER -> s.agent.conversation += JSONObject().put("role", "assistant").put("content", e.optString("text"))
+                else -> {}
+            }
+        }
+        s.archivedCount = s.agent.conversation.size        // liegt schon im Archiv (beim Beenden gesichert)
+        return s
     }
 
     // ------------------------------------------------------------------ Abgesicherte Headless-Klone bauen
@@ -1312,9 +1468,9 @@ class Claudia(
 
     // ------------------------------------------------------------------ Anhänge (Drag & Drop, Büroklammer)
 
-    private val _attachments = MutableStateFlow<List<app.claudia.agent.Attachment>>(emptyList())
-    /** Für die nächste Nachricht angehängte Dateien (Chips über dem Eingabefeld). */
-    val attachments: StateFlow<List<app.claudia.agent.Attachment>> = _attachments
+    /** Für die nächste Nachricht im angezeigten Tab angehängte Dateien (Chips über dem Eingabefeld). */
+    val attachments: StateFlow<List<app.claudia.agent.Attachment>> = ActiveFlow(_active) { it.attachments }
+    private val _attachments get() = _active.value.attachments
 
     /** Dateien anhängen; Rückgabe: Fehlermeldungen (nicht unterstützt, zu groß, zu viele). Doppelte werden ignoriert. */
     fun attach(files: List<File>): List<String> {
@@ -1333,7 +1489,8 @@ class Claudia(
      * Vorlage eines eigenen Befehls, `/help` zeigt alle Befehle; true = Eingabe verarbeitet (Feld leeren).
      */
     fun sendWithAttachments(prompt: String): Boolean {
-        val a = _attachments.value
+        val tab = _active.value
+        val a = tab.attachments.value
         val text = when (val r = slash.parse(prompt)) {
             app.claudia.agent.SlashCommands.Result.Help -> { showSlashHelp(); return true }
             is app.claudia.agent.SlashCommands.Result.Unknown -> {
@@ -1345,7 +1502,7 @@ class Claudia(
             }
             app.claudia.agent.SlashCommands.Result.None -> prompt
         }
-        return send(text, attachments = a).also { if (it) _attachments.value = emptyList() }
+        return send(text, attachments = a, session = tab).also { if (it) tab.attachments.value = emptyList() }
     }
 
     // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen
@@ -1364,18 +1521,19 @@ class Claudia(
         val t = DelegatedTask(id, from, task)
         delegatedTasks[id] = t
         // Klon hängt noch an einem alten Teilauftrag (ohne Fortschritt seit ≥ 60 s) → sauber abbrechen, neuer Auftrag läuft sofort
-        val stuck = System.currentTimeMillis() - lastProgressMs
-        if (_busy.value && runningDelegated && stuck >= SUPERSEDE_AFTER_MS) {
+        val tab = _active.value
+        val stuck = System.currentTimeMillis() - tab.lastProgressMs
+        if (tab.busy.value && tab.runningDelegated && stuck >= SUPERSEDE_AFTER_MS) {
             history.add(HistoryEvent.Kind.SYSTEM, tr("Alter Teilauftrag hängt seit {0} s – abgebrochen, neuer Teilauftrag von {1} startet.", stuck / 1000, from))
             stop(tr("abgelöst: hing seit {0} s, neuer Teilauftrag von {1}", stuck / 1000, from))
         }
         val prompt = "[Teilauftrag von CLAUDiA-Instanz $from – nur diesen Auftrag ausführen, keine Gegenfragen, Ergebnis exakt im geforderten Format]\n$task"
-        val started = send(prompt, delegated = true, model = use) { a, e ->
+        val started = send(prompt, delegated = true, model = use, session = tab) { a, e ->
             delegatedTasks[id] = t.copy(state = if (e == null) DelegatedTask.State.DONE else DelegatedTask.State.FAILED, answer = a, error = e, doneMs = System.currentTimeMillis())
         }
         if (!started) {
             delegatedTasks.remove(id)
-            error(if (_model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
+            error(if (current().model.value == null) "$STATUS_BUSY: Instanz ${instances.selfId} hat kein Modell" else "$STATUS_BUSY: Instanz ${instances.selfId} arbeitet gerade")
         }
         history.add(HistoryEvent.Kind.SYSTEM, tr("Teilauftrag {0} von Klon {1} übernommen", id, from) + (use?.let { " · " + tr("Modell {0}", it.id) } ?: ""))
         return t
@@ -1398,7 +1556,8 @@ class Claudia(
         if (!autoFollowUp || j.state == JobManager.State.CANCELLED) return
         val p = "[Automatische Meldung] Hintergrundjob #${j.id} (${j.title}) ist ${if (j.state == JobManager.State.DONE) "fertig" else "fehlgeschlagen"}: ${j.summary}\n" +
             "Ergebnisdatei: ${j.resultFile}\nWerte das Ergebnis jetzt so aus, wie der Nutzer es ursprünglich wollte (mit analyze), und antworte ihm knapp."
-        if (_busy.value) followUps += p else send(p)
+        val tab = _active.value
+        if (tab.busy.value) tab.followUps += p else send(p, session = tab)
     }
 
     /**
@@ -1406,28 +1565,32 @@ class Claudia(
      * Interrupt verworfen, Prozesse per `destroyForcibly()` beendet). Reagiert der Lauf trotzdem nicht binnen
      * [STOP_GRACE_MS] (z. B. hängender Anbieter), wird er abgekoppelt und die Oberfläche sofort wieder freigegeben.
      */
-    fun stop(reason: String = "abgebrochen") {
-        _pending.value?.second?.complete(false)
-        val j = job ?: return
+    fun stop(reason: String = "abgebrochen", session: ChatSession? = null) {
+        val s = session ?: _active.value
+        s.pending.value?.second?.complete(false)
+        val j = s.job ?: return
         if (!j.isActive) return
-        val gen = runGen.get()
+        val gen = s.runGen.get()
         // 1. sofort: Lauf abkoppeln und Oberfläche freigeben (< 0,1 s) – der Lauf darf danach nichts mehr verändern
-        if (!runGen.compareAndSet(gen, gen + 1)) return
+        if (!s.runGen.compareAndSet(gen, gen + 1)) return
         // 2. hart abbrechen: laufende HTTP-Anfrage verwerfen (future.cancel(true) / Interrupt), Prozesse destroyForcibly()
         j.cancel()
-        history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen."))
-        runResult?.invoke(null, reason)
-        finishRun()
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen."))
+        s.runResult?.invoke(null, reason)
+        finishRun(s)
         // 3. Hinweis, falls ein Anbieter-Aufruf selbst darauf nicht reagiert (der nächste Auftrag wartet höchstens STOP_GRACE_MS)
         scope.launch {
             if (kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { j.join() } == null)
-                history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen – der Anbieter reagiert nicht, die Anfrage wurde verworfen."))
+                s.history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen – der Anbieter reagiert nicht, die Anfrage wurde verworfen."))
         }
     }
 
-    private fun finishRun() {
-        runningDelegated = false; _busy.value = false
-        scope.launch { runCatching { refreshWorkspace() }; followUps.poll()?.let { send(it) } }
+    private fun finishRun(s: ChatSession) {
+        s.runningDelegated = false; s.busy.value = false
+        // im Hintergrund fertig geworden → Tab zeigt „neu fertig“, bis er angesehen wird
+        if (_active.value !== s && _sessions.value.any { it === s }) s.unseen.value = true
+        saveTabs()
+        scope.launch(CURRENT_SESSION.asContextElement(s)) { if (_active.value === s) runCatching { refreshWorkspace() }; s.followUps.poll()?.let { send(it, session = s) } }
     }
 
     /**
@@ -1446,29 +1609,31 @@ class Claudia(
         return if (delegated) tr("Teilauftrag abgebrochen auf {0}: {1} bei {2}. Bitte anderes Modell oder anderen Klon wählen. Details: {3}", instances.selfId, why, who, raw)
         else tr("{0} bei {1}. Details: {2}", why, who, raw)
     }
-    private val runGen = java.util.concurrent.atomic.AtomicLong()
-    @Volatile private var runResult: ((String?, String?) -> Unit)? = null
 
     /** Freigabe beantworten; [forTask] = gleichartige Aktionen bis zum Ende der Aufgabe ohne weitere Rückfrage. */
     fun answer(allow: Boolean, forTask: Boolean = false) {
-        val p = _pending.value ?: return
+        val p = _active.value.pending.value ?: return
         if (allow && forTask && p.first.grantable) agent.grant(p.first.grants)
         p.second.complete(allow)
     }
 
     /** Erste Verlaufsnummer des aktuellen Gesprächs: „Neu“ leert die Anzeige, der Verlauf (MCP) bleibt erhalten. */
-    private val _chatFrom = MutableStateFlow(0L)
-    val chatFrom: StateFlow<Long> = _chatFrom
+    val chatFrom: StateFlow<Long> = ActiveFlow(_active) { it.chatFrom }
 
-    /** Laufende Sitzung ins Archiv (search_history); danach nicht doppelt. */
-    @Synchronized fun archiveSession(): File? {
-        val f = runCatching { archive.save(agent.conversation.toList(), _workspace.value.path) }.getOrNull()
-        agent.conversation.clear()
+    /** Laufende Sitzung des angezeigten Tabs ins Archiv (search_history); danach nicht doppelt. */
+    @Synchronized fun archiveSession(): File? = archiveTab(_active.value, clear = true)
+
+    /** Noch nicht archivierten Teil eines Tab-Gesprächs ins Archiv; [clear] = Gesprächskontext danach leeren. */
+    @Synchronized private fun archiveTab(s: ChatSession, clear: Boolean): File? {
+        val conv = s.agent.conversation.toList()
+        val f = runCatching { archive.save(conv.drop(s.archivedCount.coerceAtMost(conv.size)), s.workspace.value.path) }.getOrNull()
+        if (clear) { s.agent.conversation.clear(); s.archivedCount = 0 } else s.archivedCount = conv.size
         return f
     }
 
+
     /** Chat leeren: Anzeige und Gesprächskontext zurücksetzen, ohne die Sitzung ins Archiv zu legen. */
-    fun clearChat() { if (!_busy.value) { agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")) } }
+    fun clearChat() { val s = _active.value; if (!s.busy.value) { s.agent.reset(); s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")); saveTabs() } }
 
     /** Einstellungen zeichnen gerade ein Kürzel auf – globale Kürzel ruhen so lange. */
     @Volatile var shortcutRecording = false
@@ -1483,9 +1648,14 @@ class Claudia(
     val focusInput: StateFlow<Int> = _focusInput
     fun requestInputFocus() { _focusInput.value++ }
     /** Aktuelles Gespräch als Text (wie „Gesamten Chat kopieren“). */
-    fun chatEvents(): List<HistoryEvent> = history.events.value.filter { it.seq >= _chatFrom.value }
+    fun chatEvents(): List<HistoryEvent> = _active.value.let { s -> s.history.events.value.filter { it.seq >= s.chatFrom.value } }
 
-    fun newChat() { if (!_busy.value) { archiveSession(); agent.reset(); _chatFrom.value = history.nextSeq; history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch")) } }
+    fun newChat() {
+        val s = _active.value
+        if (s.busy.value) return
+        archiveSession(); s.agent.reset(); s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch"))
+        s.autoTitle = true; s.title.value = "Chat"; saveTabs()
+    }
 
     fun systemPrompt(): String = if (runningDelegated) delegatedPrompt() + "\n\n" + basePrompt() else basePrompt()
 
@@ -1512,8 +1682,9 @@ class Claudia(
             "versuche sie nicht zu umgehen, sondern nenne im Ergebnis, was nicht ging.")
 
     private fun basePrompt(): String {
-        val ws = _workspace.value
-        val g = _git.value.joinToString("\n") { "- ${it.root.path}: Branch ${it.branch}, ${it.changed.size} geänderte Datei(en)" }.ifEmpty { "- (kein Git-Repository)" }
+        val ws = ws()
+        val g = if (ws != _active.value.workspace.value) "- (anderer Tab im Hintergrund – Git-Stand bei Bedarf mit git_status abfragen)"
+            else _git.value.joinToString("\n") { "- ${it.root.path}: Branch ${it.branch}, ${it.changed.size} geänderte Datei(en)" }.ifEmpty { "- (kein Git-Repository)" }
         val servers = mcp.servers.value.filter { it.status == McpRegistry.Status.CONNECTED }.joinToString { it.name }.ifEmpty { "keine" }
         val sisters = peerProfiles().ifEmpty { "keine" }
         return """
@@ -1627,7 +1798,7 @@ class Claudia(
                 .put("required", JSONArray(listOf("command"))), readOnly = false) { a ->
             val cmd = a.optString("command").trim()
             require(cmd.isNotEmpty()) { "command fehlt" }
-            val dir = a.optString("workdir").trim().takeIf { it.isNotEmpty() }?.let(::File) ?: _workspace.value
+            val dir = a.optString("workdir").trim().takeIf { it.isNotEmpty() }?.let(::File) ?: ws()
             if (!adminAllowed(ConfirmRequest("clone_exec", tr("Fern-Befehl ausführen: {0}", cmd), dir.path, critical = true))) error("abgelehnt (keine Freigabe)")
             history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Befehl: {0}", cmd))
             app.claudia.peer.CloneAdmin.exec(cmd, dir, a.optLong("timeout_seconds", app.claudia.peer.CloneAdmin.DEFAULT_TIMEOUT_S))
@@ -1695,7 +1866,7 @@ class Claudia(
                     require(dir.isDirectory) { "Ordner gibt es nicht: ${dir.path}" }
                     if (!adminAllowed(ConfirmRequest("clone_control", tr("Arbeitsordner wechseln: {0}", dir.path), critical = true))) error("abgelehnt (keine Freigabe)")
                     setWorkspace(dir)
-                    JSONObject().put("ok", true).put("workspace", _workspace.value.path)
+                    JSONObject().put("ok", true).put("workspace", ws().path)
                 }
                 "restart" -> {
                     if (!adminAllowed(ConfirmRequest("clone_control", tr("Fern-Neustart dieser CLAUDiA"), critical = true))) error("abgelehnt (keine Freigabe)")
@@ -1709,11 +1880,11 @@ class Claudia(
     )
 
     /** Antwort von `clone_status`. */
-    fun cloneStatusJson(now: Long = System.currentTimeMillis()): JSONObject = app.claudia.peer.CloneAdmin.systemInfo(_workspace.value)
+    fun cloneStatusJson(now: Long = System.currentTimeMillis()): JSONObject = app.claudia.peer.CloneAdmin.systemInfo(ws())
         .put("models", JSONArray(modelIdsForPeers()))
         .put("instance_id", instances.selfId).put("version", AppVersion.NAME).put("port", server.actualPort)
-        .put("workspace", _workspace.value.path).putOpt("model", _model.value?.id)
-        .put("status", if (_busy.value || _model.value == null) STATUS_BUSY else STATUS_READY)
+        .put("workspace", ws().path).putOpt("model", current().model.value?.id)
+        .put("status", if (current().busy.value || current().model.value == null) STATUS_BUSY else STATUS_READY)
         .put("secured", lock.active).put("expires_at_ms", lock.expiresAt).putOpt("expires_at", if (lock.expiresAt > 0) Instant.ofEpochMilli(lock.expiresAt).toString() else null)
         .putOpt("remaining_ms", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now))
         .put("remaining", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now)?.let { app.claudia.peer.CloneAdmin.duration(it) } ?: "unbegrenzt")
@@ -1780,7 +1951,7 @@ class Claudia(
         out.put("models", refresh?.optInt("count", -1) ?: -1)
         val active = refresh?.optJSONObject("providers")?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
         out.put("providers", JSONArray(active))
-        val m = _model.value
+        val m = current().model.value
         when {
             !setModel || m == null || refused -> {}
             m.cli -> out.put("model_error", tr("Modell {0} ist ein CLI-Modell der Mutter – auf dem Klon nicht übernommen", m.id))
@@ -1907,7 +2078,7 @@ class Claudia(
             "online: Anbieter mit Key, eigene Endpunkte) und liefert sie alphabetisch samt aktivem Modell.",
             JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
             runCatching { kotlinx.coroutines.runBlocking { discoverModels() } }
-            val m = _model.value
+            val m = current().model.value
             JSONObject().put("active", m?.let { modelJson(it) } ?: JSONObject.NULL).put("count", _models.value.size)
                 .put("models", JSONArray(_models.value.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.id }).map { modelJson(it) }))
                 .put("providers", JSONObject().apply { _models.value.groupBy { it.provider.label }.forEach { (k, v) -> put(k, v.size) } })
@@ -1928,7 +2099,7 @@ class Claudia(
         },
         ServedTool(app.claudia.peer.CloneAdmin.GET_MODELS, "Aktives Modell (LLM) dieses Klons und alle verfügbaren Modelle (key, id, Anbieter, Vision, CLI).",
             JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
-            val m = _model.value
+            val m = current().model.value
             JSONObject().put("active", m?.let { modelJson(it) } ?: JSONObject.NULL).put("models", JSONArray(_models.value.map { modelJson(it) }))
                 .put("discovering", _discovering.value)
         },
@@ -2023,15 +2194,17 @@ class Claudia(
     )
 
     fun statusJson(): JSONObject {
-        val m = _model.value
+        val m = current().model.value
         return JSONObject()
             .put("version", AppVersion.NAME)
             .put("model", m?.let { JSONObject().put("provider", it.provider.name.lowercase()).put("id", it.id).put("free", it.free).put("tools", it.tools) } ?: JSONObject.NULL)
             .putOpt("fallback_model", m?.let { fallback.replacementFor(it)?.id })
             .put("available_models", _models.value.size)
-            .put("workspace", _workspace.value.path)
-            .put("busy", _busy.value)
-            .put("waiting_for_confirmation", _pending.value?.first?.summary ?: JSONObject.NULL)
+            .put("workspace", ws().path)
+            .put("busy", current().busy.value)
+            .put("waiting_for_confirmation", current().pending.value?.first?.summary ?: JSONObject.NULL)
+            .put("tabs", JSONArray(_sessions.value.map { t -> JSONObject().put("id", t.id).put("title", t.title.value).put("status", t.status().name.lowercase())
+                .put("workspace", t.workspace.value.path).putOpt("model", t.model.value?.id).put("active", t === _active.value) }))
             .put("git", JSONArray(_git.value.map { g ->
                 JSONObject().put("repo", g.root.path).put("branch", g.branch).put("changed_files", g.changed.size).put("changes", JSONArray(g.changed.take(50)))
                     .put("last_commits", JSONArray(g.commits)).putOpt("ahead", g.ahead).putOpt("behind", g.behind)
@@ -2049,6 +2222,10 @@ class Claudia(
 /** Hinweis auf Schwester-Instanzen. */
 /** Lokale Ports, die Mutter nach verschobenen Klonen absucht: 47920..47929 Mutter/Schwestern, 47930..47949 lokale Klone. */
 val CLONE_SCAN_PORTS = 47920..47949
+/** Offene Chat-Tabs (Titel, Ordner, Modell, sichtbares Gespräch) – über Neustarts hinweg. */
+const val TABS_FILE = "tabs.json"
+/** Tab des laufenden Auftrags (im Coroutine-Kontext eines Laufs gesetzt, siehe [Claudia.current]). */
+internal val CURRENT_SESSION = ThreadLocal<ChatSession?>()
 const val PROBE_TIMEOUT_MS = 1500L
 
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost" || host == "::1"

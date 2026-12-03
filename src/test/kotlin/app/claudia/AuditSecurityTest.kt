@@ -75,7 +75,7 @@ class AuditSecurityTest {
         // Projekt heißt „tokenizer“ – normale Lesebefehle bleiben ohne Dialog
         listOf("cat src/main.kt", "ls -la", "grep -r token src").forEach { c -> assertNull(c, req(c)) }
         // relative Ausbrüche aus dem Nutzerbereich (schreibend) → kritisch
-        assertTrue(AutoAllow.shellReason("cp a.txt ../../../../etc/cron.d/x", ws, home)!!.critical)
+        assertTrue(AutoAllow.shellReason("cp a.txt ../../../../../../../../../../etc/cron.d/x", ws, home)!!.critical)
         assertNull(AutoAllow.shellReason("cp a.txt ../b.txt", ws, home))
     }
 

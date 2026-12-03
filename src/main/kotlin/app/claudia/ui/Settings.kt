@@ -313,6 +313,7 @@ private fun SecuritySection(app: Claudia) {
                 tr("Lesen im Arbeitsordner und unter ~, Git lesen, Suchen, Gedächtnis, Modelle abfragen"),
                 tr("Dateien schreiben/ändern im Arbeitsordner und unter ~"),
                 tr("Bauen, Testen und Arbeiten im Arbeitsordner (z. B. ./gradlew test, npm test, git commit)"),
+                tr("Shell: Verkettungen (&&), git/gh, rm -rf im Arbeitsordner, ssh/scp, Systempfade lesen (z. B. /usr/lib/jvm, /dev/ttyUSB0)"),
                 tr("Scratch-Ordner, Auswertungen in der Sandbox, lesende MCP-Werkzeuge"),
                 tr("Webseiten abrufen (fetch_url, nur öffentliche Adressen)"),
                 tr("System-Info lesen: free, df, uname, uptime, ps, ss -tuln"))
@@ -320,10 +321,9 @@ private fun SecuritySection(app: Claudia) {
                 tr("System-Info lesen: free, df, uname, uptime, ps, ss -tuln")))
             RuleColumn(tr("IMMER MIT DIALOG"), b.red, Modifier.weight(1f), listOf(
                 tr("sudo, su, pkexec, doas – jeder Aufruf"),
-                tr("Schreiben außerhalb von ~ und Arbeitsordner (/etc, /usr, /opt, /mnt …), Systempfade in Befehlen"),
-                tr("rm -r / rm -rf, dd, mkfs, shred, find -delete, chmod -R, git reset --hard"),
+                tr("Schreiben in Systemordner (/etc, /boot, /usr, /opt, /var …), Dateien außerhalb von ~ und Arbeitsordner"),
+                tr("Partitionieren/Formatieren (fdisk, parted, wipefs, cryptsetup), rekursives Löschen außerhalb des Arbeitsordners"),
                 tr("Schlüssel- und Token-Dateien (~/.ssh, ~/.gnupg, .env), Login-/Autostart-Dateien"),
-                tr("Fernzugriff (ssh, scp), Code in eine Shell leiten, Dienste ändern"),
                 tr("Geräte-Werkzeuge über MCP (set_…, send_…, flash_…)")) + (if (auto) emptyList() else listOf(tr("Jede schreibende Aktion (Automatik aus)"))))
         }
         Spacer(Modifier.height(8.dp))
