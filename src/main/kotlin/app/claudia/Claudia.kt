@@ -351,9 +351,13 @@ class Claudia(
     @Volatile private var runningDelegated = false
     private val delegatedTasks = java.util.concurrent.ConcurrentHashMap<String, DelegatedTask>()
 
+    /** Aktive MCP-Beobachtungen (`watches.json`) – überstehen Neustarts. */
+    val watchStore = app.claudia.mcp.WatchStore(File(config.dir, "watches.json"))
+    private val watchTool = McpWatchTool(jobs, mcp::readOnly, mcp::call, store = watchStore)
+
     val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { _workspace.value })) +
         GitTool.all(runner) { _workspace.value } + mcp.agentTools() +
-        listOf(McpWatchTool(jobs, mcp::readOnly, mcp::call), AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
+        listOf(watchTool, AnalyzeTool(runner, { scratchDir }, { _workspace.value })) + jobs.agentTools() +
         // fetch_url: Weiterleitungen selbst verfolgen (jede Station wird gegen lokale/private Adressen geprüft)
         listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http,
             autoAllow = { config.autoAllowHome })) +
@@ -422,6 +426,11 @@ class Claudia(
         }
         scope.launch { refreshWorkspace() }
         scope.launch { refreshMcp() }
+        // gespeicherte MCP-Beobachtungen fortsetzen (Oberfläche und --headless); wartet selbst, bis die Server verbunden sind
+        scope.launch {
+            val n = runCatching { watchTool.resume() }.getOrDefault(0)
+            if (n > 0) history.add(HistoryEvent.Kind.SYSTEM, tr("{0} MCP-Beobachtung(en) nach dem Neustart fortgesetzt", n))
+        }
         startHealthSchedule()
         startScheduler()
         // Mutter: eingetragene Klone sofort anpingen; lokale Klone auf neuem Port automatisch wiederfinden

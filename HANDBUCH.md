@@ -340,7 +340,7 @@ Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": �
 | `fetch_url` | öffentliche Web-Seiten, Dokus und GitHub-Dateien als Lesetext (Kapitel 11) |
 | `mcp_list_tools`, `mcp_call` | Werkzeuge externer MCP-Server auflisten und aufrufen |
 | `mcp_add_server` | externen MCP-Server per URL + Token einbinden (nach Bestätigung) |
-| `mcp_watch` | lesendes MCP-Werkzeug über Zeit beobachten (Hintergrundjob, z. B. 15 Min alle 30 s) |
+| `mcp_watch` | lesendes MCP-Werkzeug über Zeit beobachten (Hintergrundjob, z. B. 15 Min alle 30 s; `duration_min: 0` = dauerhaft bis zum Stopp). Aktive Beobachtungen stehen in `watches.json` und laufen nach einem Neustart von CLAUDiA – auch `--headless` – automatisch weiter (in dieselbe Ergebnisdatei, ohne doppelte Einträge), bis sie enden oder mit `job_cancel` gestoppt werden |
 | `analyze` | Python-Snippet zur Auswertung in einer Sandbox (bubblewrap: kein Netz, nur Scratch beschreibbar) |
 | `job_status`, `job_cancel` | Hintergrundjobs abfragen bzw. abbrechen |
 | `list_available_models`, `query_model` | eigene Modelle auflisten bzw. einem Modell direkt eine kurze Frage stellen |
@@ -691,6 +691,7 @@ sudo systemctl enable --now claudia-headless
 | `~/.config/claudia/instances/` | laufende Instanzen auf diesem Rechner |
 | `~/.config/claudia/shortcuts.json` | Tastenkürzel (Vorgabe bzw. eigene Belegung) |
 | `~/.config/claudia/schedules.json` | Zeitplan / Automationen (0600) |
+| `~/.config/claudia/watches.json` | aktive MCP-Beobachtungen (`mcp_watch`), werden beim Start fortgesetzt (0600) |
 | `~/.local/state/claudia/mother.lock` | Mutter-Sperre |
 | `~/.local/share/claudia/history/` | Sitzungsarchiv |
 | `~/.cache/claudia/scratch/` | Scratch-Ordner der Schwester |

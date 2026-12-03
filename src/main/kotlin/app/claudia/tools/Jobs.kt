@@ -46,10 +46,12 @@ class JobManager(private val scope: CoroutineScope, private val scratch: () -> F
     fun get(id: Int): BgJob? = _jobs.value.firstOrNull { it.id == id }
 
     /** Startet [body] im Hintergrund; Rückgabewert von [body] = Zusammenfassung. Höchstens [maxRunning] gleichzeitig. */
-    fun start(title: String, prefix: String, endsMs: Long? = null, maxRunning: Int = 4, body: suspend (Handle) -> String): BgJob {
+    fun start(title: String, prefix: String, endsMs: Long? = null, maxRunning: Int = 4,
+              /** Vorgegebene Ergebnisdatei (z. B. fortgesetzte Beobachtung); null = neue Datei im Scratch-Ordner. */
+              resultFile: File? = null, body: suspend (Handle) -> String): BgJob {
         require(_jobs.value.count { it.state == State.RUNNING } < maxRunning) { "Schon $maxRunning Hintergrundjobs aktiv – erst einen abwarten oder mit job_cancel beenden." }
         val id = ids.incrementAndGet()
-        val file = File(Scratch.ensure(scratch()), "$prefix-$id.jsonl")
+        val file = resultFile ?: File(Scratch.ensure(scratch()), "$prefix-$id.jsonl")
         val job = BgJob(id, title, System.currentTimeMillis(), resultFile = file.path, endsMs = endsMs)
         _jobs.update { (it + job).takeLast(50) }
         val h = object : Handle {
@@ -70,7 +72,11 @@ class JobManager(private val scope: CoroutineScope, private val scratch: () -> F
         return job
     }
 
-    fun cancel(id: Int): Boolean = running[id]?.let { it.cancel(); true } ?: false
+    fun cancel(id: Int): Boolean = running[id]?.let { stoppedByUser += id; it.cancel(); true } ?: false
+
+    /** Ausdrücklich gestoppte Jobs (job_cancel / Oberfläche) – im Unterschied zum Abbruch beim Beenden der App. */
+    private val stoppedByUser = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    fun stoppedByUser(id: Int): Boolean = id in stoppedByUser
 
     /** Wartet bis zu [timeoutMs], bis der Job nicht mehr läuft; liefert den aktuellen Stand. */
     suspend fun await(id: Int, timeoutMs: Long): BgJob? {

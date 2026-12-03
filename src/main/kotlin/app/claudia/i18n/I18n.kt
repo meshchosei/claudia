@@ -337,6 +337,7 @@ object I18n {
         "Passwort mit mindestens 8 Zeichen nötig" to "Password with at least 8 characters required",
         "Release öffnen" to "Open release",
         "SETUP UMZIEHEN" to "MOVE SETUP",
+        "{0} MCP-Beobachtung(en) nach dem Neustart fortgesetzt" to "{0} MCP watch(es) resumed after restart",
         "Modell „{0}“ gibt es bei mehreren Anbietern – bitte mit key wählen" to "Model “{0}” exists at several providers – please choose by key",
         "Klon {0}: Keys übertragen: {1} · aktive Anbieter: {2} · aktives Modell: {3}" to "Clone {0}: keys transferred: {1} · active providers: {2} · active model: {3}",
         "Klon {0}: Übernahme abgelehnt – schreibgeschützt (--no-auth/headless_admin=off) oder keine Freigabe am Gerät" to "Clone {0}: transfer refused – read-only (--no-auth/headless_admin=off) or not approved on the device",
