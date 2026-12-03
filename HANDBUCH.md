@@ -197,8 +197,11 @@ Fest und nicht belegbar:
 | `Esc` | zuerst das oberste Overlay schließen (Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |
 | `Strg+Enter` | Nachricht senden |
 | `Bild↑` / `Bild↓` | Gespräch seitenweise scrollen |
-| `Pos1` / `Ende` | an den Anfang / das Ende des Gesprächs (bei leerem Eingabefeld, sonst mit `Strg`) |
-| `↑` / `↓` | Gespräch zeilenweise scrollen (bei leerem Eingabefeld) |
+| `Pos1` / `Ende` | an den Anfang / das Ende des Gesprächs (Fokus im Verlauf oder leeres Eingabefeld, sonst mit `Strg`) |
+| `↑` / `↓` | Gespräch zeilenweise scrollen (Fokus im Verlauf – ein Klick hinein genügt – oder leeres Eingabefeld) |
+
+Während einer Antwort scrollt das Gespräch automatisch mit. Wer nach oben scrollt, um etwas nachzulesen, wird nicht
+zurückgerissen; sobald die Ansicht wieder ganz unten steht (Maus, `Bild↓`, `Ende`), scrollt sie wieder mit.
 | `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
 | `Strg+S` | Editor: speichern |
 | `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
@@ -367,7 +370,7 @@ Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": �
 |---|---|
 | `list_dir`, `read_file`, `search_files` | Dateien ansehen und durchsuchen |
 | `write_file`, `edit_file` | Dateien anlegen bzw. gezielt ändern (mit Freigabe-Regeln) |
-| `run_shell` | lokale Befehle ausführen (lesende direkt, andere nach Regeln aus Kapitel 13) |
+| `run_shell` | lokale Befehle ausführen (lesende direkt, andere nach Regeln aus Kapitel 13; Zeitlimit 5 Minuten) |
 | `git_status`, `git_diff`, `git_log` | Git lesen |
 | `fetch_url` | öffentliche Web-Seiten, Dokus und GitHub-Dateien als Lesetext (Kapitel 11) |
 | `mcp_list_tools`, `mcp_call` | Werkzeuge externer MCP-Server auflisten und aufrufen |
@@ -414,7 +417,9 @@ Gespräch, GitHub-Seiten:
    kompakt im System-Prompt. Die Schwester pflegt sie mit `remember_fact(scope, fact)` (`project`/`global`) und
    `forget_fact(query)`; von Hand über „Einstellungen → Klone & Gedächtnis“ im großen Editor.
 2. **Gleitendes Kontextfenster:** Ans Modell gehen die letzten 8 Nachrichten im Volltext; frühere Aufträge werden ohne
-   zusätzlichen LLM-Aufruf zu höchstens 5 Zeilen verdichtet.
+   zusätzlichen LLM-Aufruf zu höchstens 5 Zeilen verdichtet. Bei langen Werkzeug-Ketten bleiben im laufenden Auftrag nur
+   die letzten 2 Werkzeug-Ergebnisse vollständig; ältere werden auf die wichtigsten Zeilen gekürzt (Anfang, Fehler-/Warn-
+   und Ergebniszeilen, Ende; höchstens 1 500 Zeichen) – das Modell bleibt auch nach vielen Bau-/Test-Runden schnell.
 3. **Sitzungsarchiv:** abgeschlossene Sitzungen als JSON-Lines unter `~/.local/share/claudia/history/` (0600, geschwärzt,
    höchstens 500); `search_history(query)` sucht darin.
 
@@ -460,6 +465,13 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
 - `run_shell`: Befehle, die Schlüssel-/Token-Dateien ansprechen, fragen immer kritisch nach – auch rein lesende wie `cat`,
   `grep`, `head`. Relative `../`-Pfade, die aus Arbeitsordner und `~` herausführen, gelten wie absolute Systempfade.
+- `run_shell` mit Automatik: verkettete Befehle (`&&`), `git` (add, commit, push, pull …) und `gh` laufen ohne Dialog.
+  Commit-Nachrichten und PR-Texte (`-m`, `--message`, `--title`, `--body`, `--notes`, auch `"$(cat <<'EOF' … EOF)"`) zählen
+  als Text, nicht als Befehl – ein Wort wie `sudo`, `.env` oder `/etc` darin löst keinen Dialog und keine Sperre aus.
+  `git push --force`, `git reset --hard` und `git clean -f` fragen weiter; ein `-f` eines späteren Befehls in derselben
+  Kette (z. B. `gh pr create -f`) gilt nicht als Force-Push.
+- Zeitlimit je `run_shell`-Aufruf: **300 s** (5 Minuten), danach wird der Befehl samt Kindprozessen beendet – genug für
+  Gradle-, Test- und Firmware-Builds; noch längere Läufe im Hintergrund starten (`nohup … &`) und das Log lesen.
 - Web-Abfragen (Seiten, APIs, Wetter) laufen über `fetch_url`, nicht über `curl`/`wget`: `fetch_url` sperrt lokale und
   private Adressen sowie Cloud-Metadaten (`169.254.169.254`, auch über NAT64/6to4-IPv6), auch nach Weiterleitungen.
 - Der eingehende MCP-Server nimmt nur Anfragen mit Bearer-Token an (Vergleich in konstanter Zeit), weist fremde Origins
@@ -661,12 +673,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.1_amd64.deb` bzw. `claudia-headless_0.9.1_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.2_amd64.deb` bzw. `claudia-headless_0.9.2_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.1_amd64.deb
+sudo dpkg -i claudia-headless_0.9.2_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -755,7 +767,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.1_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.2_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

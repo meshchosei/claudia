@@ -28,7 +28,9 @@ object CommandSafety {
     fun classify(command: String): Level {
         val c = command.trim()
         if (c.isEmpty()) return Level.WRITE
-        if (FORBIDDEN.any { it.containsMatchIn(c) }) return Level.FORBIDDEN
+        // Commit-/PR-Texte (git/gh -m, --body …) sind Daten: „verhindert rm -rf /“ in einer Nachricht sperrt nichts
+        val data = AutoAllow.messageArgsBlanked(c)
+        if (FORBIDDEN.any { it.containsMatchIn(data) }) return Level.FORBIDDEN
         if (Regex("""(^|[^<>&|])>{1,2}|&>|;|&&|\|\||(?<![|&])&(?!&)|\$\(|`|\btee\b""").containsMatchIn(c.replace(Regex("""2>&1"""), ""))) return Level.WRITE
         if (c.startsWith("sudo ") || c.contains(" sudo ")) return Level.WRITE
         val segments = c.split('|').map { it.trim() }

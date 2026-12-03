@@ -44,7 +44,7 @@ class RunShellTool(private val runner: ProcessRunner,
                    private val home: File = File(System.getProperty("user.home"))) : Tool {
     override val name = "run_shell"
     override val description = "Führt einen Shell-Befehl (bash -c) im Arbeitsordner aus. Lesende Befehle laufen direkt; Bauen, Testen und Arbeiten im Arbeitsordner meist auch " +
-        "(je nach Einstellung). sudo/Root, Systempfade, destruktive Befehle (rm -r, dd, mkfs …) und Fernzugriff nur nach Bestätigung des Nutzers. Zeitlimit 60 s."
+        "(je nach Einstellung). sudo/Root, Systempfade, destruktive Befehle (rm -r, dd, mkfs …) und Fernzugriff nur nach Bestätigung des Nutzers. Zeitlimit $TIMEOUT_SEC s (reicht für Gradle-/Firmware-Builds)."
     override val parameters = params("command" to str("Befehl, z. B. „ls -la“ oder „./gradlew test“"), required = listOf("command"))
     override fun confirmation(args: JSONObject): ConfirmRequest? {
         val c = args.getString("command")
@@ -64,9 +64,14 @@ class RunShellTool(private val runner: ProcessRunner,
             CommandSafety.Level.FORBIDDEN -> throw Forbidden("Gesperrter Befehl (zerstörerisch): $c")
         }
     }
+
+    companion object {
+        /** Zeitlimit je `run_shell`-Aufruf: 5 Minuten – lange Gradle-, Firmware- und Test-Läufe brechen nicht mittendrin ab. */
+        const val TIMEOUT_SEC = 300L
+    }
     override suspend fun run(args: JSONObject): ToolOutput {
-        val r = runner.run(listOf("bash", "-c", args.getString("command")))
-        val head = if (r.timedOut) "Abgebrochen nach 60 s" else "Exit-Code ${r.exit}"
+        val r = runner.run(listOf("bash", "-c", args.getString("command")), timeoutSec = TIMEOUT_SEC)
+        val head = if (r.timedOut) "Abgebrochen nach $TIMEOUT_SEC s" else "Exit-Code ${r.exit}"
         // Keys/Tokens in der Ausgabe (z. B. aus env/printenv) gehen nie im Klartext ans Modell
         return ToolOutput(clip("$head\n${app.claudia.core.Redact.text(r.output)}"), isError = r.exit != 0)
     }

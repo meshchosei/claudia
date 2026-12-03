@@ -1,4 +1,4 @@
-# CLAUDiA v0.9.1
+# CLAUDiA v0.9.2
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.9.1_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.9.2_amd64.deb      # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -34,7 +34,7 @@ Der Build warnt, wenn eine gebündelte Bibliothek eine neuere glibc als 2.31 ver
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.1`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.2`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -165,7 +165,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.9.1_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_0.9.2_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -196,7 +196,7 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
 | `Esc` | oberstes Overlay schließen – sonst laufende Generierung abbrechen |
-| `Bild↑`/`Bild↓`, `Pos1`/`Ende`, `↑`/`↓` | Gespräch scrollen (Pfeile und Pos1/Ende bei leerem Eingabefeld) |
+| `Bild↑`/`Bild↓`, `Pos1`/`Ende`, `↑`/`↓` | Gespräch scrollen (Pfeile und Pos1/Ende mit Fokus im Verlauf oder bei leerem Eingabefeld); während einer Antwort scrollt der Verlauf mit, solange er ganz unten steht |
 | `Strg+Enter` | senden |
 | `Strg+S`, `Strg+Z`, `Strg+Y` | Editor: speichern, rückgängig, wiederholen |
 
@@ -334,7 +334,8 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
    CLAUDiA pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
    Beide Dateien lassen sich über „Einstellungen → Klone & Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
 2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
-   vollständig (ältere Werkzeug-Ergebnisse darin als Einzeiler); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
+   vollständig (ältere Werkzeug-Ergebnisse außerhalb des Fensters als Einzeiler, nur die letzten 2 im Volltext, die übrigen
+   auf die wichtigsten Zeilen gekürzt); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
    einer Zusammenfassung von höchstens 5 Zeilen verdichtet.
 3. **Sitzungsarchiv:** Abgeschlossene Sitzungen („Neu“ bzw. Beenden) landen als JSON-Lines unter
    `~/.local/share/claudia/history/` (0600, Geheimnisse geschwärzt, höchstens 500 Sitzungen). Das lesende Werkzeug
@@ -386,7 +387,7 @@ Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Kl
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.1`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.2`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 

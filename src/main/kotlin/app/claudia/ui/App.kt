@@ -33,6 +33,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
@@ -520,29 +525,46 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val chatFrom by app.chatFrom.collectAsState()
     // Nur das aktuelle Gespräch (ab Start bzw. letztem „Neu“); der vollständige Verlauf bleibt für MCP erhalten
     // Externe Hinweise (post_claudia_review) erscheinen hier als ruhige Zeile (Details in der rechten Leiste)
-    val shown = events.filter { it.seq >= chatFrom }
+    // als unveränderliches Paket gemerkt: die Nachrichtenliste ([ChatMessages]) wird nur neu aufgebaut, wenn sich wirklich
+    // Nachrichten ändern – nicht bei jedem Tastendruck im Eingabefeld, nicht beim Kopier-Häkchen, nicht bei busy/Ticker
+    val items = remember(events, chatFrom) { ChatItems(events.filter { it.seq >= chatFrom }) }
+    val shown = items.list
     val started = shown.any { it.kind == HistoryEvent.Kind.PROMPT }
-    // neue Nachricht → ans Ende; erst nach dem nächsten Frame ist die neue Höhe (maxValue) bekannt
-    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) { androidx.compose.runtime.withFrameNanos { }; list.animateScrollTo(list.maxValue) } }
+    // Mitscrollen: solange der Nutzer unten ist, folgt der Verlauf neuen Nachrichten und wachsenden Antworten. Scrollt er
+    // selbst nach oben, bleibt die Ansicht stehen; ist er wieder ganz unten (Maus, Bild↓, Ende), greift das Mitscrollen erneut.
+    // Nur echte Positionsänderungen zählen – wächst nur der Inhalt (maxValue), bleibt der Zustand.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.value }.collect { v -> follow = atChatBottom(v, list.maxValue) } }
+    LaunchedEffect(list) {
+        androidx.compose.runtime.snapshotFlow { list.maxValue }.collect { max -> if (follow && max != Int.MAX_VALUE && list.value < max) list.scrollTo(max) }
+    }
+    // eigene neue Nachricht → immer ans Ende und wieder mitscrollen
+    val lastPrompt = shown.lastOrNull { it.kind == HistoryEvent.Kind.PROMPT }?.seq
+    LaunchedEffect(lastPrompt) {
+        if (lastPrompt != null) { follow = true; androidx.compose.runtime.withFrameNanos { }; if (list.maxValue != Int.MAX_VALUE) list.scrollTo(list.maxValue) }
+    }
     val scroller = rememberCoroutineScope()
     val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val chatFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     val focusTick by app.focusInput.collectAsState()
     LaunchedEffect(focusTick) { if (focusTick > 0) runCatching { inputFocus.requestFocus() } }
     /**
-     * Tastatur-Scrollen in der Nachrichtenliste: Bild↑/Bild↓ immer, Pos1/Ende mit Strg oder bei leerem Eingabefeld,
-     * ↑/↓ bei leerem Eingabefeld (sonst bewegen sie den Cursor im Text).
+     * Tastatur-Scrollen im Gesprächsverlauf: Bild↑/Bild↓ immer; ↑/↓ und Pos1/Ende, wenn der Fokus im Verlauf liegt oder
+     * das Eingabefeld leer ist (sonst bewegen sie den Cursor im Text – dort Pos1/Ende mit Strg).
      */
     fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || !started || e.isAltPressed) return false
-        val empty = input.isEmpty()
+        val free = !inputFocused || input.isEmpty()
         val page = (list.viewportSize * 0.85f).coerceAtLeast(120f)
         val step: (suspend () -> Unit)? = when {
             e.key == Key.PageUp -> { { list.animateScrollBy(-page) } }
             e.key == Key.PageDown -> { { list.animateScrollBy(page) } }
-            e.key == Key.MoveHome && (empty || e.isCtrlPressed) -> { { list.scrollTo(0) } }
-            e.key == Key.MoveEnd && (empty || e.isCtrlPressed) -> { { list.scrollTo(list.maxValue) } }
-            e.key == Key.DirectionUp && empty && !e.isCtrlPressed -> { { list.animateScrollBy(-CHAT_LINE_PX) } }
-            e.key == Key.DirectionDown && empty && !e.isCtrlPressed -> { { list.animateScrollBy(CHAT_LINE_PX) } }
+            e.key == Key.MoveHome && (free || e.isCtrlPressed) -> { { list.scrollTo(0) } }
+            e.key == Key.MoveEnd && (free || e.isCtrlPressed) -> { { list.scrollTo(list.maxValue) } }
+            // ↑/↓ ohne Animation: bei gehaltener Taste (Wiederholung) gleichmäßig statt ruckelnd abgebrochener Animationen
+            e.key == Key.DirectionUp && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(-CHAT_LINE_PX) } }
+            e.key == Key.DirectionDown && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(CHAT_LINE_PX) } }
             else -> null
         }
         step?.let { scroller.launch { it() } }
@@ -602,12 +624,12 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // (Sicherheitsnetz zusätzlich zur durchgehenden Maus-Auswahl)
             CopyContextMenu(onCopied = { copied.fire() }, extra = listOf(androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })) {
                 // eine durchgehende Auswahl über mehrere Nachrichten hinweg
-                SelectionContainer {
-                    Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
-                        .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shown.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e) { copied.fire() } } }
-                    }
-                }
+                // Klick in den Verlauf (auch neben den Text) holt den Tastatur-Fokus dorthin → ↑/↓/Pos1/Ende scrollen den Verlauf
+                val onCopied = remember(copied) { { copied.fire() } }
+                Box(Modifier.fillMaxSize().focusRequester(chatFocus).focusable().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) runCatching { chatFocus.requestFocus() } } }
+                }) { ChatMessages(items, list, onCopied) }
             }
             // gut sichtbarer, greifbarer Scrollbalken rechts an der Nachrichtenliste
             androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(list),
@@ -628,7 +650,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
             Box(Modifier.weight(1f)) {
                 // startet einzeilig (40 dp) und wächst bei mehrzeiligem Text bis 180 dp nach oben mit
-                CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).focusRequester(inputFocus).semantics { contentDescription = CHAT_INPUT }
+                CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).focusRequester(inputFocus)
+                    .onFocusChanged { inputFocused = it.isFocused }.semantics { contentDescription = CHAT_INPUT }
                     .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
                     textStyle = LocalTextStyle.current.copy(fontSize = 14.sp), shape = Square, colors = fieldColors())
                 if (input.isEmpty()) Text(tr(INPUT_HINT), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
@@ -645,6 +668,29 @@ const val COPY_ALL = "Gesamten Chat kopieren"
 const val CHAT_SCROLLBAR = "Bildlaufleiste Gespräch"
 val CHAT_SCROLLBAR_WIDTH = 12.dp
 const val CHAT_LINE_PX = 60f
+/** Toleranz (px), ab der der Verlauf als „ganz unten“ gilt (Mitscrollen an). */
+const val CHAT_FOLLOW_SLACK_PX = 24
+
+/** Steht der Verlauf (praktisch) am Ende? Dann folgt er neuen Nachrichten. */
+fun atChatBottom(value: Int, max: Int): Boolean = max == Int.MAX_VALUE || value >= max - CHAT_FOLLOW_SLACK_PX
+
+/** Unveränderliche Nachrichten-Liste: Compose überspringt [ChatMessages], solange sie gleich bleibt. */
+@androidx.compose.runtime.Immutable
+data class ChatItems(val list: List<HistoryEvent>)
+
+/**
+ * Alle Nachrichten in EINEM SelectionContainer (durchgehende Maus-Auswahl). Eigene, überspringbare Komponente mit stabilen
+ * Parametern: Tastendrücke im Eingabefeld, Ticker, Kopier-Häkchen & Co. setzen die (lange) Liste nicht neu zusammen.
+ */
+@Composable
+private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.ScrollState, onCopied: () -> Unit) {
+    SelectionContainer {
+        Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
+            .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied) } }
+        }
+    }
+}
 const val CHAT_LIST = "Nachrichtenliste"
 const val EXPAND_OUTPUT = "Ausgabe aufklappen "
 const val CHAT_PANE = "Gespräch"

@@ -11,17 +11,32 @@ import org.json.JSONObject
  *    (tool_calls ↔ tool-Antworten), ältere Werkzeug-Ergebnisse darin werden zu kompakten Einzeilern;
  *  - frühere Aufträge außerhalb des Fensters werden zu einer knappen Zusammenfassung (höchstens [summaryLines] Zeilen)
  *    als System-Nachricht verdichtet – ohne zusätzlichen LLM-Aufruf;
- *  - Werkzeug-Ergebnisse früherer Aufträge werden auch im Fenster zu Einzeilern.
+ *  - Werkzeug-Ergebnisse früherer Aufträge werden auch im Fenster zu Einzeilern;
+ *  - lange Werkzeug-Ketten: im laufenden Auftrag bleiben nur die letzten [KEEP_FULL_TOOLS] Ergebnisse im Volltext, ältere
+ *    (auch im Fenster) werden auf ihre wichtigsten Zeilen gekürzt ([digest]: Anfang, Fehler-/Warnzeilen, Ende) – so bleibt
+ *    die Anfrage klein und das Modell schnell, auch nach vielen Bau-/Test-Runden.
  */
 object ContextWindow {
     const val WINDOW = 8
     const val SUMMARY_LINES = 5
     const val ONE_LINER = 160
+    /** So viele jüngste Werkzeug-Ergebnisse des laufenden Auftrags bleiben im Volltext. */
+    const val KEEP_FULL_TOOLS = 2
+    /** Obergrenze (Zeichen) für ein auf die wichtigsten Zeilen gekürztes Werkzeug-Ergebnis. */
+    const val DIGEST_MAX = 1500
+    const val DIGEST_HEAD_LINES = 4
+    const val DIGEST_TAIL_LINES = 6
+    const val DIGEST_KEY_LINES = 12
     const val SUMMARY_HEAD = "ZUSAMMENFASSUNG FRÜHERER GESPRÄCHSTEILE (verdichtet; Details bei Bedarf mit search_history nachschlagen):"
 
     fun build(conversation: List<JSONObject>, window: Int = WINDOW, summaryLines: Int = SUMMARY_LINES): List<JSONObject> {
-        if (conversation.size <= window) return conversation
         val lastUser = conversation.indexOfLast { it.optString("role") == "user" }.coerceAtLeast(0)
+        // Werkzeug-Ergebnisse des laufenden Auftrags, die nicht zu den jüngsten gehören → wichtigste Zeilen
+        val taskTools = (lastUser until conversation.size).filter { conversation[it].optString("role") == "tool" }
+        val digestIdx = taskTools.dropLast(KEEP_FULL_TOOLS).toSet()
+        fun compact(m: JSONObject, idx: Int): JSONObject =
+            if (idx in digestIdx) digest(m.optString("content")).let { d -> if (d == m.optString("content")) m else JSONObject(m.toString()).put("content", d) } else m
+        if (conversation.size <= window) return if (digestIdx.isEmpty()) conversation else conversation.mapIndexed { i, m -> compact(m, i) }
         val windowStart = (conversation.size - window).coerceAtLeast(0)
         val out = mutableListOf<JSONObject>()
 
@@ -35,7 +50,7 @@ object ContextWindow {
         // Laufender Auftrag: Struktur bleibt, Werkzeug-Ergebnisse außerhalb des Fensters → Einzeiler
         conversation.subList(lastUser, conversation.size).forEachIndexed { i, m ->
             val idx = lastUser + i
-            out += if (m.optString("role") == "tool" && idx < windowStart) JSONObject(m.toString()).put("content", oneLiner(m.optString("content"))) else m
+            out += if (m.optString("role") == "tool" && idx < windowStart) JSONObject(m.toString()).put("content", oneLiner(m.optString("content"))) else compact(m, idx)
         }
         return out
     }
@@ -89,6 +104,32 @@ object ContextWindow {
         val older = turns.dropLast(lines - 1)
         val head = "- (${older.size} ältere Aufträge: " + older.joinToString("; ") { clip(it.ask, 30) }.let { clip(it, 200) } + ")"
         return (listOf(head) + rendered.takeLast(lines - 1)).joinToString("\n")
+    }
+
+    private val KEY_LINE = Regex("""(?i)\b(error|errors|fehler|failed|failure|fail|fatal|\w*exception|warning|warnung|panic|denied|not found|undefined|unresolved|BUILD (SUCCESSFUL|FAILED)|tests? (passed|failed)|exit[- ]code)\b|^e: |^w: |^\s*at .*\(.*:\d+\)|:\d+(:\d+)?: """)
+
+    /**
+     * Werkzeug-Ergebnis auf die wichtigsten Zeilen gekürzt: die ersten [DIGEST_HEAD_LINES] Zeilen (z. B. „Exit-Code 1“),
+     * Fehler-, Warn- und Ergebniszeilen (höchstens [DIGEST_KEY_LINES]) und die letzten [DIGEST_TAIL_LINES] Zeilen, gesamt
+     * höchstens [DIGEST_MAX] Zeichen. Kurze Ergebnisse bleiben unverändert.
+     */
+    fun digest(s: String): String {
+        if (s.length <= DIGEST_MAX) return s
+        val lines = s.lines()
+        val keep = sortedSetOf<Int>()
+        (0 until minOf(DIGEST_HEAD_LINES, lines.size)).forEach { keep += it }
+        lines.indices.filter { it !in keep && KEY_LINE.containsMatchIn(lines[it]) }.take(DIGEST_KEY_LINES).forEach { keep += it }
+        (maxOf(0, lines.size - DIGEST_TAIL_LINES) until lines.size).forEach { keep += it }
+        val out = StringBuilder()
+        var prev = -1
+        for (i in keep) {
+            if (i > prev + 1) out.append("  … (${i - prev - 1} Zeilen ausgelassen)\n")
+            out.append(lines[i].let { if (it.length > 300) it.take(299) + "…" else it }).append('\n')
+            prev = i
+        }
+        val body = out.toString().trimEnd()
+        val head = "[gekürzt auf die wichtigsten Zeilen – ${lines.size} Zeilen, ${s.length} Zeichen]\n"
+        return head + if (body.length + head.length <= DIGEST_MAX) body else body.take(DIGEST_MAX - head.length - 1) + "…"
     }
 
     /** Werkzeug-Ergebnis als kompakter Einzeiler (Fehler bleiben erkennbar). */
