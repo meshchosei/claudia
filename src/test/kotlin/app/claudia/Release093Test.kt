@@ -42,7 +42,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** v0.9.3: Chat-Tabs – parallele, unabhängige Sitzungen (Verlauf, Modell, Arbeitsordner, Lauf), Status, Wiederherstellung. */
+/** v0.9.4: Chat-Tabs – parallele, unabhängige Sitzungen (Verlauf, Modell, Arbeitsordner, Lauf), Status, Wiederherstellung. */
 class Release093Test {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -212,7 +212,7 @@ class Release093Test {
         waitForIdle()
         onNodeWithContentDescription(TAB_PREFIX + "Chat").assertIsSelected()
         onNodeWithContentDescription(TAB_CLOSE + "Chat").assertDoesNotExist()          // × erst ab 2 Tabs
-        onNodeWithContentDescription(TAB_STATUS + "IDLE", useUnmergedTree = true).assertExists()
+        onNodeWithContentDescription(TAB_STATUS + "IDLE", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Nachricht im ersten Tab", useUnmergedTree = true).assertExists()
 
         onNodeWithContentDescription(TAB_NEW).performClick(); waitForIdle()
@@ -242,7 +242,7 @@ class Release093Test {
     }
 
     @Test fun versionIs093() {
-        assertEquals("0.9.3", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.3\""))
+        assertEquals("0.9.5", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.5\""))
     }
 }

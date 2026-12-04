@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.5 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -482,7 +482,7 @@ CLAUDiA fragt selbst, wenn eine Aktion eine Freigabe braucht – die Schwester s
   `secure_clones.json` und `remotes.json` sind nur für dich lesbar (0600).
 - `run_shell`: Befehle, die Schlüssel-/Token-Dateien ansprechen, fragen immer kritisch nach – auch rein lesende wie `cat`,
   `grep`, `head`. Relative `../`-Pfade, die aus Arbeitsordner und `~` herausführen, gelten wie absolute Systempfade.
-- `run_shell` mit Automatik (seit 0.9.3): Rückfragen nur noch bei echten System-Gefahren (rote Zeile oben). Früher fragte
+- `run_shell` mit Automatik (seit 0.9.4): Rückfragen nur noch bei echten System-Gefahren (rote Zeile oben). Früher fragte
   jede bloße *Erwähnung* eines Systempfads kritisch nach – auch reines Lesen wie `JAVA_HOME=/usr/lib/jvm/… ./gradlew build`
   oder `esptool.py --port /dev/ttyUSB0 …` –, und kritische Rückfragen sind nie „für diese Aufgabe“ freigebbar; deshalb kam
   bei jedem Folgeaufruf erneut ein Dialog. Jetzt zählen nur echte Schreibziele. Commit-Nachrichten und PR-Texte (`-m`,
@@ -692,12 +692,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.3_amd64.deb` bzw. `claudia-headless_0.9.3_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.5_amd64.deb` bzw. `claudia-headless_0.9.5_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.3_amd64.deb
+sudo dpkg -i claudia-headless_0.9.5_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -787,7 +787,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.3_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.5_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

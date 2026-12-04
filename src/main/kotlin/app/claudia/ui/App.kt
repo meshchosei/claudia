@@ -177,8 +177,7 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         TopBar(app)
         // Feine 2-dp-Bauhaus-Akzentlinie unter der ruhigen Kopfleiste
         Box(Modifier.fillMaxWidth().height(TOP_BAR_LINE).background(b.accent).semantics { contentDescription = TOP_BAR_ACCENT })
-        ChatTabBar(app)
-        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, bottom = 14.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
             val editing by app.editing.collectAsState()
             val settings by app.settings.collectAsState()
@@ -231,25 +230,28 @@ fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean {
  * grün = neu fertig), Titel (Doppelklick = umbenennen), × ab 2 Tabs; rechts „+“ für einen neuen Tab.
  */
 @Composable
-private fun ChatTabBar(app: Claudia) {
+private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val tabs by app.sessions.collectAsState()
     val active by app.activeTab.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp).height(TAB_HEIGHT).semantics { contentDescription = TAB_BAR },
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.semantics { contentDescription = TAB_BAR }, verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            tabs.forEach { s -> androidx.compose.runtime.key(s.id) { ChatTab(app, s, s === active, closable = tabs.size > 1) } }
+            tabs.forEachIndexed { idx, s ->
+                androidx.compose.runtime.key(s.id) {
+                    val label = if (idx == 0) tr("GESPRÄCH") else "${tr("GESPRÄCH")} ${idx + 1}"
+                    ChatTab(app, s, s === active, closable = tabs.size > 1, fallbackTitle = label)
+                }
+            }
         }
         Spacer(Modifier.width(4.dp))
         SmallIcon(Icons.Filled.Add, tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)", b.muted, id = TAB_NEW) { app.newTab(); app.requestInputFocus() }
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(b.line.copy(alpha = 0.6f)))
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: Boolean) {
+private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: Boolean, fallbackTitle: String = tr("GESPRÄCH")) {
     val b = LocalBauhaus.current
     val title by s.title.collectAsState()
     val busy by s.busy.collectAsState()
@@ -260,15 +262,18 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
     // Schließen eines arbeitenden Tabs braucht einen zweiten Klick (bricht den Auftrag ab)
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(armed) { if (armed) { kotlinx.coroutines.delay(3000); armed = false } }
-    Column(Modifier.width(IntrinsicSize.Max)) {
-        Row(Modifier.height(TAB_HEIGHT - 2.dp).background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+    val activeBg = if (selected && closable) b.blue.copy(alpha = 0.16f) else Color.Transparent
+    Column(if (closable) Modifier.width(156.dp) else Modifier.width(IntrinsicSize.Max)) {
+        Row(Modifier.fillMaxWidth().height(TAB_HEIGHT).background(activeBg)
             .semantics { contentDescription = TAB_PREFIX + title; this.selected = selected }
             .combinedClickable(onClick = { app.selectTab(s.id) }, onDoubleClick = { app.selectTab(s.id); renaming = true })
-            .padding(start = 8.dp, end = if (closable) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TabStatusMark(status)
-            Spacer(Modifier.width(7.dp))
+            .padding(start = 10.dp, end = if (closable) 4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (status != ChatSession.Status.IDLE) {
+                TabStatusMark(status)
+                Spacer(Modifier.width(7.dp))
+            }
             if (renaming) TabRenameField(title, onDone = { t -> if (t != null) app.renameTab(s.id, t); renaming = false })
-            else Text(title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp),
+            else Text(if (title == "Chat" || title.startsWith("Chat ")) fallbackTitle else title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = closable),
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 color = if (selected) MaterialTheme.colorScheme.onSurface else b.muted)
             if (closable) {
@@ -279,7 +284,7 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) b.accent else Color.Transparent))
+
     }
 }
 
@@ -303,7 +308,7 @@ private fun TabStatusMark(status: ChatSession.Status) {
             ChatSession.Status.WORKING -> Modifier.alpha(pulse).background(b.blue)
             ChatSession.Status.WAITING -> Modifier.background(b.yellow)
             ChatSession.Status.DONE -> Modifier.background(b.green)
-            ChatSession.Status.IDLE -> Modifier.border(1.dp, b.line)
+            ChatSession.Status.IDLE -> Modifier
         }))
     }
 }
@@ -730,8 +735,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         val fg = MaterialTheme.colorScheme.onSurface
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics { contentDescription = CARD_BAR + "GESPRÄCH" }, verticalAlignment = Alignment.CenterVertically) {
           Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(b.accent))
-          Row(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("GESPRÄCH"), color = fg, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+          Row(Modifier.weight(1f).padding(start = 6.dp, end = 6.dp, top = 0.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            ChatTabsInline(app, Modifier.weight(1f))
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
             // „Gesamten Chat kopieren“: dezentes Icon (Tooltip) direkt neben dem Chat-Leeren-Icon
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
