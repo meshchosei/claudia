@@ -962,6 +962,23 @@ object I18n {
         "optional" to "optional",
         "Token fehlt oder falsch" to "Token missing or wrong",
         "Teste…" to "Testing…",
+        "Lokal-Router" to "Local router",
+        "AUTO-AUSWAHL" to "AUTO-SELECT",
+        "3 Stufen festlegen: Alltag · Coding · Eskalation" to "Set 3 tiers: Everyday · Coding · Escalation",
+        "{0} Stufen aktiv · wechselt automatisch" to "{0} tiers active · switches automatically",
+        "Lokal-Router bearbeiten" to "Edit local router",
+        "Lokal-Router löschen" to "Clear local router",
+        "— nicht gesetzt —" to "— not set —",
+        "LOKAL-ROUTER · 3 STUFEN" to "LOCAL ROUTER · 3 TIERS",
+        "CLAUDiA wählt je Schritt automatisch nach Aufgabe und Fehlerlage." to "CLAUDiA picks automatically per step by task and error state.",
+        "Alle 3 Stufen zurücksetzen" to "Reset all 3 tiers",
+        "Schließen ohne Speichern" to "Close without saving",
+        "Alltag & Recherche" to "Everyday & research",
+        "Normale Fragen, Websuche, Text und einfache Befehle" to "Regular questions, web search, text and simple commands",
+        "Coding & Tests" to "Coding & tests",
+        "Code bearbeiten, Build- und Testbefehle" to "Editing code, build and test commands",
+        "Eskalation & Fallback" to "Escalation & fallback",
+        "Build/Test 2× fehlgeschlagen oder Rate-Limit" to "Build/test failed 2× or rate-limited",
     )
 }
 

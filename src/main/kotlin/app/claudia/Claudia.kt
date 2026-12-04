@@ -414,10 +414,29 @@ class Claudia(
     val agent: AgentLoop get() = _active.value.agent
 
     /** Eigener Agent je Tab: gemeinsame Werkzeuge und Modelle, eigener Verlauf, eigene Freigaben und Aktivität. */
+    private val routerSlots = app.claudia.llm.LocalRouter.Slots(config)
+    private val _routerEnabled = MutableStateFlow(config["router_enabled"] == "true" && routerSlots.all().isNotEmpty())
+    val routerEnabled: StateFlow<Boolean> = _routerEnabled
+    fun routerSlot(slot: app.claudia.llm.RouterSlot): String? = routerSlots.get(slot)
+    fun saveRouterSlots(general: String?, coding: String?, escalation: String?) {
+        routerSlots.set(app.claudia.llm.RouterSlot.GENERAL, general)
+        routerSlots.set(app.claudia.llm.RouterSlot.CODING, coding)
+        routerSlots.set(app.claudia.llm.RouterSlot.ESCALATION, escalation)
+        val hasAny = routerSlots.all().isNotEmpty()
+        setRouterEnabled(hasAny)
+        if (hasAny) (general ?: coding ?: escalation)?.let(::resolveModel)?.let(::selectModel)
+    }
+    fun clearRouterSlots() { routerSlots.clear(); setRouterEnabled(false) }
+    fun setRouterEnabled(enabled: Boolean) {
+        val on = enabled && routerSlots.all().isNotEmpty()
+        _routerEnabled.value = on
+        config["router_enabled"] = on.toString()
+    }
     private fun attachAgent(s: ChatSession): ChatSession {
         s.agent = AgentLoop(llm, tools, { gate.confirm(it) }, s.history, ::systemPrompt, steps = { config.maxToolSteps },
             onActivity = { s.activity.value = it; s.lastProgressMs = System.currentTimeMillis() },
-            requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null })
+            requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null },
+            routed = { slot -> if (_routerEnabled.value) routerSlots.get(slot)?.let(::resolveModel) else null })
         return s
     }
     init { _sessions.value.forEach(::attachAgent); restoreTabs() }

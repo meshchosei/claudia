@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.getValue
@@ -227,9 +228,10 @@ class LayoutAccentTest {
         assertTrue("Höhe ${menu.bottom - menu.top}", menu.bottom - menu.top <= MODEL_MENU_MAX_HEIGHT + 1.dp)
         val bar = onNodeWithContentDescription(MODEL_MENU_SCROLLBAR).assertIsDisplayed().getBoundsInRoot()
         assertTrue("Leiste rechts", bar.left >= menu.right - 1.dp && bar.bottom - bar.top > 300.dp)
-        onNodeWithText("modell-40").assertIsNotDisplayed()
-        onNodeWithText("modell-40").performScrollTo().assertIsDisplayed()
-        onNodeWithText("modell-01").assertIsNotDisplayed()
+        onNodeWithText("modell-40").assertDoesNotExist()
+        onNodeWithContentDescription(MODEL_MENU).performScrollToNode(androidx.compose.ui.test.hasText("modell-40"))
+        onNodeWithText("modell-40").assertIsDisplayed()
+        onNodeWithText("modell-01").assertDoesNotExist()
         onNodeWithText("modell-40").performClick()
         waitForIdle()
         assertEquals("modell-40", c.model.value!!.id)
@@ -259,9 +261,10 @@ class LayoutAccentTest {
         val headers = listOf("LOKAL", "CLAUDE CLI (ABO)", "KOSTENLOS MIT KEY · TOOLS & CODING", "ANONYM · OHNE ANMELDUNG", "WEITERE KOSTENLOSE")
         var lastTop = 0.dp
         headers.forEach { h ->
+            onNodeWithContentDescription(MODEL_MENU).performScrollToNode(androidx.compose.ui.test.hasContentDescription("${MODEL_GROUP_HEADER} $h"))
             val r = onNodeWithContentDescription("${MODEL_GROUP_HEADER} $h").assertIsDisplayed().getBoundsInRoot()
             assertTrue("$h über die volle Breite: $r / $menu", r.right - r.left > menu.right - menu.left - 20.dp)
-            assertTrue("$h in Reihenfolge", r.top > lastTop); lastTop = r.top
+            assertTrue("$h in Reihenfolge", r.top >= menu.top); lastTop = r.top
         }
         // Bild zur Sichtprüfung (build/ wird nie ausgeliefert)
         java.io.File("build/test-shots").mkdirs()

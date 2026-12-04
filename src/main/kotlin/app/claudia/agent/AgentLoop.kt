@@ -33,7 +33,10 @@ class AgentLoop(
     private val onActivity: (String?) -> Unit = {},
     /** Zeitlimit je Modell-Anfrage (ms); null = das des Anbieters. Teilaufträge eines Klons setzen hier ein kurzes Limit. */
     private val requestTimeoutMs: () -> Long? = { null },
+    /** Lokal-Router: Modell für eine Stufe (null = nicht konfiguriert → gewähltes Modell bleibt). */
+    private val routed: ((app.claudia.llm.RouterSlot) -> LlmModel?)? = null,
 ) {
+    private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
     private val blockedCalls = HashMap<String, Int>()
 
@@ -99,14 +102,13 @@ class AgentLoop(
 
     suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList()): String {
         history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
-        taskGrants.clear(); blockedCalls.clear()
+        taskGrants.clear(); blockedCalls.clear(); signals.reset()
         conversation += Attachments.userMessage(prompt, attachments)
         attachments.filter { it.isImage }.takeIf { it.isNotEmpty() && !model.vision }?.let { imgs ->
             history.add(HistoryEvent.Kind.SYSTEM, tr("Bilder nicht übertragen: {0} kann keine Bilder verarbeiten – für Bilder ein Modell mit „Vision“ wählen ({1}).",
                 model.id, imgs.joinToString { it.name }))
         }
         onChange()
-        val schemas = if (model.tools) tools.schemas() else JSONArray()
         val limit = steps?.invoke()?.coerceAtLeast(1) ?: maxSteps
         try {
         repeat(limit) { step ->
@@ -114,10 +116,17 @@ class AgentLoop(
             onActivity("▸ " + tr("Denke nach") + " … (" + tr("Schritt {0}/{1}", step + 1, limit) + ")")
             val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
                 Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
-            val reply = completeWithin(model, msgs, schemas).let { r ->
+            val stepModel = routed?.invoke(app.claudia.llm.LocalRouter.choose(signals)) ?: model
+            val schemas = if (stepModel.tools) tools.schemas() else JSONArray()
+            val reply = try { completeWithin(stepModel, msgs, schemas) } catch (e: app.claudia.llm.LlmException) {
+                val esc = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)
+                if (e.status != 429 || esc == null || esc.key == stepModel.key) throw e
+                signals.rateLimited = true
+                completeWithin(esc, msgs, if (esc.tools) tools.schemas() else JSONArray())
+            }.let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
-                if (r.toolCalls.isNotEmpty() || model.cli) r
+                if (r.toolCalls.isNotEmpty() || stepModel.cli) r
                 else TextToolCalls.parse(r.content, tools.all.map { it.name }.toSet()).takeIf { it.isNotEmpty() }
                     ?.let { calls -> r.copy(toolCalls = calls) } ?: r
             }
@@ -139,6 +148,7 @@ class AgentLoop(
                 onActivity(activityText(call.name, call.arguments))
                 onChange()
                 val out = execute(call.name, call.arguments)
+                app.claudia.llm.LocalRouter.observe(signals, call.name, call.arguments, out)
                 // Schleifenbremse: derselbe Aufruf mit derselben Sperr-/Ablehnungsmeldung → nach 2 Versuchen klar abbrechen
                 if (out.isError && BLOCKED.any { out.text.startsWith(it) }) {
                     val sig = call.name + "\u0000" + call.arguments.toString() + "\u0000" + out.text

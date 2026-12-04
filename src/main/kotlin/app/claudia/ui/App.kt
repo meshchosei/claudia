@@ -1,5 +1,7 @@
 package app.claudia.ui
 
+import app.claudia.llm.RouterSlot
+
 import app.claudia.MAX_TABS
 import app.claudia.ShortcutAction
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -446,6 +448,8 @@ private fun TopBar(app: Claudia) {
     val down by app.down.collectAsState()
     val excluded by app.excluded.collectAsState()
     val open by app.modelMenu.collectAsState()
+    val routerOn by app.routerEnabled.collectAsState()
+    var routerDialog by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val menuScroll = rememberScrollState()
     // Koordinaten des aktiven Eintrags und des Menü-Sichtfensters → beim Öffnen dorthin scrollen
@@ -468,7 +472,7 @@ private fun TopBar(app: Claudia) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
-                Text(model?.let { "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
+                Text(model?.let { (if (routerOn) tr("Lokal-Router") + " → " else "") + "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
                     it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
                     ?: if (discovering) tr("Suche Modelle …") else tr("Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -485,30 +489,45 @@ private fun TopBar(app: Claudia) {
                       menuScroll.scrollTo((inContent - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue))
                   }
               }
-              Box(Modifier.heightIn(max = MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
-               Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = MODEL_MENU }) {
+              val lazyMenuState = androidx.compose.foundation.lazy.rememberLazyListState()
+              NoIntrinsics(Modifier.width(MODEL_MENU_MAX_WIDTH).height(MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
+               androidx.compose.foundation.lazy.LazyColumn(state = lazyMenuState, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH).heightIn(max = MODEL_MENU_MAX_HEIGHT).padding(end = 10.dp).semantics { contentDescription = MODEL_MENU }) {
                 val groups = ModelGroups(filterModels(models, query), down, excluded, first = model?.key)
-                groups.forEachIndexed { gi, (title, list) ->
-                    GroupHeader(tr(title), groupAccent(gi, b))
-                    list.forEach { m ->
-                        // Zweizeilig: 1. vollständiger Name (bricht weich um, nie abgeschnitten), 2. Anbieter · Zugang · alle Kennzeichen
-                        DropdownMenuItem(text = {
-                            Column(Modifier.padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }
-                                .let { mod -> if (m.key == model?.key) mod.onGloballyPositioned { c -> selectedCoords = c } else mod }) {
-                                Text(if (m.key in down) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (m.key in down) b.muted else Color.Unspecified, softWrap = true)
-                                ModelInfoRow(m)
-                            }
-                        }, onClick = { app.selectModel(m); app.setModelMenu(false); query = "" })
+                item(key = "router-top") {
+                    val cfg = RouterSlot.entries.mapNotNull { app.routerSlot(it) }
+                    GroupHeader(tr("AUTO-AUSWAHL"), b.blue)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        app.setModelMenu(false); query = ""
+                        if (cfg.isEmpty()) routerDialog = true
+                        else { app.setRouterEnabled(true); (app.routerSlot(RouterSlot.GENERAL) ?: cfg.first()).let { k -> models.firstOrNull { it.key == k } }?.let { app.selectModel(it) } }
+                    }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Lokal-Router"), fontSize = 13.sp, fontWeight = if (routerOn) FontWeight.Bold else FontWeight.SemiBold, color = if (routerOn) b.blue else MaterialTheme.colorScheme.onSurface)
+                            Text(if (cfg.isEmpty()) tr("3 Stufen festlegen: Alltag · Coding · Eskalation") else tr("{0} Stufen aktiv · wechselt automatisch", cfg.size), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        SmallIcon(Icons.Filled.Settings, tr("Lokal-Router bearbeiten"), b.muted) { app.setModelMenu(false); routerDialog = true }
+                        if (cfg.isNotEmpty()) { Spacer(Modifier.width(4.dp)); SmallIcon(Icons.Filled.DeleteSweep, tr("Lokal-Router löschen"), b.red) { app.clearRouterSlots() } }
                     }
                 }
-                if (models.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) })
-                else if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
+                groups.forEachIndexed { gi, (title, list) ->
+                    item(key = "g-$gi-$title") { GroupHeader(tr(title), groupAccent(gi, b)) }
+                    items(list.size, key = { idx -> "$title-${list[idx].key}" }) { idx ->
+                        val m = list[idx]
+                        DropdownMenuItem(text = {
+                            Column(Modifier.padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }) {
+                                Text(if (m.key in down) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (m.key == model?.key && !routerOn) FontWeight.Bold else FontWeight.Normal, color = if (m.key in down) b.muted else Color.Unspecified, softWrap = true)
+                                ModelInfoRow(m)
+                            }
+                        }, onClick = { app.setRouterEnabled(false); app.selectModel(m); app.setModelMenu(false); query = "" })
+                    }
+                }
+                if (models.isEmpty()) item(key = "empty") { DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) }) }
+                else if (groups.isEmpty()) item(key = "none") { Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
                }
-               Box(Modifier.matchParentSize()) {
+               Box(Modifier.fillMaxSize()) {
                    // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
                    NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
-                       androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(menuScroll),
+                       androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(lazyMenuState),
                            Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = MODEL_MENU_SCROLLBAR },
                            style = bauhausScrollbarStyle())
                    }
@@ -543,6 +562,7 @@ private fun TopBar(app: Claudia) {
         }
         val about by app.about.collectAsState()
         if (about) AboutDialog(app) { app.closeAbout() }
+        if (routerDialog) LocalRouterDialog(app, models) { routerDialog = false }
     }
 }
 
@@ -2589,4 +2609,51 @@ fun AboutDialog(app: Claudia, onClose: () -> Unit) {
                 NeutralButton(tr("Schließen"), Modifier.weight(1f).semantics { contentDescription = ABOUT_CLOSE }) { onClose() }
             }
         })
+}
+
+@Composable
+private fun LocalRouterDialog(app: Claudia, models: List<LlmModel>, onClose: () -> Unit) {
+    val b = LocalBauhaus.current
+    val notSet = tr("— nicht gesetzt —")
+    var gen by remember { mutableStateOf(app.routerSlot(RouterSlot.GENERAL).orEmpty()) }
+    var cod by remember { mutableStateOf(app.routerSlot(RouterSlot.CODING).orEmpty()) }
+    var esc by remember { mutableStateOf(app.routerSlot(RouterSlot.ESCALATION).orEmpty()) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(Modifier.widthIn(min = 420.dp, max = 560.dp).background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(tr("LOKAL-ROUTER · 3 STUFEN"), fontWeight = FontWeight.Black, fontSize = 14.sp, letterSpacing = 1.2.sp)
+            Text(tr("CLAUDiA wählt je Schritt automatisch nach Aufgabe und Fehlerlage."), fontSize = 12.sp, color = b.muted)
+            listOf(
+                Triple(RouterSlot.GENERAL, gen) { v: String -> gen = v },
+                Triple(RouterSlot.CODING, cod) { v: String -> cod = v },
+                Triple(RouterSlot.ESCALATION, esc) { v: String -> esc = v },
+            ).forEach { (slot, value, onPick) ->
+                var expanded by remember { mutableStateOf(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr(slot.label), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(tr(slot.hint), fontSize = 11.sp, color = b.muted)
+                    Box {
+                        Row(Modifier.fillMaxWidth().border(1.dp, b.line, Square).clickable { expanded = true }.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(value.ifBlank { notSet }, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("▾", fontSize = 12.sp)
+                        }
+                        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.widthIn(min = 380.dp, max = 520.dp)) {
+                            DropdownMenuItem(text = { Text(notSet, fontSize = 12.sp, color = b.muted) }, onClick = { onPick(""); expanded = false })
+                            models.take(80).forEach { m ->
+                                DropdownMenuItem(text = { Text("${m.id} · ${tr(m.provider.label)}", fontSize = 12.sp) }, onClick = { onPick(m.key); expanded = false })
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButtonQuiet(tr("Löschen"), tr("Alle 3 Stufen zurücksetzen"), "router-clear") { app.clearRouterSlots(); onClose() }
+                TextButtonQuiet(tr("Abbrechen"), tr("Schließen ohne Speichern"), "router-cancel") { onClose() }
+                Row(Modifier.background(b.blue).clickable { app.saveRouterSlots(gen, cod, esc); onClose() }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text(tr("Speichern"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+    }
 }
