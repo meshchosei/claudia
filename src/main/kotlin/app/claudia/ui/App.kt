@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import app.claudia.MAX_TABS
 import app.claudia.ShortcutAction
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
@@ -335,7 +336,14 @@ private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
                 .padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Spacer(Modifier.width(4.dp))
-        SmallIcon(Icons.Filled.Add, tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)", b.muted, id = TAB_NEW) { app.newTab(); app.requestInputFocus() }
+        val tabLimitReached = tabs.size >= MAX_TABS
+        SmallIcon(
+            Icons.Filled.Add,
+            if (tabLimitReached) tr("Maximal {0} Chat-Tabs offen", MAX_TABS) else tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)",
+            b.muted,
+            enabled = !tabLimitReached,
+            id = TAB_NEW
+        ) { app.newTab(); app.requestInputFocus() }
     }
 }
 

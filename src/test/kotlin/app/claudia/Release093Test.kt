@@ -241,8 +241,12 @@ class Release093Test {
         onNodeWithContentDescription(TAB_PREFIX + "Zweiter").assertDoesNotExist()
     }
 
+    @Test fun maxTabsIs12() {
+        assertEquals(12, MAX_TABS)
+    }
+
     @Test fun versionIs093() {
-        assertEquals("0.9.6", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.6\""))
+        assertEquals("0.9.7", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.7\""))
     }
 }

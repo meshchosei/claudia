@@ -78,6 +78,7 @@ object I18n {
         "Schreibzugriff auf Systempfad" to "Write access to system path",
         "Neuer Chat-Tab" to "New chat tab",
         "Neuer Chat-Tab (eigenes Gespräch, Modell und Arbeitsordner)" to "New chat tab (own conversation, model and workspace)",
+        "Maximal {0} Chat-Tabs offen" to "Maximum {0} chat tabs open",
         "Chat-Tab schließen (ab zwei Tabs)" to "Close chat tab (with two or more tabs)",
         "Nächster Chat-Tab (mit Umschalt bzw. Strg+Bild↑: vorheriger)" to "Next chat tab (with Shift or Ctrl+PageUp: previous)",
         "Neuer Chat-Tab · Arbeitsordner: {0}" to "New chat tab · workspace: {0}",

@@ -1159,6 +1159,7 @@ class Claudia(
 
     /** Neuer Chat-Tab mit Arbeitsordner und Modell des angezeigten Tabs; wird sofort angezeigt. */
     fun newTab(): ChatSession {
+        if (_sessions.value.size >= MAX_TABS) return _active.value
         val from = _active.value
         val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", from.workspace.value, from.model.value))
         s.preferredModelKey = from.model.value?.key ?: from.preferredModelKey
@@ -1239,7 +1240,7 @@ class Claudia(
         if (!persistTabs) return
         val json = runCatching { JSONObject(tabsFile.readText()) }.getOrNull() ?: return
         val arr = json.optJSONArray("tabs") ?: return
-        val restored = (0 until arr.length()).mapNotNull { i -> runCatching { restoreTab(arr.getJSONObject(i)) }.getOrNull() }
+        val restored = (0 until arr.length()).mapNotNull { i -> runCatching { restoreTab(arr.getJSONObject(i)) }.getOrNull() }.take(MAX_TABS)
         if (restored.isEmpty()) return
         _sessions.value = restored
         _active.value = restored.firstOrNull { it.id == json.optString("active") } ?: restored.first()
@@ -2224,6 +2225,7 @@ class Claudia(
 val CLONE_SCAN_PORTS = 47920..47949
 /** Offene Chat-Tabs (Titel, Ordner, Modell, sichtbares Gespräch) – über Neustarts hinweg. */
 const val TABS_FILE = "tabs.json"
+const val MAX_TABS = 12
 /** Tab des laufenden Auftrags (im Coroutine-Kontext eines Laufs gesetzt, siehe [Claudia.current]). */
 internal val CURRENT_SESSION = ThreadLocal<ChatSession?>()
 const val PROBE_TIMEOUT_MS = 1500L
