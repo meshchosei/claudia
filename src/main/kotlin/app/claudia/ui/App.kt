@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.focusRequester
@@ -100,6 +102,14 @@ import java.awt.Toolkit
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.onSizeChanged
 
 /** Zwischenablage (Tests ersetzen [sink]); true = übernommen. Kopieren unter Linux über wl-copy/xclip, siehe [SystemClipboard]. */
 object Clip {
@@ -229,20 +239,100 @@ fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean {
  * Schlanke Tab-Leiste unter der Kopfleiste: je Tab Status-Quadrat (blau pulsierend = arbeitet, gelb = wartet auf Freigabe,
  * grün = neu fertig), Titel (Doppelklick = umbenennen), × ab 2 Tabs; rechts „+“ für einen neuen Tab.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val tabs by app.sessions.collectAsState()
     val active by app.activeTab.collectAsState()
+    val tabScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
+    var viewportWidth by remember { mutableStateOf(0) }
+    val tabBounds = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+
+    LaunchedEffect(tabs.size, active.id, viewportWidth) {
+        val bounds = tabBounds[active.id] ?: return@LaunchedEffect
+        if (viewportWidth <= 0) return@LaunchedEffect
+        val visibleStart = tabScroll.value
+        val visibleEnd = visibleStart + viewportWidth
+        val target = when {
+            bounds.first < visibleStart -> bounds.first
+            bounds.second > visibleEnd -> bounds.second - viewportWidth
+            else -> null
+        } ?: return@LaunchedEffect
+        tabScroll.animateScrollTo(target.coerceIn(0, tabScroll.maxValue))
+    }
+
     Row(modifier.semantics { contentDescription = TAB_BAR }, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            tabs.forEachIndexed { idx, s ->
-                androidx.compose.runtime.key(s.id) {
-                    val label = if (idx == 0) tr("GESPRÄCH") else "${tr("GESPRÄCH")} ${idx + 1}"
-                    ChatTab(app, s, s === active, closable = tabs.size > 1, fallbackTitle = label)
+        val showArrows = tabScroll.maxValue > 0
+        if (showArrows) {
+            Text("‹", fontSize = 16.sp, color = b.muted, modifier = Modifier
+                .alpha(if (tabScroll.value > 0) 0.8f else 0.3f)
+                .clickable(enabled = tabScroll.value > 0) {
+                    focusRequester.requestFocus()
+                    scope.launch { tabScroll.animateScrollTo((tabScroll.value - 180).coerceAtLeast(0)) }
+                }
+                .padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Box(Modifier.weight(1f)
+            .onSizeChanged { viewportWidth = it.width }
+            .focusRequester(focusRequester)
+            .onFocusChanged { hasFocus = it.isFocused }
+            .focusable()
+            .onPointerEvent(PointerEventType.Scroll) { ev ->
+                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy != 0f) {
+                    focusRequester.requestFocus()
+                    scope.launch { tabScroll.scrollBy(dy * 48f) }
                 }
             }
+            .draggable(state = rememberDraggableState { delta ->
+                focusRequester.requestFocus()
+                scope.launch { tabScroll.scrollBy(-delta) }
+            }, orientation = Orientation.Horizontal)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (tabs.isEmpty() || (!hasFocus && !e.isAltPressed)) return@onPreviewKeyEvent false
+                val idx = tabs.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+                when (e.key) {
+                    Key.DirectionLeft -> {
+                        if (idx > 0) app.selectTab(tabs[idx - 1].id)
+                        else scope.launch { tabScroll.animateScrollTo((tabScroll.value - 180).coerceAtLeast(0)) }
+                        true
+                    }
+
+                    Key.DirectionRight -> {
+                        if (idx < tabs.lastIndex) app.selectTab(tabs[idx + 1].id)
+                        else scope.launch { tabScroll.animateScrollTo((tabScroll.value + 180).coerceAtMost(tabScroll.maxValue)) }
+                        true
+                    }
+
+                    else -> false
+                }
+            }) {
+            Row(Modifier.horizontalScroll(tabScroll), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEachIndexed { idx, s ->
+                    androidx.compose.runtime.key(s.id) {
+                        val label = if (idx == 0) tr("GESPRÄCH") else "${tr("GESPRÄCH")} ${idx + 1}"
+                        ChatTab(app, s, s === active, closable = tabs.size > 1, fallbackTitle = label,
+                            modifier = Modifier.onGloballyPositioned { c ->
+                                val start = c.positionInParent().x.toInt()
+                                tabBounds[s.id] = start to (start + c.size.width)
+                            })
+                    }
+                }
+            }
+        }
+        if (showArrows) {
+            Text("›", fontSize = 16.sp, color = b.muted, modifier = Modifier
+                .alpha(if (tabScroll.value < tabScroll.maxValue) 0.8f else 0.3f)
+                .clickable(enabled = tabScroll.value < tabScroll.maxValue) {
+                    focusRequester.requestFocus()
+                    scope.launch { tabScroll.animateScrollTo((tabScroll.value + 180).coerceAtMost(tabScroll.maxValue)) }
+                }
+                .padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Spacer(Modifier.width(4.dp))
         SmallIcon(Icons.Filled.Add, tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)", b.muted, id = TAB_NEW) { app.newTab(); app.requestInputFocus() }
@@ -251,7 +341,7 @@ private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: Boolean, fallbackTitle: String = tr("GESPRÄCH")) {
+private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: Boolean, fallbackTitle: String = tr("GESPRÄCH"), modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val title by s.title.collectAsState()
     val busy by s.busy.collectAsState()
@@ -263,7 +353,7 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(armed) { if (armed) { kotlinx.coroutines.delay(3000); armed = false } }
     val activeBg = if (selected && closable) b.blue.copy(alpha = 0.16f) else Color.Transparent
-    Column(if (closable) Modifier.width(156.dp) else Modifier.width(IntrinsicSize.Max)) {
+    Column(modifier.then(if (closable) Modifier.width(156.dp) else Modifier.width(IntrinsicSize.Max))) {
         Row(Modifier.fillMaxWidth().height(TAB_HEIGHT).background(activeBg)
             .semantics { contentDescription = TAB_PREFIX + title; this.selected = selected }
             .combinedClickable(onClick = { app.selectTab(s.id) }, onDoubleClick = { app.selectTab(s.id); renaming = true })

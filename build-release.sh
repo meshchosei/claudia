@@ -20,6 +20,7 @@ echo "JDK: ${JAVA_HOME:-$(command -v java)}"
 ./gradlew $OFFLINE test
 ./gradlew $OFFLINE packageDeb headlessDeb headlessDist starterZip
 VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' build.gradle.kts)"
+rm -rf "$OUT"
 mkdir -p "$OUT"
 cp "build/compose/binaries/main/deb/claudia_${VERSION}_amd64.deb" "$OUT/"
 cp "build/headless/claudia-headless_${VERSION}_amd64.deb" "build/headless/claudia-headless_${VERSION}_amd64.tar.gz" "$OUT/"
