@@ -152,7 +152,6 @@ class Release099Test {
         assertEquals(local.key, app.model.value?.key)
         onNodeWithContentDescription(MODEL_SLOT + "1 " + bModel.key).performClick(); waitForIdle()
         assertEquals(bModel.key, app.routerSlot(RouterSlot.GENERAL))
-        onNodeWithText("1 · 2").assertExists()
         // kurzer Klick wählt aus, schaltet den Router ab und schließt das Menü
         onNodeWithText("beta-8b").performClick(); waitForIdle()
         assertEquals(bModel.key, app.model.value?.key); assertFalse(app.routerEnabled.value)

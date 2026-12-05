@@ -60,6 +60,7 @@ object I18n {
         "Fertig" to "Done",
         "Eingehend" to "Incoming",
         "aus" to "off",
+        "aktiv" to "on",
         "Token eintragen …" to "Enter token …",
         "MCP verwalten …" to "Manage MCP …",
         "Noch kein Klon verbunden." to "No clone connected yet.",

@@ -497,23 +497,20 @@ private fun TopBar(app: Claudia) {
               NoIntrinsics(Modifier.width(MODEL_MENU_MAX_WIDTH).height(MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
                androidx.compose.foundation.lazy.LazyColumn(state = lazyMenuState, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH).heightIn(max = MODEL_MENU_MAX_HEIGHT).padding(end = 10.dp).semantics { contentDescription = MODEL_MENU }) {
                 val groups = ModelGroups(filterModels(models, query), down, excluded, first = model?.key, slots = slots, favorites = favorites)
-                // Kompakter Umschalter erst, sobald mindestens eine Stufe [1]/[2]/[3] vergeben ist
-                if (slots.isNotEmpty()) item(key = "router-top") {
-                    Row(Modifier.fillMaxWidth().background(b.blue.copy(alpha = if (routerOn) 0.16f else 0.06f)).semantics { contentDescription = ROUTER_ACTIVATE }
-                        .clickable {
-                            if (routerOn) app.setRouterEnabled(false) else { app.activateRouter(); app.setModelMenu(false); query = "" }
-                        }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).background(if (routerOn) b.blue else b.muted))
-                        Spacer(Modifier.width(10.dp))
-                        Text(if (routerOn) tr("Lokal-Router aktiv") else tr("Lokal-Router aktivieren"), fontSize = 13.sp,
-                            fontWeight = if (routerOn) FontWeight.Bold else FontWeight.SemiBold, color = if (routerOn) b.blue else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f))
-                        Text(RouterSlot.entries.filter { it in slots }.joinToString(" · ") { "${it.ordinal + 1}" }, fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold, color = b.blue)
-                    }
-                }
                 groups.forEachIndexed { gi, (title, list) ->
-                    item(key = "g-$gi-$title") { GroupHeader(tr(title), groupAccent(gi, b)) }
+                    item(key = "g-$gi-$title") {
+                        GroupHeader(tr(title), groupAccent(gi, b), trailing = if (title == ROUTER_GROUP && slots.isNotEmpty()) ({
+                            // Kompakter Ein-/Ausschalter rechts in der Überschrift (sichtbar, sobald eine Stufe 1/2/3 vergeben ist)
+                            Row(Modifier.fillMaxHeight().semantics { contentDescription = ROUTER_ACTIVATE }
+                                .clickable { if (routerOn) app.setRouterEnabled(false) else { app.activateRouter(); app.setModelMenu(false); query = "" } }
+                                .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(10.dp).background(if (routerOn) b.blue else b.muted))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (routerOn) tr("aktiv") else tr("aus"), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                    color = if (routerOn) b.blue else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }) else null)
+                    }
                     items(list.size, key = { idx -> "$title-${list[idx].key}" }) { idx ->
                         val m = list[idx]
                         ModelMenuRow(m, selected = m.key == model?.key && !routerOn, isDown = m.key in down, editing = editKey == m.key,
@@ -793,13 +790,14 @@ fun groupAccent(index: Int, b: Bauhaus): androidx.compose.ui.graphics.Color = li
 
 /** Gruppen-Überschrift im Modell-Dropdown: dezent hinterlegter Farbstreifen über die volle Breite + kräftiger Balken links. */
 @Composable
-fun GroupHeader(title: String, color: androidx.compose.ui.graphics.Color) {
+fun GroupHeader(title: String, color: androidx.compose.ui.graphics.Color, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).height(IntrinsicSize.Min).background(color.copy(alpha = 0.16f))
         .semantics { contentDescription = "$MODEL_GROUP_HEADER $title" }, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(color))
         Spacer(Modifier.width(10.dp))
         Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = LocalBauhaus.current.ink,
-            modifier = Modifier.padding(vertical = 6.dp))
+            modifier = Modifier.padding(vertical = 6.dp).weight(1f))
+        trailing?.invoke()
     }
 }
 

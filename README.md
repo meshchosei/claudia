@@ -1,4 +1,4 @@
-# CLAUDiA v0.9.9
+# CLAUDiA v0.9.10
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -41,7 +41,7 @@ starten“** schließt den Start ab und wird als `disclaimer_accepted_version` g
 ## Modelle – automatisch erkannt
 **Modell-Liste mit Lesezeichen (ab v0.9.9):** Kurzer Klick wählt ein Modell; **langes Drücken (~0,8 s) oder Rechtsklick**
 zeigt an der Zeile **★** (Favorit) und die Router-Badges **`1` Alltag · `2` Coding · `3` Eskalation**. Belegte Stufen und
-Favoriten stehen ganz oben; **„Lokal-Router aktivieren“** schaltet den 3-Stufen-Router mit einem Klick scharf.
+Favoriten stehen ganz oben; der Umschalter `aktiv`/`aus` rechts in der Überschrift „LOKAL-ROUTER · STUFEN“ schaltet den 3-Stufen-Router mit einem Klick scharf.
 
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
    **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“ unter „Einstellungen → Modelle & Katalog“, Standard aus,
@@ -175,7 +175,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.9.9_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_0.9.10_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
