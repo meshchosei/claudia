@@ -418,15 +418,30 @@ class Claudia(
     private val _routerEnabled = MutableStateFlow(config["router_enabled"] == "true" && routerSlots.all().isNotEmpty())
     val routerEnabled: StateFlow<Boolean> = _routerEnabled
     fun routerSlot(slot: app.claudia.llm.RouterSlot): String? = routerSlots.get(slot)
-    fun saveRouterSlots(general: String?, coding: String?, escalation: String?) {
-        routerSlots.set(app.claudia.llm.RouterSlot.GENERAL, general)
-        routerSlots.set(app.claudia.llm.RouterSlot.CODING, coding)
-        routerSlots.set(app.claudia.llm.RouterSlot.ESCALATION, escalation)
-        val hasAny = routerSlots.all().isNotEmpty()
-        setRouterEnabled(hasAny)
-        if (hasAny) (general ?: coding ?: escalation)?.let(::resolveModel)?.let(::selectModel)
+    private val _routerAssignments = MutableStateFlow(routerSlots.all())
+    /** Belegte Router-Stufen (`[1]` Alltag, `[2]` Coding, `[3]` Eskalation) → Modell-Schlüssel; Grundlage der Lesezeichen in der Modell-Liste. */
+    val routerAssignments: StateFlow<Map<app.claudia.llm.RouterSlot, String>> = _routerAssignments
+    /** Stufe direkt aus der Modell-Liste setzen – oder aufheben, wenn sie schon diesem Modell gehört. */
+    fun toggleRouterSlot(slot: app.claudia.llm.RouterSlot, modelKey: String) {
+        routerSlots.set(slot, if (routerSlots.get(slot) == modelKey) null else modelKey)
+        _routerAssignments.value = routerSlots.all()
+        if (_routerAssignments.value.isEmpty()) setRouterEnabled(false)
     }
-    fun clearRouterSlots() { routerSlots.clear(); setRouterEnabled(false) }
+    fun clearRouterSlots() { routerSlots.clear(); _routerAssignments.value = emptyMap(); setRouterEnabled(false) }
+    /** Lokal-Router scharf schalten und mit dem Alltags-Modell (sonst der ersten belegten Stufe) beginnen. */
+    fun activateRouter() {
+        val first = routerSlots.get(app.claudia.llm.RouterSlot.GENERAL) ?: routerSlots.all().values.firstOrNull() ?: return
+        setRouterEnabled(true)
+        resolveModel(first)?.let(::selectModel)
+    }
+    /** Favoriten-Sterne (`favorite_models` in `config.properties`, Komma-getrennte Modell-Schlüssel). */
+    private val _favorites = MutableStateFlow(config["favorite_models"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet())
+    val favorites: StateFlow<Set<String>> = _favorites
+    fun toggleFavorite(modelKey: String) {
+        val now = _favorites.value.let { if (modelKey in it) it - modelKey else it + modelKey }
+        _favorites.value = now
+        config["favorite_models"] = now.joinToString(",").ifEmpty { null }
+    }
     fun setRouterEnabled(enabled: Boolean) {
         val on = enabled && routerSlots.all().isNotEmpty()
         _routerEnabled.value = on

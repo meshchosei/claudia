@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.8 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.9 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -362,6 +362,14 @@ oder `file:///…`; `#` schaltet ab. Offline arbeitet CLAUDiA mit Cache und eing
 → Weitere kostenlose → kostenpflichtig → Nicht erreichbar (★). Kennzeichen `Tools`, `Coding`, `Reasoning`, `Vision`,
 Kontext (`128K`, `1M`). Die Wahl wird gemerkt.
 
+**Lesezeichen & Lokal-Router (3 Stufen):** Ein **kurzer Klick** auf ein Modell wählt es aus (Router aus). **Langes Drücken**
+(ca. 0,8 s halten) oder **Rechtsklick** öffnet direkt an der Zeile kleine Schalter: **★/☆** (Favorit) und die Bauhaus-Badges
+**`1`** (Alltag), **`2`** (Coding), **`3`** (Eskalation) – ein Klick weist die Stufe zu, ein zweiter hebt sie wieder auf.
+Belegte Stufen stehen ganz oben (`1 → 2 → 3`), danach die Favoriten, dann die übrigen Gruppen; vergebene Badges bleiben
+dezent sichtbar. Sobald eine Stufe belegt ist, schaltet **„Lokal-Router aktivieren“** (mit Vorschau `1 · 2 · 3`) oben in
+der Liste den Router mit einem Klick scharf: CLAUDiA wechselt dann je Schritt selbst – Code/Build/Test → Stufe 2,
+zweimal fehlgeschlagen oder Rate-Limit → Stufe 3. Gespeichert in `config.properties` (`favorite_models`, `router_*`).
+
 **Ausweichen:** Bei HTTP 429 (und 401/403 eines „anonymen“ Modells) weicht CLAUDiA sofort auf das nächste kostenlose,
 möglichst Tool-fähige Modell aus – anbieterübergreifend; nennt ein Anbieter eine kurze Wartezeit, wird notfalls einmal
 gewartet. Lokale und kostenpflichtige Modelle weichen nie aus.
@@ -692,12 +700,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.8_amd64.deb` bzw. `claudia-headless_0.9.8_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.9_amd64.deb` bzw. `claudia-headless_0.9.9_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.8_amd64.deb
+sudo dpkg -i claudia-headless_0.9.9_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -787,7 +795,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.8_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.9_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
