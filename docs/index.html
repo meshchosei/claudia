@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLAUDiA – schlanker KI-Agent für Linux (Desktop &amp; Headless)</title>
+<meta name="description" content="CLAUDiA ist ein schlanker Desktop- und Headless-KI-Agent für Linux/Debian mit voller lokaler System-, Datei-, Git- und Klon-Steuerung. Lokal-Router, kostenlose und lokale LLMs, MCP-Server.">
+<link rel="canonical" href="https://meshchosei.github.io/claudia/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="CLAUDiA – schlanker KI-Agent für Linux">
+<meta property="og:description" content="Desktop- und Headless-KI-Agent für Linux/Debian mit lokaler System-, Datei-, Git- und Klon-Steuerung.">
+<meta property="og:url" content="https://meshchosei.github.io/claudia/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%231E1E1C'/%3E%3Cpath d='M74 28A32 32 0 1 0 74 72' fill='none' stroke='%23F4F1EA' stroke-width='12'/%3E%3Ccircle cx='72' cy='50' r='9' fill='%23F2B705'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "CLAUDiA",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux, Debian",
+  "softwareVersion": "0.9.11",
+  "inLanguage": "de",
+  "description": "Schlanker Desktop- und Headless-KI-Agent für Linux/Debian mit voller lokaler System-, Datei-, Git- und Klon-Steuerung.",
+  "url": "https://meshchosei.github.io/claudia/",
+  "downloadUrl": "https://github.com/meshchosei/claudia/releases/tag/v0.9.11",
+  "codeRepository": "https://github.com/meshchosei/claudia",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+}
+</script>
+<style>
+:root{--red:#D7262E;--blue:#1E4FA3;--yellow:#F2B705;--ink:#1E1E1C;--paper:#F4F1EA;--panel:#ECE8DE;--line:#CFC9BA;--muted:#5E5A52}
+*{box-sizing:border-box;margin:0}
+body{background:var(--paper);color:var(--ink);font:17px/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif}
+a{color:var(--blue)}
+.bar{display:flex;height:10px}.bar i{flex:1}.bar i:nth-child(1){background:var(--red)}.bar i:nth-child(2){background:var(--blue)}.bar i:nth-child(3){background:var(--yellow)}
+main{max-width:860px;margin:0 auto;padding:0 20px 48px}
+header{padding:56px 0 32px;display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+header svg{width:96px;height:96px;flex:none}
+h1{font-size:clamp(2.2rem,6vw,3.4rem);letter-spacing:-.02em;line-height:1.1}
+.lead{color:var(--muted);margin-top:8px;max-width:34em}
+h2{font-size:1.3rem;text-transform:uppercase;letter-spacing:.08em;margin:44px 0 16px;padding-left:12px;border-left:10px solid var(--red)}
+h2:nth-of-type(2){border-color:var(--blue)}h2:nth-of-type(3){border-color:var(--yellow)}
+ul.f{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+ul.f li{background:var(--panel);border:1px solid var(--line);padding:16px}
+ul.f b{display:block;margin-bottom:4px}
+code{background:var(--panel);border:1px solid var(--line);padding:0 5px;font-size:.92em}
+.dl{display:grid;gap:10px}
+.dl a{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--ink);color:var(--paper);padding:14px 18px;text-decoration:none;font-weight:600}
+.dl a:hover,.dl a:focus{background:var(--blue)}
+.dl span{font-weight:400;opacity:.75}
+.links{margin-top:18px;display:flex;gap:20px;flex-wrap:wrap}
+footer{border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:.9rem;margin-top:48px}
+</style>
+</head>
+<body>
+<div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<main>
+<header>
+<svg viewBox="0 0 100 100" role="img" aria-label="CLAUDiA-Signet: C mit Punkt"><rect width="100" height="100" fill="#1E1E1C"/><path d="M74 28A32 32 0 1 0 74 72" fill="none" stroke="#F4F1EA" stroke-width="12"/><circle cx="72" cy="50" r="9" fill="#F2B705"/></svg>
+<div>
+<h1>CLAUDiA</h1>
+<p class="lead">Schlanker KI-Agent für Linux/Debian – als Desktop-App und Headless. Mit voller lokaler System-, Datei-, Git- und Klon-Steuerung.</p>
+</div>
+</header>
+
+<h2>Was ist CLAUDiA?</h2>
+<p>CLAUDiA ist ein schlanker, puristischer KI-Agent für Linux/Debian. Er läuft als Desktop-Anwendung oder headless auf Servern und steuert dein System lokal: Dateien, Shell, Git und eigene Klone. Du entscheidest, welches Sprachmodell antwortet – auch kostenlose und lokale.</p>
+
+<h2>Funktionen</h2>
+<ul class="f">
+<li><b>Lokal-Router mit 3 Stufen</b>Umschalten zwischen den Stufen <code>1</code> / <code>2</code> / <code>3</code> für passende Modelle je Aufgabe.</li>
+<li><b>Favoriten-Lesezeichen <code>★</code></b>Lieblingsmodelle direkt in der Modell-Liste.</li>
+<li><b>Inline-Tabs mit <code>+</code></b>Mehrere Gespräche parallel, neue Tabs mit einem Klick.</li>
+<li><b>Kostenlose &amp; lokale LLMs</b>Anbindung freier und lokal laufender Modelle – ohne Pflicht zur Cloud.</li>
+<li><b>MCP-Server</b>Werkzeuge über das Model Context Protocol einbinden.</li>
+<li><b>Schwestern-Klone</b>Eigene Klone von CLAUDiA erzeugen und steuern.</li>
+</ul>
+
+<h2>Download – Release v0.9.11</h2>
+<div class="dl">
+<a href="https://github.com/meshchosei/claudia/releases/download/v0.9.11/claudia_0.9.11_amd64.deb">claudia_0.9.11_amd64.deb <span>Desktop (Debian/amd64)</span></a>
+<a href="https://github.com/meshchosei/claudia/releases/download/v0.9.11/claudia-headless_0.9.11_amd64.deb">claudia-headless_0.9.11_amd64.deb <span>Headless (Debian/amd64)</span></a>
+<a href="https://github.com/meshchosei/claudia/releases/download/v0.9.11/claudia-headless_0.9.11_amd64.tar.gz">claudia-headless_0.9.11_amd64.tar.gz <span>Headless (Archiv)</span></a>
+</div>
+<div class="links">
+<a href="https://github.com/meshchosei/claudia">Repository auf GitHub</a>
+<a href="https://github.com/meshchosei/claudia/blob/main/HANDBUCH.md">Handbuch (HANDBUCH.md)</a>
+<a href="https://github.com/meshchosei/claudia/releases/tag/v0.9.11">Release-Seite</a>
+</div>
+
+<footer>CLAUDiA · Open Source · <a href="https://github.com/meshchosei/claudia/blob/main/LICENSE">Lizenz</a> · <a href="https://github.com/meshchosei/claudia/blob/main/DATENSCHUTZ.md">Datenschutz</a></footer>
+</main>
+</body>
+</html>
