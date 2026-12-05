@@ -54,19 +54,12 @@ code{background:var(--panel);border:1px solid var(--line);padding:0 5px;font-siz
 .dl span{font-weight:400;opacity:.75}
 .links{margin-top:18px;display:flex;gap:20px;flex-wrap:wrap}
 footer{border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:.9rem;margin-top:48px}
-pre.banner{margin:0 0 8px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-left:10px solid var(--yellow);overflow-x:auto;white-space:pre;font:clamp(8px,1.9vw,13px)/1.2 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;color:var(--ink)}
+pre.banner{display:block;width:fit-content;max-width:100%;margin:0 auto 24px;padding:0;background:none;border:0;overflow-x:auto;white-space:pre;text-align:left;font:clamp(8px,1.9vw,13px)/1.2 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;color:var(--ink)}
 </style>
 </head>
 <body>
 <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
 <main>
-<header>
-<svg viewBox="0 0 100 100" role="img" aria-label="CLAUDiA-Signet"><path d="M75.27 72.75A34 34 0 1 1 75.27 27.25" fill="none" stroke="#1E1E1C" stroke-width="15"/><circle cx="84" cy="50" r="8.5" fill="#1E4FA3"/></svg>
-<div>
-<h1>CLAUDiA</h1>
-<p class="lead">Schlanker KI-Agent für Linux/Debian – als Desktop-App und Headless. Mit voller lokaler System-, Datei-, Git- und Klon-Steuerung.</p>
-</div>
-</header>
 <pre class="banner" aria-hidden="true">   ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
   ({[cC     Cc]}|lL1|  /aA^ ^Aa\     |uU|   |Uu| |dD   ÐÞ)  (:)   /aA^ ^Aa\
  ({[cC          |lL1| /aA^   ^Aa\    |uU|   |Uu| |dD    ÐÞ)      /aA^   ^Aa\
@@ -75,6 +68,13 @@ pre.banner{margin:0 0 8px;padding:14px 16px;background:var(--panel);border:1px s
  ({[cC©🄯©       |lL1|L_L=-|   @@@Aa\ |uU|   |Uu| |dD   ÐÞ) |i!¡|A@@@     @@@Aa\
   ({[c©🄯©©Cc]}  |lL1⌊L_L=-|  @@@@AaL\\uUµ___µUu/ |dDD@ÐÞ)  |i!¡|A@@@@   @@@@AaL\
    ({[©🄯©🄯©c]}) |lL1⌊L_L=-| @@@@@@AaL\(uUµ_µUu)  |dDDÐÞ)   |i!¡|@@@@@@ @@@@@@AaL\</pre>
+<header>
+<svg viewBox="0 0 100 100" role="img" aria-label="CLAUDiA-Signet"><path d="M75.27 72.75A34 34 0 1 1 75.27 27.25" fill="none" stroke="#1E1E1C" stroke-width="15"/><circle cx="84" cy="50" r="8.5" fill="#1E4FA3"/></svg>
+<div>
+<h1>CLAUDiA</h1>
+<p class="lead">Schlanker KI-Agent für Linux/Debian – als Desktop-App und Headless. Mit voller lokaler System-, Datei-, Git- und Klon-Steuerung.</p>
+</div>
+</header>
 
 <h2>Was ist CLAUDiA?</h2>
 <p>CLAUDiA ist ein schlanker, puristischer KI-Agent für Linux/Debian. Er läuft als Desktop-Anwendung oder headless auf Servern und steuert dein System lokal: Dateien, Shell, Git und eigene Klone. Du entscheidest, welches Sprachmodell antwortet – auch kostenlose und lokale.</p>
