@@ -114,7 +114,8 @@ Die Kürzel in den Tooltips folgen der eigenen Belegung (Einstellungen → Oberf
 Icons tragen keinen Text, ihre Bedeutung steht im Tooltip; sie haben keinen Rahmen, alle die gleiche 38-dp-Klickfläche und
 heben sich nur beim Überfahren mit der Maus ruhig ab; auch **Über** hat keinen Rahmen mehr (gleiche Klickfläche, Hover-Highlight).
 
-**Chat-Tabs:** Unter der Kopfleiste liegt eine schlanke Tab-Leiste. **+** (oder `Strg+Umschalt+T`) öffnet einen neuen
+**Chat-Tabs:** Unter der Kopfleiste liegt eine schlanke Tab-Leiste, die bei vielen Tabs inline scrollt (Pfeile, Mausrad, Ziehen) und den
+aktiven Tab sichtbar hält. **+** (oder `Strg+Umschalt+T`) öffnet einen neuen
 Tab mit Arbeitsordner und Modell des aktuellen Tabs. Jeder Tab hat sein **eigenes Gespräch, Modell, Arbeitsordner und
 seinen eigenen Agenten-Lauf**: Ein Build in Tab 1 läuft im Hintergrund weiter, während du in Tab 2 ein anderes Gespräch
 führst; Werkzeuge eines Tabs arbeiten immer in dessen Ordner. Modell-Auswahl, Ordnerwechsel, Anhänge, Abbrechen (`Esc`)

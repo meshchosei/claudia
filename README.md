@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.9.4_amd64.deb      # installiert nach /opt/claudia/
+dpkg -i claudia_0.9.10_amd64.deb     # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -34,14 +34,15 @@ Der Build warnt, wenn eine gebündelte Bibliothek eine neuere glibc als 2.31 ver
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.4`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.10`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
 ## Modelle – automatisch erkannt
 **Modell-Liste mit Lesezeichen (ab v0.9.9):** Kurzer Klick wählt ein Modell; **langes Drücken (~0,8 s) oder Rechtsklick**
 zeigt an der Zeile **★** (Favorit) und die Router-Badges **`1` Alltag · `2` Coding · `3` Eskalation**. Belegte Stufen und
-Favoriten stehen ganz oben; der Umschalter `aktiv`/`aus` rechts in der Überschrift „LOKAL-ROUTER · STUFEN“ schaltet den 3-Stufen-Router mit einem Klick scharf.
+Favoriten stehen ganz oben; der Umschalter `aktiv` / `aus` rechts in der Überschrift `LOKAL-ROUTER · STUFEN` schaltet den
+3-Stufen-Router mit einem Klick scharf. Details: [`HANDBUCH.md`](HANDBUCH.md) → „Lesezeichen & Lokal-Router“.
 
 1. **Lokal:** Ollama (`127.0.0.1:11434`) und LM Studio (`127.0.0.1:1234`). Lokale Coder-Modelle werden bevorzugt vorgewählt.
    **Lokales FreeLLMAPI-Gateway** (Schalter „Lokales FreeLLMAPI erkennen“ unter „Einstellungen → Modelle & Katalog“, Standard aus,
@@ -142,7 +143,7 @@ Karten – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – nutz
 meshchōsei-Stil: neutrale Fläche, feiner Rahmen, links ein vertikaler 4-dp-Bauhaus-Farbbalken, Titel in Textfarbe.
 
 **Chat-Tabs:** Unter der Kopfleiste eine schlanke Tab-Leiste mit **+** (neuer Tab), **×** ab zwei Tabs und Titel aus der
-ersten Nachricht (Doppelklick = umbenennen). Jeder Tab hat eigenes Gespräch, Modell, Arbeitsordner und eigenen Agenten-Lauf –
+ersten Nachricht (Doppelklick = umbenennen). Bei vielen Tabs scrollt die Leiste inline (Pfeile, Mausrad, Ziehen) und hält den aktiven Tab sichtbar. Jeder Tab hat eigenes Gespräch, Modell, Arbeitsordner und eigenen Agenten-Lauf –
 ein Build in Tab 1 läuft im Hintergrund weiter, während in Tab 2 ein anderes Gespräch läuft. Status-Quadrat im Tab: blau
 pulsierend = arbeitet, gelb = wartet auf Freigabe, grün = neu fertig. Offene Tabs stehen in `~/.config/claudia/tabs.json`
 (0600) und kommen nach einem Neustart wieder.
@@ -399,7 +400,7 @@ Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Kl
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.4`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.10`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 
