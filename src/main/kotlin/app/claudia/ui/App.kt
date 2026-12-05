@@ -504,10 +504,10 @@ private fun TopBar(app: Claudia) {
                             Row(Modifier.fillMaxHeight().semantics { contentDescription = ROUTER_ACTIVATE }
                                 .clickable { if (routerOn) app.setRouterEnabled(false) else { app.activateRouter(); app.setModelMenu(false); query = "" } }
                                 .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(10.dp).background(if (routerOn) b.blue else b.muted))
-                                Spacer(Modifier.width(6.dp))
                                 Text(if (routerOn) tr("aktiv") else tr("aus"), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                    color = if (routerOn) b.blue else MaterialTheme.colorScheme.onSurface)
+                                    color = if (routerOn) b.green else MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.width(6.dp))
+                                Box(Modifier.size(10.dp).background(if (routerOn) b.green else Color.Black).border(1.dp, b.line))
                             }
                         }) else null)
                     }
