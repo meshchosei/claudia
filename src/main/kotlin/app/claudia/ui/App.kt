@@ -1819,12 +1819,28 @@ internal fun ModelNotesCard(app: Claudia) {
         ProviderSourcesActions(app)
         EditLink(tr("✎ Katalog-Quellen bearbeiten")) { app.openConfig(Claudia.ConfigKind.CATALOG_SOURCES) }
         EditLink(tr("✎ CLI-Backends bearbeiten (lokale Programme)")) { app.openConfig(Claudia.ConfigKind.CLI_BACKENDS) }
+        CliLiveProgressRow(app)
         Spacer(Modifier.height(6.dp))
         Text(tr("Katalog: awesome-freellm-apis") + (app.catalog.updatedAt?.let { tr(" · Stand {0}", it) } ?: tr(" · eingebaut")) +
             tr(". Bearbeitbar in {0}; Keys in config.properties (nur für dich lesbar).", app.catalog.file.path.replace(System.getProperty("user.home"), "~")),
             fontSize = 10.sp, color = b.muted)
     }
 }
+
+/** CLI-Backend-Einstellung: Live-Fortschritt (`cli_live_progress`) für `claude -p` an/aus. */
+@Composable
+private fun CliLiveProgressRow(app: Claudia) {
+    val b = LocalBauhaus.current
+    var on by remember { mutableStateOf(app.cliLiveProgress) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { contentDescription = CLI_LIVE_PROGRESS_SWITCH; selected = on }
+        .clickable { on = !on; app.setCliLiveProgress(on) }.padding(vertical = 3.dp)) {
+        Box(Modifier.padding(end = 6.dp).size(10.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
+        Text(tr("Live-Fortschritt für claude-CLI (stream-json)"), fontSize = 12.sp)
+    }
+    Text(tr("An: Werkzeugschritte wie „CLI · Read App.kt“ erscheinen live in der Statusanzeige. Aus: ruhige Anzeige ohne Zwischenschritte."),
+        fontSize = 10.sp, color = b.muted, modifier = Modifier.padding(start = 16.dp))
+}
+const val CLI_LIVE_PROGRESS_SWITCH = "Live-Fortschritt CLI"
 
 /**
  * Einheitlich bei jedem Anbieter (aufgeklappt): „Modell-ID hinzufügen … [Hinzufügen]“ – eine oder mehrere IDs (Komma)

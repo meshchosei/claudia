@@ -163,12 +163,106 @@ object CliBackends {
         return listOf(command[0], "--allowedTools", ALLOWED_TOOLS.joinToString(",")) + command.drop(1)
     }
 
-    /** Argumentliste für [model]; `null` für den Prompt = über stdin. */
-    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false): Pair<List<String>, String?> {
+    /** Schlüssel in `config.properties`: `false` schaltet den Live-Fortschritt (`--output-format stream-json`) für `claude -p` ab. */
+    const val LIVE_PROGRESS_KEY = "cli_live_progress"
+
+    /** Ist der Live-Fortschritt laut `config.properties` an? Fehlt der Wert, ist er an. */
+    fun liveProgressEnabled(value: String?): Boolean = allowedToolsEnabled(value)
+
+    /** `claude` im Print-Modus (`-p`/`--print`)? Nur dort gibt es `--output-format stream-json`. */
+    fun isClaudePrint(command: List<String>): Boolean =
+        command.isNotEmpty() && File(command[0]).name == "claude" && command.any { it == "-p" || it == "--print" }
+
+    /**
+     * Schaltet `claude -p` auf `--output-format stream-json --verbose` um (eine JSON-Zeile je Ereignis; ohne `--verbose`
+     * verweigert `claude -p` stream-json). Ein vorhandenes `--output-format …` wird ersetzt. Andere Programme bleiben unverändert.
+     */
+    fun withStreamJson(command: List<String>): List<String> {
+        if (!isClaudePrint(command)) return command
+        val out = mutableListOf<String>(); var i = 0
+        while (i < command.size) {
+            val t = command[i]
+            when {
+                t == "--" -> { out += command.subList(i, command.size); break }
+                t == "--output-format" -> i++                                       // Wert überspringen
+                t.startsWith("--output-format=") -> Unit
+                else -> out += t
+            }
+            i++
+        }
+        val extra = listOf("--output-format", "stream-json") + (if ("--verbose" in out) emptyList() else listOf("--verbose"))
+        return listOf(out[0]) + extra + out.drop(1)
+    }
+
+    /** Präfix der Live-Statusschritte in der Denk-/Statusanzeige. */
+    const val STATUS_PREFIX = "CLI · "
+
+    /**
+     * Eine `stream-json`-Zeile → kompakter Statusschritt (`CLI · Read App.kt`, `CLI · Bash ./gradlew test`) oder `null`
+     * (kein Werkzeugaufruf, kein JSON). Mehrere Werkzeugaufrufe in einer Zeile → der letzte zählt.
+     */
+    fun streamStatus(line: String): String? {
+        val j = parseJson(line) ?: return null
+        return when (j.optString("type")) {
+            "assistant" -> {
+                val content = j.optJSONObject("message")?.optJSONArray("content") ?: return null
+                (0 until content.length()).mapNotNull { content.optJSONObject(it) }.filter { it.optString("type") == "tool_use" }
+                    .lastOrNull()?.let { toolStatus(it.optString("name"), it.optJSONObject("input") ?: JSONObject()) }
+            }
+            "system" -> if (j.optString("subtype") == "init") STATUS_PREFIX + "Start" + j.optString("model").takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() else null
+            else -> null
+        }
+    }
+
+    /** Werkzeugaufruf der claude CLI → `CLI · Name Ziel`; Dateien nur mit Namen, lange Befehle gekürzt. */
+    fun toolStatus(name: String, input: JSONObject): String {
+        fun s(vararg k: String) = k.firstNotNullOfOrNull { input.optString(it).takeIf { v -> v.isNotBlank() } }?.replace(Regex("\\s+"), " ")?.trim()
+        val target = when (name) {
+            "Read", "Edit", "Write", "MultiEdit", "NotebookEdit" -> s("file_path", "notebook_path", "path")?.let { File(it).name }
+            "Bash" -> s("command")
+            "Glob", "Grep" -> s("pattern")
+            "WebFetch" -> s("url")
+            "WebSearch" -> s("query")
+            "Task", "Agent" -> s("description")
+            else -> s("file_path", "path", "command", "pattern", "url", "query", "description")
+        }.orEmpty().let { if (it.length > 70) it.take(69) + "…" else it }
+        return (STATUS_PREFIX + name.ifBlank { "Werkzeug" } + if (target.isEmpty()) "" else " $target").trim()
+    }
+
+    /**
+     * Antworttext aus der `stream-json`-Ausgabe: der `result`-Text des letzten `{"type":"result"}`; fehlt er, die Textblöcke
+     * der Assistenten-Nachrichten; ist gar nichts JSON, der Rohtext (Fallback auf normale Textausgabe).
+     */
+    fun streamResult(output: String): String {
+        val events = output.lines().mapNotNull { parseJson(it) }
+        if (events.isEmpty()) return output.trim()
+        events.lastOrNull { it.optString("type") == "result" && it.has("result") }?.let { return it.optString("result").trim() }
+        val texts = events.filter { it.optString("type") == "assistant" }.flatMap { e ->
+            val c = e.optJSONObject("message")?.optJSONArray("content") ?: return@flatMap emptyList()
+            (0 until c.length()).mapNotNull { c.optJSONObject(it) }.filter { it.optString("type") == "text" }.map { it.optString("text").trim() }
+        }.filter { it.isNotEmpty() }
+        if (texts.isNotEmpty()) return texts.joinToString("\n\n")
+        // keine Antwort im Stream: Nicht-JSON-Zeilen (z. B. Hinweise des Programms) als Text
+        return output.lines().filter { parseJson(it) == null }.joinToString("\n").trim()
+    }
+
+    /** Meldet das `result`-Ereignis einen Fehler (`is_error`)? Dann dessen Text, sonst `null`. */
+    fun streamError(output: String): String? = output.lines().mapNotNull { parseJson(it) }
+        .lastOrNull { it.optString("type") == "result" }?.takeIf { it.optBoolean("is_error") }
+        ?.let { r -> r.optString("result").ifBlank { r.optString("subtype").ifBlank { "Fehler" } } }
+
+    private fun parseJson(line: String): JSONObject? {
+        val t = line.trim()
+        if (!t.startsWith("{")) return null
+        return runCatching { JSONObject(t) }.getOrNull()
+    }
+
+    /** Argumentliste für [model]; `null` für den Prompt = über stdin. [stream] = `claude -p` auf stream-json umstellen. */
+    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false, stream: Boolean = false): Pair<List<String>, String?> {
         val spec = model.provider.cli ?: error("${model.id} ist kein CLI-Modell")
         val arg = spec.modelArgs[model.id] ?: model.id
         var viaArg = false
-        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.mapIndexed { i, t ->
+        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.let { if (stream) withStreamJson(it) else it }.mapIndexed { i, t ->
             if (i == 0) t else {
                 if ("{prompt}" in t) viaArg = true
                 t.replace("{model}", arg).replace("{dir}", dir.path).replace("{prompt}", prompt)
@@ -215,7 +309,9 @@ class CliBackendStore(val file: File) {
  * beendet den Prozess; [timeoutMs] = Obergrenze für einen Lauf.
  */
 class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 * 60_000L,
-              private val allowTools: () -> Boolean = { true }) : ChatBackend {
+              private val allowTools: () -> Boolean = { true },
+              /** Live-Fortschritt (`cli_live_progress`): `claude -p` mit stream-json starten und Werkzeugschritte melden. */
+              private val liveProgress: () -> Boolean = { false }) : ChatBackend {
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply = run(model, messages, timeoutMs)
     override suspend fun ask(model: LlmModel, messages: List<JSONObject>, timeoutMs: Long): ChatReply = run(model, messages, timeoutMs)
 
@@ -223,16 +319,26 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
         val label = model.provider.label
         val prompt = CliBackends.prompt(messages).ifEmpty { throw LlmException("Leerer Prompt für $label") }
         val dir = workDir().takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))
-        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools())
+        val stream = liveProgress() && model.provider.cli?.command?.let(CliBackends::isClaudePrint) == true
+        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools(), stream)
         if (stdin == null && prompt.length > CliBackends.MAX_ARG)
             throw LlmException("$label: Prompt zu lang für ein Kommandozeilen-Argument (${prompt.length} Zeichen) – {prompt} aus dem Befehl entfernen, dann geht er über stdin.")
         val proc = try { ProcessBuilder(cmd).directory(dir).start() }
             catch (e: Exception) { throw LlmException("$label nicht startbar (${cmd.first()}): ${e.message}") }
+        val report = coroutineContext[CliProgress]
         try {
             // stdout/stderr parallel lesen, damit volle Puffer den Prozess nicht blockieren
             val out = StringBuilder(); val err = StringBuilder()
             val readers = listOf(proc.inputStream to out, proc.errorStream to err).map { (s, b) ->
-                Thread({ runCatching { b.append(s.bufferedReader().readText()) } }, "claudia-cli").apply { isDaemon = true; start() }
+                val live = stream && s === proc.inputStream
+                Thread({ runCatching {
+                    if (!live) b.append(s.bufferedReader().readText())
+                    // stream-json: Zeile für Zeile, Werkzeugschritte sofort an die Statusanzeige
+                    else s.bufferedReader().forEachLine { line ->
+                        synchronized(b) { b.append(line).append('\n') }
+                        CliBackends.streamStatus(line)?.let { st -> runCatching { report?.onStatus?.invoke(st) } }
+                    }
+                } }, "claudia-cli").apply { isDaemon = true; start() }
             }
             // Prompt über stdin – sonst stdin sofort schließen (manche CLIs warten sonst auf Eingabe)
             proc.outputStream.bufferedWriter().use { w -> stdin?.let { w.write(it) } }
@@ -245,10 +351,23 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
             if (!coroutineContext.isActive) { app.claudia.tools.killTree(proc); throw kotlinx.coroutines.CancellationException("abgebrochen") }
             readers.forEach { it.join(2000) }
             val code = proc.exitValue()
-            if (code != 0) throw LlmException("$label (Exit $code): ${err.toString().trim().ifEmpty { out.toString().trim() }.take(500)}")
-            ChatReply(out.toString().trim(), emptyList())
+            val text = if (stream) synchronized(out) { out.toString() } else out.toString()
+            if (code != 0) throw LlmException("$label (Exit $code): ${err.toString().trim()
+                .ifEmpty { if (stream) CliBackends.streamError(text) ?: CliBackends.streamResult(text) else text.trim() }.take(500)}")
+            if (!stream) return@withContext ChatReply(text.trim(), emptyList())
+            CliBackends.streamError(text)?.let { throw LlmException("$label: ${it.take(500)}") }
+            ChatReply(CliBackends.streamResult(text), emptyList())
         } finally { if (proc.isAlive) app.claudia.tools.killTree(proc) }
     }
+}
+
+/**
+ * Kanal für Live-Statusschritte eines CLI-Laufs (`CLI · Read App.kt`): der Aufrufer (Agent-Schleife eines Tabs) legt ihn in
+ * den Coroutine-Kontext, [CliChat] meldet darüber jeden Werkzeugschritt aus dem stream-json-Ausgabestrom. Wird aus einem
+ * Lese-Thread aufgerufen.
+ */
+class CliProgress(val onStatus: (String) -> Unit) : kotlin.coroutines.AbstractCoroutineContextElement(CliProgress) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<CliProgress>
 }
 
 /** Leitet CLI-Modelle an [cli], alle übrigen an [http] weiter. */

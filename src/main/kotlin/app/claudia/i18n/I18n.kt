@@ -186,6 +186,9 @@ object I18n {
         "Strg+Z rückgängig · Strg+Y wiederholen · Strg+S speichern · Esc abbrechen" to "Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save · Esc cancel",
         "CLI-Backends gespeichert: {0} aktiv" to "CLI backends saved: {0} active",
         "▲ CLI-Backends" to "▲ CLI backends",
+        "Live-Fortschritt für claude-CLI (stream-json)" to "Live progress for claude CLI (stream-json)",
+        "An: Werkzeugschritte wie „CLI · Read App.kt“ erscheinen live in der Statusanzeige. Aus: ruhige Anzeige ohne Zwischenschritte." to
+            "On: tool steps such as “CLI · Read App.kt” appear live in the status line. Off: quiet display without intermediate steps.",
         "▼ CLI-Backends (lokale Programme bearbeiten)" to "▼ CLI backends (edit local programs)",
         "Eine Zeile je Programm: Name | Modelle | Befehl mit {model}, {prompt}, {dir}. # schaltet ab. Nur vorhandene Programme erscheinen." to
             "One line per program: Name | models | command with {model}, {prompt}, {dir}. # disables. Only installed programs appear.",

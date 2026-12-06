@@ -183,7 +183,12 @@ class AgentLoop(
     }
 
     /** Modell-Anfrage, bei gesetztem [requestTimeoutMs] hart begrenzt (die laufende HTTP-Anfrage wird dabei verworfen). */
-    private suspend fun completeWithin(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply {
+    private suspend fun completeWithin(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply =
+        // CLI-Modelle mit Live-Fortschritt melden ihre Werkzeugschritte (`CLI · Read App.kt`) direkt in die Statusanzeige des Tabs
+        if (!model.cli) completeLimited(model, msgs, schemas)
+        else kotlinx.coroutines.withContext(app.claudia.llm.CliProgress { onActivity("▸ $it") }) { completeLimited(model, msgs, schemas) }
+
+    private suspend fun completeLimited(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply {
         val limit = requestTimeoutMs() ?: return llm.complete(model, msgs, schemas)
         return kotlinx.coroutines.withTimeoutOrNull(limit) { llm.complete(model, msgs, schemas) }
             ?: throw app.claudia.llm.LlmException("${model.provider.label}: keine Antwort von ${model.id} nach ${limit / 1000} s – Anfrage abgebrochen", 504)

@@ -404,7 +404,8 @@ class Claudia(
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
-        app.claudia.llm.CliChat({ ws() }, allowTools = { app.claudia.llm.CliBackends.allowedToolsEnabled(config[app.claudia.llm.CliBackends.ALLOWED_TOOLS_KEY]) }))
+        app.claudia.llm.CliChat({ ws() }, allowTools = { app.claudia.llm.CliBackends.allowedToolsEnabled(config[app.claudia.llm.CliBackends.ALLOWED_TOOLS_KEY]) },
+            liveProgress = { cliLiveProgress }))
     /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
     val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
         includeLocal = { !gui }, keyAvailable = { m -> llmKeys.isEmpty() || llmKeys[m.provider.name] != null })
@@ -1186,6 +1187,13 @@ class Claudia(
 
     /** CLI-Backends (`cli_backends.txt`) als Text. */
     fun cliBackendsText(): String = cliBackends.text()
+
+    /**
+     * Live-Fortschritt für `claude`-CLI-Backends (`cli_live_progress` in `config.properties`, fehlt = an): `claude -p` läuft
+     * mit `--output-format stream-json --verbose`, Werkzeugschritte erscheinen live in der Statusanzeige des Tabs.
+     */
+    val cliLiveProgress: Boolean get() = app.claudia.llm.CliBackends.liveProgressEnabled(config[app.claudia.llm.CliBackends.LIVE_PROGRESS_KEY])
+    fun setCliLiveProgress(on: Boolean) { config[app.claudia.llm.CliBackends.LIVE_PROGRESS_KEY] = on.toString() }
 
     /** CLI-Backends speichern und Modelle sofort neu erkennen (ohne Neustart); liefert Fehlermeldungen (leer = gespeichert). */
     fun saveCliBackends(text: String): List<String> {
