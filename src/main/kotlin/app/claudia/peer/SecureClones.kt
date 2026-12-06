@@ -19,7 +19,16 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
                        /** Wo diese CLAUDiA den Klon erreicht: 127.0.0.1 (SSH-Tunnel) oder direkt eingetragene IP/Host. */
                        val host: String = "127.0.0.1",
                        /** Lokaler Test-Klon: läuft auf diesem Rechner direkt auf [localPort] (kein SSH-Tunnel). */
-                       val local: Boolean = false) {
+                       val local: Boolean = false,
+                       /** SSH-Ziel (`nutzer@host`) aus dem Direkt-Upload – leer = unbekannt (Platzhalter im Tunnel-Befehl). */
+                       val tunnelTarget: String = "",
+                       /** SSH-Port des Ziels (0 = Standard bzw. ~/.ssh/config). */
+                       val sshPort: Int = 0,
+                       /**
+                        * Paket mit selbststartendem install-service.sh (ab v0.9.18: `enable --now`, Health-Check, `--local-port`/
+                        * `--tunnel-target`). Ältere Einträge (Feld fehlt in der JSON) bekommen weiter den alten Dienst-Befehl.
+                        */
+                       val selfStart: Boolean = true) {
     val pkg: String get() = "claudia-clone-$name"
     val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
@@ -27,7 +36,8 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
      * Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). Keepalive alle 30 s (nach 3 Fehlversuchen sauber
      * beenden statt still hängen), ExitOnForwardFailure: belegter lokaler Port → Fehler statt Tunnel ohne Weiterleitung.
      */
-    val sshCommand: String get() = CloneBuild.tunnelCommand(localPort, remotePort)
+    val sshCommand: String get() = if (tunnelTarget.isNotEmpty()) CloneBuild.tunnelCommand(localPort, remotePort, tunnelTarget, sshPort)
+        else CloneBuild.tunnelCommand(localPort, remotePort)
     /** Ordner mit dem Paket (Anzeige mit ~), Standard ~/claudia-clones. */
     val packageDir: String get() = packagePaths().first().substringBeforeLast('/', "~/claudia-clones")
     /** Startbefehl auf dem Server: entpacken, `start.sh` (Hintergrund, `--daemon`; belegter Port → nächster freier). */
@@ -40,8 +50,17 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     val startCommand: String get() = if (local) localCommand else serverCommand
     /** Klon beenden (`stop.sh` im Paket; als systemd-Dienst: `systemctl stop`). */
     val stopCommand: String get() = if (local) "$packageDir/$pkg/stop.sh" else "./$pkg/stop.sh"
-    /** systemd-Dienst (Port nur, wenn er vom Standard 47920 abweicht). */
-    val serviceCommand: String get() = "sudo ./$pkg/install-service.sh" + (if (remotePort != 47920) " --port $remotePort" else "") + " && sudo systemctl enable --now $pkg"
+    /**
+     * systemd-Dienst installieren, alte Klon-Dienste ablösen und starten – ein Befehl (Port nur, wenn er vom Standard 47920
+     * abweicht). Mit `--local-port` (und bekanntem `--tunnel-target`) gibt install-service.sh am Ende den sofort
+     * ausführbaren Tunnel-Befehl aus. Pakete vor v0.9.18 starten nicht selbst → alter Befehl mit `systemctl enable --now`.
+     */
+    val serviceCommand: String get() {
+        val port = if (remotePort != 47920) " --port $remotePort" else ""
+        if (!selfStart) return "sudo ./$pkg/install-service.sh$port && sudo systemctl enable --now $pkg"
+        // lokaler Test-Klon: kein Tunnel → keine Tunnel-Argumente
+        return "sudo ./$pkg/install-service.sh$port" + if (local) "" else CloneBuild.installArgs(localPort, tunnelTarget, sshPort)
+    }
 
     /** Paketpfade zum Anzeigen (~ statt Home); ältere Einträge ohne Liste → Standardablage. */
     fun packagePaths(home: String = System.getProperty("user.home")): List<String> =
@@ -49,12 +68,15 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
         .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host).put("local", local)
+        .put("tunnel_target", tunnelTarget).put("ssh_port", sshPort).put("self_start", selfStart)
 
     companion object {
         fun parse(o: JSONObject): SecureClone? = runCatching {
             SecureClone(o.getString("name"), o.getString("secret"), o.optLong("expires_at"), o.optString("arch", "amd64"), o.getInt("local_port"),
                 o.optInt("remote_port", 47920), o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" }, o.optBoolean("local"))
+                o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" }, o.optBoolean("local"),
+                o.optString("tunnel_target").let { CloneBuild.sshTarget(it) ?: "" }, o.optInt("ssh_port").takeIf { it in 1..65535 } ?: 0,
+                o.optBoolean("self_start", false))
         }.getOrNull()
     }
 }
@@ -161,9 +183,30 @@ object CloneBuild {
     /** Ordner im Home des Ziels, in den das Paket hochgeladen wird (wird vor `scp` angelegt, nach der Installation geleert). */
     const val REMOTE_DIR = "claudia-clones"
 
-    /** Kopierbarer Tunnel-Befehl (eine Zeile, Platzhalter für Nutzer und Server). */
-    fun tunnelCommand(localPort: Int, remotePort: Int, target: String = "<nutzer>@<server>"): String =
-        (listOf("ssh", "-f") + TUNNEL_OPTS + listOf("-N", "-L", "$localPort:127.0.0.1:$remotePort", target)).joinToString(" ")
+    /** Kopierbarer Tunnel-Befehl (eine Zeile; ohne bekanntes Ziel Platzhalter für Nutzer und Server, SSH-Port mit `-p`). */
+    fun tunnelCommand(localPort: Int, remotePort: Int, target: String = "<nutzer>@<server>", sshPort: Int = 0): String =
+        (listOf("ssh", "-f") + TUNNEL_OPTS + (if (sshPort in 1..65535 && sshPort != 22) listOf("-p", sshPort.toString()) else emptyList()) +
+            listOf("-N", "-L", "$localPort:127.0.0.1:$remotePort", target)).joinToString(" ")
+
+    /**
+     * Zusatzargumente für install-service.sh: lokaler Tunnel-Port der Mutter und (falls bekannt und gültig) SSH-Ziel samt Port –
+     * damit das Skript am Ende einen fertigen `TUNNEL:`-Befehl ohne `<nutzer>`-Platzhalter ausgibt.
+     */
+    fun installArgs(localPort: Int, tunnelTarget: String = "", sshPort: Int = 0): String =
+        " --local-port $localPort" + (sshTarget(tunnelTarget)?.let { " --tunnel-target $it" } ?: "") +
+            (if (sshTarget(tunnelTarget) != null && sshPort in 1..65535 && sshPort != 22) " --ssh-port $sshPort" else "")
+
+    /** `PORT: <n>` aus der Ausgabe von install-service.sh (tatsächlicher Port nach dem Health-Check; Ausweich-Port möglich). */
+    fun installedPort(lines: List<String>): Int? =
+        lines.lastOrNull { it.trim().startsWith("PORT: ") }?.trim()?.removePrefix("PORT: ")?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+
+    /** `STATUS: <zustand>` aus der Ausgabe von install-service.sh (active, installed, failed …). */
+    fun installedStatus(lines: List<String>): String? = lines.lastOrNull { it.trim().startsWith("STATUS: ") }?.trim()?.removePrefix("STATUS: ")?.trim()
+
+    /** Ist 127.0.0.1:[port] erreichbar (TCP-Verbindung, kurzer Timeout)? Prüft den lokalen Tunnel-Port der Mutter. */
+    fun portOpen(port: Int, host: String = "127.0.0.1", timeoutMs: Int = 1000): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), timeoutMs) }; true
+    }.getOrDefault(false)
 
     /** Beschriftung der Direkt-Upload-Schritte (Index = Schritt − 1). */
     val DEPLOY_STEPS = listOf("Verbindung & Zielordner", "Hochladen", "Installieren & Dienst starten", "Tunnel")
@@ -172,8 +215,10 @@ object CloneBuild {
      * Direkt-Upload eines Server-Klons in vier Schritten:
      * 1. `ssh … mkdir -p ~/claudia-clones` (prüft gleich Erreichbarkeit, Host-Schlüssel und Anmeldung),
      * 2. `scp` des `.tar.gz` dorthin,
-     * 3. dort entpacken, `install-service.sh` (als root direkt, sonst `sudo -n`; stoppt alte `claudia-clone-*`-Dienste),
-     *    `systemctl enable --now claudia-clone-<name>`, Kopie mit Schlüssel immer wieder löschen (trap),
+     * 3. dort entpacken, `install-service.sh --local-port <lokal> --tunnel-target <ziel>` (als root direkt, sonst `sudo -n`):
+     *    löst alle anderen `claudia-clone-*`-Dienste ab, startet den eigenen mit `enable --now`, wartet per Health-Check
+     *    (is-active + lauschender Port) und meldet `STATUS:`/`PORT:` (Exit ≠ 0, wenn der Dienst nicht hochkommt);
+     *    Kopie mit Schlüssel immer wieder löschen (trap),
      * 4. Hintergrund-Tunnel `ssh -f … -N -L <lokal>:127.0.0.1:<remote>`. Der Tunnel läuft über `sh`, damit die
      *    Ausgabe-Pipe nach dem Abkoppeln geschlossen ist (sonst wartet der Runner ewig).
      * Port (`-p` bei ssh, `-P` bei scp) und Schlüssel (`-i`, mit IdentitiesOnly) kommen aus [dest].
@@ -185,9 +230,9 @@ object CloneBuild {
         val prepare = "set -e; mkdir -p $dir; chmod 700 $dir; cd $dir; test -w ."
         val remote = "set -e; cd $dir; trap 'rm -rf ./$pkg ./${tarGz.name}' EXIT; rm -rf ./$pkg; tar xzf ./${tarGz.name}; " +
             "if [ \"\$(id -u)\" = 0 ]; then S=; else S='sudo -n'; fi; " +
-            "\$S ./$pkg/install-service.sh$portArg; \$S systemctl enable --now $pkg; " +
-            // Paket liegt jetzt geschützt in /opt/<pkg> – die Kopie mit eingebautem Schlüssel löscht der trap
-            "sleep 2; echo \"Dienst $pkg: \$(\$S systemctl is-active $pkg || true)\""
+            // install-service.sh startet den Dienst selbst und prüft ihn; das Paket liegt danach geschützt in /opt/<pkg> –
+            // die Kopie mit eingebautem Schlüssel löscht der trap
+            "\$S ./$pkg/install-service.sh$portArg" + installArgs(c.localPort, dest.target, dest.port ?: 0)
         val tunnel = listOf("ssh", "-f") + SSH_OPTS + dest.sshArgs + TUNNEL_OPTS + listOf("-N", "-L", "${c.localPort}:127.0.0.1:${c.remotePort}", dest.target)
         return listOf(
             listOf("ssh") + SSH_OPTS + dest.sshArgs + listOf(dest.target, prepare),
@@ -222,6 +267,8 @@ object CloneBuild {
             "address already in use" in t || "cannot listen to port" in t || "port forwarding failed" in t ->
                 "Lokaler Tunnel-Port belegt – alter Tunnel läuft noch?"
             "java 17+ fehlt" in t -> "Auf dem Ziel fehlt Java 17+ (openjdk-17-jre-headless)"
+            "status: failed" in t || "lauscht nach" in t ->
+                "Klon-Dienst startet nicht – auf dem Ziel: journalctl -u claudia-clone-<name> -n 50"
             else -> null
         }
     }

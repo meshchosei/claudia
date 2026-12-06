@@ -1,34 +1,72 @@
 #!/bin/sh
-# Installiert @PKG@ als systemd-Dienst (startet ihn nicht). Aufruf: sudo ./install-service.sh [--port <n>]
+# Installiert @PKG@ als systemd-Dienst und startet ihn sofort (enable --now; nur vorbereiten: --no-start).
+# Aufruf: sudo ./install-service.sh [--port <n>] [--local-port <n>] [--tunnel-target <nutzer@host>] [--ssh-port <n>]
+#                                   [--wait <sekunden>] [--no-start]
 # Legt den Systemnutzer claudia-clone an, kopiert das entpackte Paket nach /opt/@PKG@ (nur root und claudia-clone
 # dürfen lesen – das Paket enthält den Schlüssel) und schreibt /etc/systemd/system/@PKG@.service.
-# Vorher werden alle alten Klon-Dienste (claudia-clone-*.service) und von Hand gestartete Klon-Prozesse beendet
-# (1 Klon pro Zielrechner). Am Ende: Port, Token und Tunnel-Befehl für die CLAUDiA-Mutter.
+# Vorher werden ALLE anderen Klon-Dienste (claudia-clone-*.service, z. B. v01, v02 …) mit „systemctl disable --now“
+# abgelöst und von Hand gestartete Klon-Prozesse beendet (1 Klon pro Zielrechner, Port @PORT@ wird frei).
+# Danach Health-Check (systemctl is-active + lauschender Port) und erst dann STATUS, PORT, TOKEN und ein sofort
+# ausführbarer TUNNEL-Befehl für die CLAUDiA-Mutter (--tunnel-target/--local-port; ohne: Nutzer und Adresse dieses Servers).
 set -eu
 PKG="@PKG@"
 PORT="@PORT@"
 TOKEN="@TOKEN@"
+LOCAL_PORT=47950
+TUNNEL_TARGET=""
+SSH_PORT=""
+WAIT=60
+START=1
+usage() {
+  echo "Aufruf: sudo ./install-service.sh [--port <n>] [--local-port <n>] [--tunnel-target <nutzer@host>] [--ssh-port <n>] [--wait <s>] [--no-start]"
+  echo "  --port           MCP-Port des Klons auf diesem Server (Standard-Port @PORT@)"
+  echo "  --local-port     Tunnel-Port auf dem Rechner der Mutter (Standard 47950)"
+  echo "  --tunnel-target  SSH-Ziel, unter dem die Mutter diesen Server erreicht (Standard: Nutzer@Adresse dieses Servers)"
+  echo "  --ssh-port       SSH-Port für den Tunnel-Befehl (Standard 22)"
+  echo "  --wait           Sekunden, die der Health-Check auf den Dienst wartet (Standard 60)"
+  echo "  --no-start       nur installieren: nichts starten, andere Klon-Dienste laufen weiter"
+}
+num() { case "$2" in ''|*[!0-9]*) echo "$1: Zahl 1–65535" >&2; exit 2 ;; esac
+        [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || { echo "$1: Zahl 1–65535" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-}"; shift ;;
     --port=*) PORT="${1#*=}" ;;
-    -h|--help) echo "Aufruf: sudo ./install-service.sh [--port <n>]   (Standard-Port @PORT@)"; exit 0 ;;
-    *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
+    --local-port) LOCAL_PORT="${2:-}"; shift ;;
+    --local-port=*) LOCAL_PORT="${1#*=}" ;;
+    --tunnel-target) TUNNEL_TARGET="${2:-}"; shift ;;
+    --tunnel-target=*) TUNNEL_TARGET="${1#*=}" ;;
+    --ssh-port) SSH_PORT="${2:-}"; shift ;;
+    --ssh-port=*) SSH_PORT="${1#*=}" ;;
+    --wait) WAIT="${2:-}"; shift ;;
+    --wait=*) WAIT="${1#*=}" ;;
+    --no-start) START=0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unbekannte Option: $1" >&2; usage >&2; exit 2 ;;
   esac
   shift
 done
-case "$PORT" in ''|*[!0-9]*) echo "--port: Zahl 1–65535" >&2; exit 2 ;; esac
-[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || { echo "--port: Zahl 1–65535" >&2; exit 2; }
+num --port "$PORT"
+num --local-port "$LOCAL_PORT"
+[ -z "$SSH_PORT" ] || num --ssh-port "$SSH_PORT"
+case "$WAIT" in ''|*[!0-9]*) echo "--wait: Sekunden (Zahl)" >&2; exit 2 ;; esac
+# nur nutzer@host bzw. host (keine Leerzeichen, keine Optionen wie -oProxyCommand)
+if [ -n "$TUNNEL_TARGET" ] && ! printf '%s' "$TUNNEL_TARGET" | grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._-]*(@[A-Za-z0-9._][A-Za-z0-9._-]*)?$'; then
+  echo "--tunnel-target: nutzer@host oder host" >&2; exit 2
+fi
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen (sudo)" >&2; exit 1; }
 command -v systemctl >/dev/null 2>&1 || { echo "systemd (systemctl) nicht gefunden" >&2; exit 1; }
+# Installationswurzel – leer im Betrieb (/opt, /etc); nur für Tests und Image-Bau gesetzt.
+ROOT="${CLAUDIA_CLONE_ROOT:-}"
 
-# Alle claudia-clone-*.service finden: geladene Units (auch fehlgeschlagene) und installierte Unit-Dateien.
+# Alle claudia-clone-*.service finden: geladene Units (auch fehlgeschlagene) und installierte Unit-Dateien –
+# jede Instanz (v01, v02, v03 …), nicht nur der eigene Name.
 # (Muster wie 'claudia-clone-*.service' versteht „systemctl disable“ nicht – darum erst auflisten, dann einzeln.)
 list_clone_units() {
   {
     systemctl list-units --all --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
     systemctl list-unit-files --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
-    for f in /etc/systemd/system/claudia-clone-*.service /lib/systemd/system/claudia-clone-*.service /usr/lib/systemd/system/claudia-clone-*.service; do
+    for f in "$ROOT"/etc/systemd/system/claudia-clone-*.service "$ROOT"/lib/systemd/system/claudia-clone-*.service "$ROOT"/usr/lib/systemd/system/claudia-clone-*.service; do
       [ -e "$f" ] && basename "$f"
     done
   } | grep -E '^claudia-clone-[a-z0-9-]+\.service$' | sort -u || true
@@ -52,15 +90,22 @@ clone_pids() {
   done
 }
 
+# Einen Dienst ablösen: stoppen + Autostart aus, Fehlerzustand zurücksetzen.
+retire_unit() {
+  u="$1"
+  if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then
+    case "$u" in
+      "$PKG.service") echo "Eigener Dienst $u läuft noch – wird für die Neuinstallation gestoppt" ;;
+      *) echo "Alter Klon-Dienst: $u – wird gestoppt und deaktiviert" ;;
+    esac
+  fi
+  systemctl disable --now "$u" >/dev/null 2>&1 || systemctl stop "$u" >/dev/null 2>&1 || true
+  systemctl reset-failed "$u" >/dev/null 2>&1 || true
+}
+
 # 1-Klon-pro-System-Regel: erst alle Klon-Dienste stoppen/deaktivieren, dann verbliebene JVMs beenden.
 stop_existing_clones() {
-  for u in $(list_clone_units); do
-    if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then
-      echo "Alter Klon-Dienst: $u – wird gestoppt und deaktiviert"
-    fi
-    systemctl disable --now "$u" >/dev/null 2>&1 || systemctl stop "$u" >/dev/null 2>&1 || true
-    systemctl reset-failed "$u" >/dev/null 2>&1 || true
-  done
+  for u in $(list_clone_units); do retire_unit "$u"; done
   pids=$(clone_pids)
   [ -n "$pids" ] || return 0
   echo "Beende von Hand gestartete Klon-Prozesse: $(echo $pids)"
@@ -77,10 +122,63 @@ stop_existing_clones() {
   done
   for pid in $alive; do kill -KILL "$pid" 2>/dev/null || true; done
 }
-stop_existing_clones
+
+# Ports, auf denen der Hauptprozess des Dienstes lauscht (ss -p). Ohne Prozess-Infos: ob @PORT@ überhaupt lauscht.
+listening_ports() {
+  out=$(ss -ltnpH 2>/dev/null || true)
+  pid=$(systemctl show -p MainPID --value "$PKG" 2>/dev/null || true)
+  if [ -n "$pid" ] && [ "$pid" != 0 ] && printf '%s\n' "$out" | grep -q 'pid='; then
+    printf '%s\n' "$out" | grep "pid=$pid," | awk '{print $4}' | sed 's/.*://'
+  else
+    printf '%s\n' "$out" | awk '{print $4}' | sed 's/.*://' | grep -x "$PORT" || true
+  fi
+}
+
+# Health-Check: Dienst aktiv UND lauscht auf einem Port (bevorzugt PORT, sonst der Ausweich-Port PORT+1 … PORT+19).
+# Ergebnis in ACTUAL_PORT; Rückgabe 1 = nicht aktiv geworden.
+health_check() {
+  ACTUAL_PORT=""
+  i=0
+  while [ "$i" -le "$WAIT" ]; do
+    state=$(systemctl is-active "$PKG" 2>/dev/null || true)
+    if [ "$state" = active ]; then
+      if ! command -v ss >/dev/null 2>&1; then
+        echo "Hinweis: ss fehlt – Port-Check übersprungen"; ACTUAL_PORT="$PORT"; return 0
+      fi
+      ports=$(listening_ports)
+      if printf '%s\n' "$ports" | grep -qx "$PORT"; then ACTUAL_PORT="$PORT"; return 0; fi
+      for p in $ports; do
+        if [ "$p" -gt "$PORT" ] 2>/dev/null && [ "$p" -le $((PORT + 19)) ]; then ACTUAL_PORT="$p"; return 0; fi
+      done
+    elif [ "$state" = failed ]; then
+      return 1
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
+
+# Tunnel-Ziel ohne Platzhalter: --tunnel-target, sonst aufrufender Nutzer @ FQDN bzw. erste IP (nie eine Container-ID).
+default_target() {
+  u="${SUDO_USER:-}"; [ -n "$u" ] || u="$(id -un 2>/dev/null || echo root)"
+  h="$(hostname -f 2>/dev/null || true)"
+  case "$h" in *.*) ;; *) h="$(hostname -I 2>/dev/null | awk '{print $1}' || true)" ;; esac
+  [ -n "$h" ] || h="$(hostname 2>/dev/null || echo localhost)"
+  echo "$u@$h"
+}
+
+if [ "$START" = 1 ]; then
+  stop_existing_clones
+else
+  # Nur vorbereiten: laufende Klone bleiben, nur die eigene alte Instanz wird für das Ersetzen gestoppt.
+  retire_unit "$PKG.service"
+  others=$(list_clone_units | grep -vx "$PKG.service" || true)
+  [ -z "$others" ] || echo "Hinweis (--no-start): weitere Klon-Dienste bleiben aktiv: $(echo $others)"
+fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DEST="/opt/$PKG"
+DEST="$ROOT/opt/$PKG"
 if ! getent passwd claudia-clone >/dev/null 2>&1; then
   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin claudia-clone
 fi
@@ -90,13 +188,38 @@ fi
 chown -R root:claudia-clone "$DEST"
 chmod -R u=rwX,g=rX,o= "$DEST"
 
-UNIT="/etc/systemd/system/$PKG.service"
+UNIT="$ROOT/etc/systemd/system/$PKG.service"
+mkdir -p "$(dirname "$UNIT")"
 sed "s|--port [0-9][0-9]*|--port $PORT|" "$DEST/$PKG.service" > "$UNIT"
 chmod 644 "$UNIT"
 systemctl daemon-reload
 
-HOSTNAME_SHORT="$(hostname 2>/dev/null || echo '<server>')"
-echo "Dienst $PKG installiert (nur 127.0.0.1). Starten: systemctl enable --now $PKG"
-echo "PORT: $PORT"
+[ -n "$TUNNEL_TARGET" ] || TUNNEL_TARGET="$(default_target)"
+tunnel_cmd() {
+  echo "ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes${SSH_PORT:+ -p $SSH_PORT} -N -L $LOCAL_PORT:127.0.0.1:$1 $TUNNEL_TARGET"
+}
+
+if [ "$START" = 0 ]; then
+  echo "Dienst $PKG installiert (nur 127.0.0.1), nicht gestartet. Starten: systemctl enable --now $PKG"
+  echo "STATUS: installed"
+  echo "PORT: $PORT"
+  echo "TOKEN: $TOKEN"
+  echo "TUNNEL: $(tunnel_cmd "$PORT")   → http://127.0.0.1:$LOCAL_PORT/mcp"
+  exit 0
+fi
+
+systemctl daemon-reload && systemctl enable --now "$PKG"
+if ! health_check; then
+  st=$(systemctl is-active "$PKG" 2>/dev/null || true)
+  [ -n "$st" ] && [ "$st" != active ] || st=failed
+  echo "STATUS: $st"
+  echo "FEHLER: Dienst $PKG läuft nicht bzw. lauscht nach ${WAIT} s auf keinem Port – letzte Meldungen:" >&2
+  journalctl -u "$PKG" -n 20 --no-pager >&2 2>/dev/null || true
+  exit 1
+fi
+[ "$ACTUAL_PORT" = "$PORT" ] || echo "Hinweis: Port $PORT war belegt – $PKG lauscht auf Ausweich-Port $ACTUAL_PORT"
+echo "Dienst $PKG läuft (nur 127.0.0.1, Autostart an)."
+echo "STATUS: active"
+echo "PORT: $ACTUAL_PORT"
 echo "TOKEN: $TOKEN"
-echo "TUNNEL: ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:$PORT <nutzer>@$HOSTNAME_SHORT   → http://127.0.0.1:47950/mcp"
+echo "TUNNEL: $(tunnel_cmd "$ACTUAL_PORT")   → http://127.0.0.1:$LOCAL_PORT/mcp"

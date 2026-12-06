@@ -42,7 +42,7 @@ class CloneDeployTest {
         val cfg = Config(tmp.newFolder()); cfg["clone_source_dir"] = src.path
         val home = tmp.newFolder()
         return Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
-            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }, lock = SecureLock.NONE).also { apps += it; it.cloneRunner = runner; it.deployWaitTries = 1 }
+            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }, lock = SecureLock.NONE).also { apps += it; it.cloneRunner = runner; it.deployWaitTries = 1; it.tunnelProbe = { true } }
     }
 
     /** Bau liefert .tar.gz (+ .deb); Upload-Schritte werden aufgezeichnet und liefern [codes] (Index 0 = scp). */
@@ -66,7 +66,7 @@ class CloneDeployTest {
         assertEquals(listOf("scp") + opts + listOf("/out/claudia-clone-hetzner-1.tar.gz", "root@server:claudia-clones/"), scp)
         assertEquals("root@server", ssh[ssh.size - 2])
         val remote = ssh.last()
-        listOf("tar xzf ./claudia-clone-hetzner-1.tar.gz", "./claudia-clone-hetzner-1/install-service.sh", "systemctl enable --now claudia-clone-hetzner-1", "sudo -n", "set -e",
+        listOf("tar xzf ./claudia-clone-hetzner-1.tar.gz", "./claudia-clone-hetzner-1/install-service.sh", "install-service.sh --local-port 47951 --tunnel-target root@server", "sudo -n", "set -e",
             "trap 'rm -rf ./claudia-clone-hetzner-1 ./claudia-clone-hetzner-1.tar.gz' EXIT")
             .forEach { assertTrue("$it fehlt in $remote", remote.contains(it)) }
         assertTrue("BatchMode – nie nach Passwort fragen", ssh.contains("BatchMode=yes"))

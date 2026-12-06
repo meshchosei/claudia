@@ -104,5 +104,5 @@ fi
 [ "$GENERATED" = 1 ] && echo "SCHLÜSSEL: ${SECRET}   (einmalig angezeigt – in CLAUDiA als Remote-Klon mit diesem Token eintragen)"
 echo "SERVER: tar xzf ${PKG}.tar.gz && ./${PKG}/start.sh   (Port ${PORT}, belegt → nächster freier)"
 echo "STOPP: ./${PKG}/stop.sh"
-echo "DIENST: sudo ./${PKG}/install-service.sh --port ${PORT} && sudo systemctl enable --now ${PKG}"
+echo "DIENST: sudo ./${PKG}/install-service.sh --port ${PORT} --local-port 47950 --tunnel-target <nutzer>@<server>   (löst alte Klon-Dienste ab, startet und prüft den Dienst, gibt den fertigen TUNNEL-Befehl aus; nur vorbereiten: --no-start)"
 echo "TUNNEL: ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:${PORT} <nutzer>@<server>   → http://127.0.0.1:47950/mcp"

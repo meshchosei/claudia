@@ -1,11 +1,25 @@
 #!/bin/sh
 # Startet den abgesicherten CLAUDiA-Klon @PKG@ im Hintergrund (--daemon) auf Port @PORT@.
 # Ist der Port belegt, nimmt der Klon automatisch den nächsten freien (CLAUDiA-Mutter findet ihn dort selbst).
+# Ist @PKG@ als systemd-Dienst installiert (install-service.sh), startet start.sh stattdessen den Dienst (als root
+# selbst, sonst per sudo -n) – nie einen zweiten Klon daneben.
 # Weitere Optionen werden durchgereicht, z. B. ./start.sh --port 47931 oder ./start.sh --strict-port
 D="$(cd "$(dirname "$0")" && pwd)"
-# Läuft der Klon schon als systemd-Dienst, keinen zweiten Klon daneben starten (1 Klon pro Zielrechner).
-if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet @PKG@ 2>/dev/null; then
-  echo "@PKG@ läuft bereits als systemd-Dienst – Status: systemctl status @PKG@, beenden: sudo systemctl stop @PKG@"
-  exit 0
+if command -v systemctl >/dev/null 2>&1; then
+  # Läuft der Klon schon als systemd-Dienst, keinen zweiten Klon daneben starten (1 Klon pro Zielrechner).
+  if systemctl is-active --quiet @PKG@ 2>/dev/null; then
+    echo "@PKG@ läuft bereits als systemd-Dienst – Status: systemctl status @PKG@, beenden: sudo systemctl stop @PKG@"
+    exit 0
+  fi
+  # Installiert, aber gestoppt → Dienst starten statt Handstart
+  if [ -f /etc/systemd/system/@PKG@.service ]; then
+    if [ "$(id -u)" = 0 ]; then S=""; else S="sudo -n"; fi
+    if $S systemctl enable --now @PKG@ 2>/dev/null; then
+      echo "@PKG@ als systemd-Dienst gestartet – Status: systemctl status @PKG@"
+      exit 0
+    fi
+    echo "@PKG@ ist als systemd-Dienst installiert – starten mit: sudo systemctl enable --now @PKG@" >&2
+    exit 1
+  fi
 fi
 exec "$D/bin/@PKG@" --port @PORT@ --daemon "$@"

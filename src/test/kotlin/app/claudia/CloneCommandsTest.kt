@@ -54,7 +54,7 @@ class CloneCommandsTest {
         assertEquals("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh", srv.startCommand)
         assertEquals("./claudia-clone-hetzner-1/stop.sh", srv.stopCommand)
         assertEquals("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", srv.sshCommand)
-        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1", srv.serviceCommand)
+        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh --local-port 47950", srv.serviceCommand)
         val loc = SecureClone("testbox", secret, 0, "amd64", 47923, remotePort = 47923, local = true)
         assertEquals(listOf("~/claudia-clones/claudia-clone-testbox.tar.gz"), loc.packagePaths())               // ältere Einträge ohne Liste
         assertEquals("~/claudia-clones/claudia-clone-testbox/start.sh", loc.startCommand)
@@ -63,7 +63,7 @@ class CloneCommandsTest {
         // anderer Ausgabeordner → Befehle dort
         val other = loc.copy(packages = listOf("/srv/out/claudia-clone-testbox.tar.gz"))
         assertEquals("/srv/out/claudia-clone-testbox/start.sh", other.startCommand); assertEquals("cd /srv/out && tar xzf claudia-clone-testbox.tar.gz", other.unpackCommand)
-        assertEquals("sudo ./claudia-clone-testbox/install-service.sh --port 47923 && sudo systemctl enable --now claudia-clone-testbox", loc.serviceCommand)
+        assertEquals("sudo ./claudia-clone-testbox/install-service.sh --port 47923", loc.serviceCommand)
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -80,7 +80,7 @@ class CloneCommandsTest {
         onNodeWithText("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh").assertExists()
         onNodeWithText("./claudia-clone-hetzner-1/stop.sh").assertExists()
         onNodeWithText("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
-        onNodeWithText("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1").assertExists()
+        onNodeWithText("sudo ./claudia-clone-hetzner-1/install-service.sh --local-port 47950").assertExists()
         onNodeWithContentDescription(CLONE_COPY + "SSH-Tunnel: hetzner-1").performScrollTo().performClick(); waitForIdle()
         assertEquals("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", clip)
         onNodeWithContentDescription(CLONE_COPY + "Start: hetzner-1").performScrollTo().performClick(); waitForIdle()

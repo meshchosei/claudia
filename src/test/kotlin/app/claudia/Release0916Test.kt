@@ -34,11 +34,11 @@ class Release0916Test {
     private val sshOpts = listOf("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
 
     @Test fun versionIs0916() {
-        assertEquals("0.9.17", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.17\""))
-        assertEquals("# CLAUDiA v0.9.17", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.17"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.17\""))
+        assertEquals("0.9.18", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.18\""))
+        assertEquals("# CLAUDiA v0.9.18", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.18"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.18\""))
     }
 
     // ------------------------------------------------------------------ SSH-Ziel, Port, Schlüssel
@@ -71,7 +71,7 @@ class Release0916Test {
         // 3. Installation im selben Ordner, Schlüsselkopie wird per trap immer gelöscht
         assertEquals(listOf("ssh") + sshOpts + listOf("-p", "2222") + key + "deploy@server", install.dropLast(1))
         listOf("cd \"\$HOME/claudia-clones\"", "trap 'rm -rf ./claudia-clone-hetzner-1 ./claudia-clone-hetzner-1.tar.gz' EXIT",
-            "\$S ./claudia-clone-hetzner-1/install-service.sh;", "\$S systemctl enable --now claudia-clone-hetzner-1")
+            "\$S ./claudia-clone-hetzner-1/install-service.sh --local-port 47951 --tunnel-target deploy@server --ssh-port 2222")
             .forEach { assertTrue("$it fehlt", install.last().contains(it)) }
         listOf(mkdir.last(), install.last()).forEach { assertEquals(0, ProcessBuilder("sh", "-n", "-c", it).start().waitFor()) }
         // 4. Tunnel mit Keepalive und ExitOnForwardFailure, Port mit -p
@@ -102,7 +102,7 @@ class Release0916Test {
         val cfg = Config(tmp.newFolder()); cfg["clone_source_dir"] = src.path
         val home = tmp.newFolder()
         return Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
-            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }, lock = SecureLock.NONE).also { apps += it; it.cloneRunner = runner; it.deployWaitTries = 1 }
+            discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }, lock = SecureLock.NONE).also { apps += it; it.cloneRunner = runner; it.deployWaitTries = 1; it.tunnelProbe = { true } }
     }
 
     /** Bau liefert ein echtes .tar.gz; Upload-Schritte werden aufgezeichnet, Schritt [failAt] (0-basiert) scheitert mit [lines]. */
@@ -168,12 +168,12 @@ class Release0916Test {
             CloneBuild.tunnelCommand(47952, 47925, "root@srv"))
         assertEquals("tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh", srv.startCommand)
         assertEquals("./claudia-clone-hetzner-1/stop.sh", srv.stopCommand)
-        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh && sudo systemctl enable --now claudia-clone-hetzner-1", srv.serviceCommand)
-        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh --port 47925 && sudo systemctl enable --now claudia-clone-hetzner-1",
+        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh --local-port 47950", srv.serviceCommand)
+        assertEquals("sudo ./claudia-clone-hetzner-1/install-service.sh --port 47925 --local-port 47950",
             srv.copy(remotePort = 47925).serviceCommand)
         // dieselben Optionen im Bau-Skript, in install-service.sh und in der Doku
         assertTrue(File("build-secure-clone.sh").readText().contains("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:\${PORT}"))
-        assertTrue(File("packaging/clone/install-service.sh.in").readText().contains("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:\$PORT"))
+        assertTrue(File("packaging/clone/install-service.sh.in").readText().contains("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes\${SSH_PORT:+ -p \$SSH_PORT} -N -L \$LOCAL_PORT:127.0.0.1:\$1"))
         listOf("README.md", "HANDBUCH.md").forEach { f ->
             assertTrue(f, File(f).readText().contains(tunnel))
             assertFalse("alter Tunnel ohne Keepalive in $f", File(f).readText().contains("ssh -f -o ServerAliveInterval=30 -N -L"))
@@ -195,7 +195,7 @@ class Release0916Test {
             .forEach { assertTrue(it, script.contains(it)) }
         assertFalse(script.contains("systemctl disable --now 'claudia-clone-*.service'"))
         // Abschluss: Port, Token, Tunnel
-        listOf("echo \"PORT: \$PORT\"", "echo \"TOKEN: \$TOKEN\"", "echo \"TUNNEL: ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes")
+        listOf("echo \"PORT: \$PORT\"", "echo \"TOKEN: \$TOKEN\"", "echo \"TUNNEL: \$(tunnel_cmd")
             .forEach { assertTrue(it, script.contains(it)) }
         assertTrue(script.contains("TOKEN=\"$secret\""))
         val gradle = File("build.gradle.kts").readText()

@@ -147,7 +147,7 @@ class CloneRowTest {
         assertEquals("http://127.0.0.1:47931/mcp", c.remotes.list.value.single().url)
         assertEquals("claudia-clone-lokal-test (lokal)", c.remotes.list.value.single().name)
         assertEquals("/x/claudia-clone-lokal-test/start.sh", sc.startCommand)
-        assertEquals("sudo ./claudia-clone-lokal-test/install-service.sh --port 47931 && sudo systemctl enable --now claudia-clone-lokal-test", sc.serviceCommand)
+        assertEquals("sudo ./claudia-clone-lokal-test/install-service.sh --port 47931", sc.serviceCommand)
         // Server-Ziel bleibt beim Tunnel-Port 47950 und Server-Port 47920 (kein --port)
         runBlocking { c.buildSecureClone("server-test", CloneBuild.Expiry.HOUR, "amd64", false, tmp.newFolder("o2"))!!.join() }
         val srv = c.secureClones.list.value.first { it.name == "server-test" }

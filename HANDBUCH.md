@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.17 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.18 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -665,10 +665,13 @@ optional `.deb`, Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+
   `-i` für den Schlüssel):
   1. `ssh <ziel> mkdir -p ~/claudia-clones` (prüft Erreichbarkeit, Server-Schlüssel und Anmeldung),
   2. `scp claudia-clone-<name>.tar.gz <ziel>:claudia-clones/`,
-  3. dort entpacken, `install-service.sh` (als root direkt, sonst `sudo -n`), `systemctl enable --now claudia-clone-<name>`;
-     die Paketkopie mit dem eingebauten Schlüssel wird danach – auch im Fehlerfall – wieder gelöscht,
-  4. Tunnel `ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L <lokal>:127.0.0.1:47920 <ziel>`
-     (ein alter Tunnel derselben CLAUDiA auf demselben lokalen Port wird vorher beendet).
+  3. dort entpacken, `install-service.sh --local-port <lokal> --tunnel-target <ziel>` (als root direkt, sonst `sudo -n`):
+     löst alle anderen Klon-Dienste ab, startet den eigenen mit `enable --now` und wartet per Health-Check, bis er aktiv
+     ist und lauscht (Exit-Code 1 mit `journalctl`-Auszug, wenn nicht); die Paketkopie mit dem eingebauten Schlüssel wird
+     danach – auch im Fehlerfall – wieder gelöscht,
+  4. Tunnel `ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L <lokal>:127.0.0.1:<PORT> <ziel>`
+     zum gemeldeten `PORT:` (auch ein Ausweich-Port; ein alter Tunnel derselben CLAUDiA auf demselben lokalen Port wird
+     vorher beendet). Danach prüft CLAUDiA sofort, ob der lokale Tunnel-Port (47950, 47951 …) erreichbar ist.
 
   Voraussetzung: SSH-Schlüssel ohne Passwortabfrage und root bzw. sudo ohne Passwort. Jeder Schritt und jede
   ssh/scp-Zeile erscheint im Bau-Protokoll (das Token maskiert). Bei Erfolg: „✓ claudia-clone-<name> läuft auf <ziel> …“;
@@ -696,18 +699,25 @@ Umgebung und landet nie im `build/`-Ordner.
 # auf dem Server
 tar xzf claudia-clone-hetzner-1.tar.gz && ./claudia-clone-hetzner-1/start.sh
 ./claudia-clone-hetzner-1/stop.sh                    # beenden
-# dauerhaft als systemd-Dienst (legt Nutzer claudia-clone an, kopiert nach /opt/claudia-clone-<name>)
-sudo ./claudia-clone-hetzner-1/install-service.sh [--port 47920] && sudo systemctl enable --now claudia-clone-hetzner-1
-# auf diesem Rechner (-f: Hintergrund; ServerAlive*: Tunnel bleibt offen, tote Verbindung wird erkannt;
+# dauerhaft als systemd-Dienst (legt Nutzer claudia-clone an, kopiert nach /opt/claudia-clone-<name>,
+#  löst alte Klon-Dienste ab, startet mit enable --now und prüft; nur vorbereiten: --no-start)
+sudo ./claudia-clone-hetzner-1/install-service.sh [--port 47920] --local-port 47950 --tunnel-target root@server
+# auf diesem Rechner (den fertigen Befehl gibt install-service.sh als TUNNEL: aus) (-f: Hintergrund; ServerAlive*: Tunnel bleibt offen, tote Verbindung wird erkannt;
 #  ExitOnForwardFailure: belegter lokaler Port → sofort Fehler)
 ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
 - `install-service.sh` erkennt alte Klon-Dienste (`systemctl list-units`/`list-unit-files 'claudia-clone-*.service'` und
   die Unit-Dateien), stoppt und deaktiviert jeden einzeln und beendet von Hand gestartete Klon-JVMs (nie sich selbst oder
-  die eigene ssh-/sudo-Sitzung). Am Ende gibt es `PORT:`, `TOKEN:` und den fertigen `TUNNEL:`-Befehl aus.
+  die eigene ssh-/sudo-Sitzung). Seit 0.9.18 startet es den neuen Dienst selbst (`systemctl daemon-reload && systemctl
+  enable --now claudia-clone-<name>`), prüft ihn per Health-Check (`systemctl is-active` + lauschender Port, `--wait <s>`,
+  Standard 60) und gibt erst dann `STATUS: active`, `PORT:`, `TOKEN:` und den fertigen `TUNNEL:`-Befehl aus. Mit
+  `--tunnel-target <nutzer@host>` und `--local-port <port>` (optional `--ssh-port <n>`) ist er sofort ausführbar, ohne
+  `<nutzer>`-Platzhalter; ohne Ziel nimmt das Skript den aufrufenden Nutzer und FQDN bzw. erste IP des Servers.
+  `--no-start` installiert nur (andere Klon-Dienste laufen dann weiter, `STATUS: installed`).
 - `start.sh` startet im Hintergrund auf dem Bau-Port; weitere Optionen werden durchgereicht (`./start.sh --strict-port`).
-  Läuft der Klon schon als systemd-Dienst, startet `start.sh` keinen zweiten.
+  Läuft der Klon schon als systemd-Dienst, startet `start.sh` keinen zweiten; ist der Dienst installiert, aber gestoppt,
+  startet `start.sh` ihn über systemd (als root direkt, sonst per `sudo -n`).
 - `stop.sh` beendet den aus diesem Ordner gestarteten Klon (SIGTERM, nach 10 s SIGKILL); läuft er als Dienst:
   `sudo systemctl stop claudia-clone-<name>` (als root erledigt `stop.sh` das selbst).
 - Die systemd-Unit startet bei Absturz neu (nach 10 s, höchstens 5 Mal in 5 Minuten), nach Ablauf des Zeitlimits nicht.
@@ -752,12 +762,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.17_amd64.deb` bzw. `claudia-headless_0.9.17_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.18_amd64.deb` bzw. `claudia-headless_0.9.18_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.17_amd64.deb
+sudo dpkg -i claudia-headless_0.9.18_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -849,7 +859,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.17_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.18_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

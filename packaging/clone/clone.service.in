@@ -1,5 +1,5 @@
-# Abgesicherter CLAUDiA-Headless-Klon @NAME@ – installiert, aber nicht gestartet.
-# Starten: systemctl enable --now @PKG@
+# Abgesicherter CLAUDiA-Headless-Klon @NAME@ – install-service.sh installiert und startet ihn (enable --now).
+# Von Hand: systemctl enable --now @PKG@
 [Unit]
 Description=CLAUDiA abgesicherter Headless-Klon (@NAME@)
 After=network-online.target

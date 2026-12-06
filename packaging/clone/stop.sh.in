@@ -1,10 +1,11 @@
 #!/bin/sh
 # Beendet den aus diesem Ordner gestarteten abgesicherten CLAUDiA-Klon @PKG@ (SIGTERM, nach 10 s SIGKILL).
-# Läuft er als systemd-Dienst: sudo systemctl stop @PKG@ (als root erledigt das dieses Skript selbst).
+# Läuft er als systemd-Dienst, stoppt das Skript den Dienst selbst (als root direkt, sonst per sudo -n).
 D="$(cd "$(dirname "$0")" && pwd -P)"
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet @PKG@ 2>/dev/null; then
-  if [ "$(id -u)" = 0 ]; then
-    systemctl stop @PKG@ && echo "@PKG@ (systemd-Dienst) gestoppt – Autostart abschalten: systemctl disable @PKG@"
+  if [ "$(id -u)" = 0 ]; then S=""; else S="sudo -n"; fi
+  if $S systemctl stop @PKG@ 2>/dev/null; then
+    echo "@PKG@ (systemd-Dienst) gestoppt – Autostart abschalten: sudo systemctl disable @PKG@"
   else
     echo "@PKG@ läuft als systemd-Dienst – beenden mit: sudo systemctl stop @PKG@"
   fi
