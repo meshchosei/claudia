@@ -210,8 +210,9 @@ class CloneServiceTest {
         fun run(vararg a: String): Pair<Int, String> { val p = ProcessBuilder(listOf(sh!!, script.path) + a).redirectErrorStream(true).start()
             return p.waitFor() to p.inputStream.bufferedReader().readText() }
         assertEquals(0, ProcessBuilder(sh, "-n", script.path).start().waitFor())
-        assertTrue("Script muss die systemweiten alten Klone ablösen", script.readText().contains("systemctl disable --now 'claudia-clone-*.service'"))
-        assertTrue("Manuell gestartete Klon-Prozesse werden gesucht", script.readText().contains("pgrep -f '[c]laudia-clone-'"))
+        assertTrue("Script muss die systemweiten alten Klone erkennen", script.readText().contains("list-unit-files --plain --no-legend --no-pager 'claudia-clone-*.service'"))
+        assertTrue("… und jeden einzeln ablösen", script.readText().contains("systemctl disable --now \"${'$'}u\""))
+        assertTrue("Manuell gestartete Klon-JVMs werden gesucht, nie das Skript selbst", script.readText().contains("pgrep -f -- 'claudia-clone-[a-z0-9-]+/(lib/|bin/claudia-clone-)'"))
         assertTrue(script.readText().contains("kill -TERM ${'$'}pids"))
         assertTrue(script.readText().contains("kill -KILL \"${'$'}pid\" 2>/dev/null || true"))
         assertTrue(run("--help").second.contains("47993"))

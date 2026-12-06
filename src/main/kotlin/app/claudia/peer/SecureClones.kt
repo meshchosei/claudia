@@ -11,7 +11,8 @@ import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * Ein gebauter abgesicherter Headless-Klon: eincompilierter Schlüssel, Ablauf, Ziel-Architektur und der lokale Port,
- * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -f -o ServerAliveInterval=30 -N -L <localPort>:127.0.0.1:<remotePort> …`).
+ * über den diese CLAUDiA ihn per SSH-Tunnel erreicht (`ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes
+ * -N -L <localPort>:127.0.0.1:<remotePort> …`).
  */
 data class SecureClone(val name: String, val secret: String, val expiresAt: Long, val arch: String, val localPort: Int,
                        val remotePort: Int = 47920, val packages: List<String> = emptyList(), val createdMs: Long = System.currentTimeMillis(),
@@ -22,8 +23,11 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     val pkg: String get() = "claudia-clone-$name"
     val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
-    /** Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). */
-    val sshCommand: String get() = "ssh -f -o ServerAliveInterval=30 -N -L $localPort:127.0.0.1:$remotePort <nutzer>@<server>"
+    /**
+     * Vorschlag für den Tunnel (Nutzer und Server trägt der Mensch ein). Keepalive alle 30 s (nach 3 Fehlversuchen sauber
+     * beenden statt still hängen), ExitOnForwardFailure: belegter lokaler Port → Fehler statt Tunnel ohne Weiterleitung.
+     */
+    val sshCommand: String get() = CloneBuild.tunnelCommand(localPort, remotePort)
     /** Ordner mit dem Paket (Anzeige mit ~), Standard ~/claudia-clones. */
     val packageDir: String get() = packagePaths().first().substringBeforeLast('/', "~/claudia-clones")
     /** Startbefehl auf dem Server: entpacken, `start.sh` (Hintergrund, `--daemon`; belegter Port → nächster freier). */
@@ -134,30 +138,92 @@ object CloneBuild {
             .takeIf { File(it, SCRIPT).isFile && File(it, "build.gradle.kts").isFile }
 
     /** SSH-Ziel prüfen (`nutzer@host`, `host` oder Alias aus ~/.ssh/config); null = ungültig (Leerzeichen, führendes „-“ …). */
-    fun sshTarget(s: String): String? = s.trim().takeIf { it.matches(Regex("""[A-Za-z0-9._][A-Za-z0-9._-]*(@[A-Za-z0-9._][A-Za-z0-9._:-]*)?""")) && it.length <= 200 }
-
-    /** Gemeinsame SSH-Optionen: nie nach Passwörtern fragen (keine Konsole), kurzer Verbindungs-Timeout. */
-    private val SSH_OPTS = listOf("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
+    fun sshTarget(s: String): String? = s.trim().takeIf { it.matches(Regex("""[A-Za-z0-9._][A-Za-z0-9._-]*(@[A-Za-z0-9._][A-Za-z0-9._-]*)?""")) && it.length <= 200 }
 
     /**
-     * Direkt-Upload eines Server-Klons: `scp` des `.tar.gz` ins Home des Ziels, dort entpacken, `install-service.sh`
-     * (als root direkt, sonst `sudo -n`), `systemctl enable --now claudia-clone-<name>`, dann Hintergrund-Tunnel
-     * `ssh -f -o ServerAliveInterval=30 -N -L <lokal>:127.0.0.1:<remote>`. Der Tunnel läuft über `sh`, damit die
-     * Ausgabe-Pipe nach dem Abkoppeln geschlossen ist (sonst wartet der Runner ewig).
+     * Vollständiges SSH-Ziel: `nutzer@host` (optional `nutzer@host:port`), Port aus eigenem Feld (hat Vorrang) und optionaler
+     * Schlüssel (`~/…` wird aufgelöst). null = ungültig (Optionen-Injektion, Leerzeichen, Port außerhalb 1–65535 …).
      */
-    fun deployCommands(c: SecureClone, tarGz: File, target: String, log: File): List<List<String>> {
+    fun sshDest(target: String, port: String = "", key: String = "", home: String = System.getProperty("user.home")): SshDest? {
+        val t = target.trim().removePrefix("ssh://")
+        val m = Regex("""^(.+?)(?::(\d{1,5}))?$""").matchEntire(t) ?: return null
+        val host = sshTarget(m.groupValues[1]) ?: return null
+        val p = port.trim().ifEmpty { m.groupValues[2] }.ifEmpty { null }?.let { it.toIntOrNull()?.takeIf { n -> n in 1..65535 } ?: return null }
+        val k = key.trim().ifEmpty { null }?.let { if (it == "~" || it.startsWith("~/")) home + it.removePrefix("~") else it }
+        if (k != null && (k.startsWith("-") || k.any { it == '\n' || it == '\r' || it == '\u0000' } || k.length > 1024)) return null
+        return SshDest(host, p, k)
+    }
+
+    /** Gemeinsame SSH-Optionen: nie nach Passwörtern fragen (keine Konsole), neue Server-Schlüssel annehmen (geänderte nie), kurzer Timeout. */
+    val SSH_OPTS = listOf("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
+    /** Tunnel-Optionen: Keepalive (stille Tunnel bleiben offen, tote werden erkannt) und Abbruch, wenn die Weiterleitung scheitert. */
+    val TUNNEL_OPTS = listOf("-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes")
+    /** Ordner im Home des Ziels, in den das Paket hochgeladen wird (wird vor `scp` angelegt, nach der Installation geleert). */
+    const val REMOTE_DIR = "claudia-clones"
+
+    /** Kopierbarer Tunnel-Befehl (eine Zeile, Platzhalter für Nutzer und Server). */
+    fun tunnelCommand(localPort: Int, remotePort: Int, target: String = "<nutzer>@<server>"): String =
+        (listOf("ssh", "-f") + TUNNEL_OPTS + listOf("-N", "-L", "$localPort:127.0.0.1:$remotePort", target)).joinToString(" ")
+
+    /** Beschriftung der Direkt-Upload-Schritte (Index = Schritt − 1). */
+    val DEPLOY_STEPS = listOf("Verbindung & Zielordner", "Hochladen", "Installieren & Dienst starten", "Tunnel")
+
+    /**
+     * Direkt-Upload eines Server-Klons in vier Schritten:
+     * 1. `ssh … mkdir -p ~/claudia-clones` (prüft gleich Erreichbarkeit, Host-Schlüssel und Anmeldung),
+     * 2. `scp` des `.tar.gz` dorthin,
+     * 3. dort entpacken, `install-service.sh` (als root direkt, sonst `sudo -n`; stoppt alte `claudia-clone-*`-Dienste),
+     *    `systemctl enable --now claudia-clone-<name>`, Kopie mit Schlüssel immer wieder löschen (trap),
+     * 4. Hintergrund-Tunnel `ssh -f … -N -L <lokal>:127.0.0.1:<remote>`. Der Tunnel läuft über `sh`, damit die
+     *    Ausgabe-Pipe nach dem Abkoppeln geschlossen ist (sonst wartet der Runner ewig).
+     * Port (`-p` bei ssh, `-P` bei scp) und Schlüssel (`-i`, mit IdentitiesOnly) kommen aus [dest].
+     */
+    fun deployCommands(c: SecureClone, tarGz: File, dest: SshDest, log: File): List<List<String>> {
         val pkg = c.pkg
         val portArg = if (c.remotePort != 47920) " --port ${c.remotePort}" else ""
-        val remote = "set -e; cd \"\$HOME\"; tar xzf $pkg.tar.gz; if [ \"\$(id -u)\" = 0 ]; then S=; else S='sudo -n'; fi; " +
+        val dir = "\"\$HOME/$REMOTE_DIR\""
+        val prepare = "set -e; mkdir -p $dir; chmod 700 $dir; cd $dir; test -w ."
+        val remote = "set -e; cd $dir; trap 'rm -rf ./$pkg ./${tarGz.name}' EXIT; rm -rf ./$pkg; tar xzf ./${tarGz.name}; " +
+            "if [ \"\$(id -u)\" = 0 ]; then S=; else S='sudo -n'; fi; " +
             "\$S ./$pkg/install-service.sh$portArg; \$S systemctl enable --now $pkg; " +
-            // Paket liegt jetzt geschützt in /opt/<pkg> – Kopie mit eingebautem Schlüssel aus dem Home entfernen
-            "rm -rf ./$pkg $pkg.tar.gz; echo \"Dienst $pkg: \$(\$S systemctl is-active $pkg)\""
-        val tunnel = listOf("ssh", "-f") + SSH_OPTS + listOf("-o", "ServerAliveInterval=30", "-o", "ExitOnForwardFailure=yes", "-N",
-            "-L", "${c.localPort}:127.0.0.1:${c.remotePort}", target)
+            // Paket liegt jetzt geschützt in /opt/<pkg> – die Kopie mit eingebautem Schlüssel löscht der trap
+            "sleep 2; echo \"Dienst $pkg: \$(\$S systemctl is-active $pkg || true)\""
+        val tunnel = listOf("ssh", "-f") + SSH_OPTS + dest.sshArgs + TUNNEL_OPTS + listOf("-N", "-L", "${c.localPort}:127.0.0.1:${c.remotePort}", dest.target)
         return listOf(
-            listOf("scp") + SSH_OPTS + listOf(tarGz.path, "$target:"),
-            listOf("ssh") + SSH_OPTS + listOf(target, remote),
-            listOf("sh", "-c", "\"\$@\" >\"$0\" 2>&1; c=\$?; cat \"$0\"; exit \$c", log.path) + tunnel)
+            listOf("ssh") + SSH_OPTS + dest.sshArgs + listOf(dest.target, prepare),
+            listOf("scp") + SSH_OPTS + dest.scpArgs + listOf(tarGz.path, "${dest.target}:$REMOTE_DIR/"),
+            listOf("ssh") + SSH_OPTS + dest.sshArgs + listOf(dest.target, remote),
+            listOf("sh", "-c", "\"\$@\" >\"\$0\" 2>&1; c=\$?; cat \"\$0\"; exit \$c", log.path) + tunnel)
+    }
+
+    /** Wie oben, nur mit einfachem Ziel (`nutzer@host`, Standard-Port, Standard-Schlüssel). */
+    fun deployCommands(c: SecureClone, tarGz: File, target: String, log: File): List<List<String>> =
+        deployCommands(c, tarGz, SshDest(target), log)
+
+    /**
+     * Klartext-Hinweis zur Ausgabe eines gescheiterten Schritts: erkennt die typischen ssh/scp/sudo-Fehler;
+     * null = nichts Bekanntes (dann zählt die Originalzeile).
+     */
+    fun diagnose(lines: List<String>): String? {
+        val t = lines.joinToString("\n").lowercase()
+        return when {
+            "remote host identification has changed" in t || "host key verification failed" in t ->
+                "Server-Schlüssel stimmt nicht mit ~/.ssh/known_hosts überein – prüfen und ggf. ssh-keygen -R <host>"
+            "permission denied (publickey" in t || "permission denied, please try again" in t || "too many authentication failures" in t ->
+                "Anmeldung abgelehnt – SSH-Schlüssel für dieses Ziel einrichten (ssh-copy-id) oder Schlüsseldatei angeben"
+            "could not resolve hostname" in t || "name or service not known" in t -> "Server-Name nicht auflösbar – Schreibweise prüfen"
+            "connection refused" in t -> "Verbindung abgelehnt – läuft sshd, stimmt der SSH-Port?"
+            "connection timed out" in t || "operation timed out" in t || "no route to host" in t -> "Server nicht erreichbar (Zeitüberschreitung) – Adresse, Port und Firewall prüfen"
+            ("identity file" in t && "not accessible" in t) || "no such identity" in t -> "Schlüsseldatei nicht gefunden oder nicht lesbar"
+            "a password is required" in t || "passwort ist notwendig" in t || "no tty present" in t || "terminal is required" in t ->
+                "sudo verlangt ein Passwort – als root anmelden oder sudo ohne Passwort (NOPASSWD) einrichten"
+            "systemd (systemctl) nicht gefunden" in t -> "Auf dem Ziel fehlt systemd"
+            "no space left on device" in t -> "Kein Speicherplatz mehr auf dem Ziel"
+            "address already in use" in t || "cannot listen to port" in t || "port forwarding failed" in t ->
+                "Lokaler Tunnel-Port belegt – alter Tunnel läuft noch?"
+            "java 17+ fehlt" in t -> "Auf dem Ziel fehlt Java 17+ (openjdk-17-jre-headless)"
+            else -> null
+        }
     }
 
     fun command(src: File, name: String, expiresAt: Long, arch: String, deb: Boolean, out: File, port: Int = 47920): List<String> =
@@ -201,4 +267,15 @@ object CloneList {
         val live = peers.filter { it.url !in known }.map { p -> CloneEntry(p.label ?: p.id, p.kind, p.url, p) }
         return saved + orphans + live
     }
+}
+
+/** SSH-Ziel des Direkt-Uploads: `nutzer@host`, optional eigener Port und Schlüsseldatei. */
+data class SshDest(val target: String, val port: Int? = null, val key: String? = null) {
+    private val keyArgs: List<String> get() = key?.let { listOf("-i", it, "-o", "IdentitiesOnly=yes") } ?: emptyList()
+    /** Zusatzoptionen für `ssh` (Port mit `-p`). */
+    val sshArgs: List<String> get() = (port?.let { listOf("-p", it.toString()) } ?: emptyList()) + keyArgs
+    /** Zusatzoptionen für `scp` (Port mit großem `-P`). */
+    val scpArgs: List<String> get() = (port?.let { listOf("-P", it.toString()) } ?: emptyList()) + keyArgs
+    /** Anzeige: `root@server` bzw. `root@server:2222`. */
+    val label: String get() = target + (port?.let { ":$it" } ?: "")
 }

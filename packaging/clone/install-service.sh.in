@@ -2,9 +2,12 @@
 # Installiert @PKG@ als systemd-Dienst (startet ihn nicht). Aufruf: sudo ./install-service.sh [--port <n>]
 # Legt den Systemnutzer claudia-clone an, kopiert das entpackte Paket nach /opt/@PKG@ (nur root und claudia-clone
 # dürfen lesen – das Paket enthält den Schlüssel) und schreibt /etc/systemd/system/@PKG@.service.
+# Vorher werden alle alten Klon-Dienste (claudia-clone-*.service) und von Hand gestartete Klon-Prozesse beendet
+# (1 Klon pro Zielrechner). Am Ende: Port, Token und Tunnel-Befehl für die CLAUDiA-Mutter.
 set -eu
 PKG="@PKG@"
 PORT="@PORT@"
+TOKEN="@TOKEN@"
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-}"; shift ;;
@@ -19,12 +22,48 @@ case "$PORT" in ''|*[!0-9]*) echo "--port: Zahl 1–65535" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen (sudo)" >&2; exit 1; }
 command -v systemctl >/dev/null 2>&1 || { echo "systemd (systemctl) nicht gefunden" >&2; exit 1; }
 
-# 1-Klon-pro-System-Regel: Auf diesem Zielrechner darf nur ein Klon-Dienst laufen.
-# Erst alle Klon-Dienste deaktivieren/stoppen, dann verbliebene manuell gestartete JVMs beenden.
+# Alle claudia-clone-*.service finden: geladene Units (auch fehlgeschlagene) und installierte Unit-Dateien.
+# (Muster wie 'claudia-clone-*.service' versteht „systemctl disable“ nicht – darum erst auflisten, dann einzeln.)
+list_clone_units() {
+  {
+    systemctl list-units --all --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
+    systemctl list-unit-files --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
+    for f in /etc/systemd/system/claudia-clone-*.service /lib/systemd/system/claudia-clone-*.service /usr/lib/systemd/system/claudia-clone-*.service; do
+      [ -e "$f" ] && basename "$f"
+    done
+  } | grep -E '^claudia-clone-[a-z0-9-]+\.service$' | sort -u || true
+}
+
+# Eigene Shell und alle Vorfahren (sudo, ssh-Sitzung, diese Installation) – dürfen nie beendet werden.
+self_and_ancestors() {
+  p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+    echo "$p"
+    p=$(awk '/^PPid:/ {print $2}' "/proc/$p/status" 2>/dev/null || true)
+  done
+}
+
+# Von Hand (start.sh) gestartete Klon-JVMs: nur Prozesse, deren Befehlszeile auf .../claudia-clone-<name>/lib/ bzw.
+# .../bin/claudia-clone-<name> zeigt. Das Muster trifft weder dieses Skript (…/install-service.sh) noch die ssh-Sitzung.
+clone_pids() {
+  skip=" $(self_and_ancestors | tr '\n' ' ') "
+  for pid in $(pgrep -f -- 'claudia-clone-[a-z0-9-]+/(lib/|bin/claudia-clone-)' 2>/dev/null || true); do
+    case "$skip" in *" $pid "*) ;; *) echo "$pid" ;; esac
+  done
+}
+
+# 1-Klon-pro-System-Regel: erst alle Klon-Dienste stoppen/deaktivieren, dann verbliebene JVMs beenden.
 stop_existing_clones() {
-  systemctl disable --now 'claudia-clone-*.service' >/dev/null 2>&1 || true
-  pids=$(pgrep -f '[c]laudia-clone-' || true)
+  for u in $(list_clone_units); do
+    if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then
+      echo "Alter Klon-Dienst: $u – wird gestoppt und deaktiviert"
+    fi
+    systemctl disable --now "$u" >/dev/null 2>&1 || systemctl stop "$u" >/dev/null 2>&1 || true
+    systemctl reset-failed "$u" >/dev/null 2>&1 || true
+  done
+  pids=$(clone_pids)
   [ -n "$pids" ] || return 0
+  echo "Beende von Hand gestartete Klon-Prozesse: $(echo $pids)"
   kill -TERM $pids 2>/dev/null || true
   i=0
   while [ "$i" -lt 10 ]; do
@@ -36,7 +75,7 @@ stop_existing_clones() {
     sleep 1
     i=$((i + 1))
   done
-  for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+  for pid in $alive; do kill -KILL "$pid" 2>/dev/null || true; done
 }
 stop_existing_clones
 
@@ -55,4 +94,9 @@ UNIT="/etc/systemd/system/$PKG.service"
 sed "s|--port [0-9][0-9]*|--port $PORT|" "$DEST/$PKG.service" > "$UNIT"
 chmod 644 "$UNIT"
 systemctl daemon-reload
-echo "Dienst $PKG installiert (Port $PORT, nur 127.0.0.1). Starten: systemctl enable --now $PKG"
+
+HOSTNAME_SHORT="$(hostname 2>/dev/null || echo '<server>')"
+echo "Dienst $PKG installiert (nur 127.0.0.1). Starten: systemctl enable --now $PKG"
+echo "PORT: $PORT"
+echo "TOKEN: $TOKEN"
+echo "TUNNEL: ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:$PORT <nutzer>@$HOSTNAME_SHORT   → http://127.0.0.1:47950/mcp"

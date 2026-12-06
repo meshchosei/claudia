@@ -1481,7 +1481,9 @@ class Claudia(
                          target: app.claudia.peer.CloneBuild.Target = app.claudia.peer.CloneBuild.Target.SERVER,
                          portFree: (Int) -> Boolean = { app.claudia.peer.SecureCloneStore.portFree(it) },
                          /** SSH-Ziel für den Direkt-Upload (nur Server-Ziel); null = nur bauen. */
-                         deployTo: String? = null): Job? {
+                         deployTo: String? = null,
+                         /** Optional: SSH-Port (leer = 22 bzw. ~/.ssh/config) und Schlüsseldatei (leer = ssh-agent/Standard-Schlüssel). */
+                         sshPort: String = "", sshKey: String = ""): Job? {
         if (_cloneBuild.value.running) return null
         val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
         if (!isMother) return fail(tr(MOTHER_ONLY))
@@ -1499,7 +1501,10 @@ class Claudia(
             (listOf(server.actualPort) + instances.all().map { it.port } + remotes.list.value.filter { it.host == "127.0.0.1" }.map { it.port }).toSet(), portFree)
             else secureClones.nextLocalPort()
         val sshTarget = deployTo?.trim()?.takeIf { it.isNotEmpty() && !local }?.let {
-            app.claudia.peer.CloneBuild.sshTarget(it) ?: return fail(tr("SSH-Ziel ungültig: {0} (z. B. root@server)", it))
+            val d = app.claudia.peer.CloneBuild.sshDest(it, sshPort, sshKey)
+                ?: return fail(tr("SSH-Ziel ungültig: {0} (z. B. root@server, Port 1–65535)", listOf(it, sshPort, sshKey).filter(String::isNotBlank).joinToString(" · ")))
+            if (d.key != null && !File(d.key).canRead()) return fail(tr("SSH-Schlüssel nicht gefunden oder nicht lesbar: {0}", d.key))
+            d
         }
         val cmd = app.claudia.peer.CloneBuild.command(src, id, expiresAt, arch, deb, out, if (local) localPort else 47920)
         _cloneBuild.value = CloneBuildState(running = true, log = listOf(tr("Baue claudia-clone-{0} ({1}) …", id, arch)))
@@ -1529,18 +1534,37 @@ class Claudia(
     }
 
     /**
-     * Direkt-Upload nach dem Bau: `.tar.gz` per scp aufs Ziel, entpacken, Dienst installieren und starten, Hintergrund-Tunnel
-     * öffnen, dann bis zu ~20 s auf die Antwort des Klons über den Tunnel warten. Jeder Schritt landet im Bau-Protokoll.
+     * Direkt-Upload nach dem Bau: Zielordner per ssh anlegen, `.tar.gz` per scp hochladen, entpacken, Dienst installieren und
+     * starten, Hintergrund-Tunnel öffnen, dann bis zu ~20 s auf die Antwort des Klons über den Tunnel warten. Jeder Schritt und
+     * jede ssh/scp-Ausgabezeile landet im Bau-Protokoll; im Fehlerfall nennt die Meldung Schritt, Exit-Code, letzte Zeile und Hinweis.
      */
-    private suspend fun deploySecureClone(c: app.claudia.peer.SecureClone, packages: List<String>, target: String, dir: File): Result<String> = runCatching {
+    private suspend fun deploySecureClone(c: app.claudia.peer.SecureClone, packages: List<String>, dest: app.claudia.peer.SshDest, dir: File): Result<String> = runCatching {
         val tar = packages.map(::File).firstOrNull { it.name.endsWith(".tar.gz") } ?: error(tr("Kein .tar.gz-Paket zum Hochladen gebaut"))
+        if (!tar.isFile) error(tr("Paket {0} nicht gefunden", tar.path))
+        val target = dest.label
         val log = File.createTempFile("claudia-tunnel-", ".log").apply { deleteOnExit() }
-        val labels = listOf(tr("Lade {0} nach {1} hoch …", tar.name, target), tr("Entpacke, installiere und starte Dienst {0} …", c.pkg),
+        val labels = listOf(tr("Verbinde mit {0} und lege ~/{1} an …", target, app.claudia.peer.CloneBuild.REMOTE_DIR),
+            tr("Lade {0} nach {1} hoch …", tar.name, target), tr("Entpacke, installiere und starte Dienst {0} …", c.pkg),
             tr("Öffne Tunnel 127.0.0.1:{0} → {1}:{2} …", c.localPort, target, c.remotePort))
-        app.claudia.peer.CloneBuild.deployCommands(c, tar, target, log).forEachIndexed { i, cmd ->
+        val steps = app.claudia.peer.CloneBuild.deployCommands(c, tar, dest, log)
+        steps.forEachIndexed { i, cmd ->
             _cloneBuild.update { it.copy(log = (it.log + labels[i]).takeLast(40)) }
-            val code = cloneRunner.run(cmd, emptyMap(), dir) { line -> _cloneBuild.update { it.copy(log = (it.log + line).takeLast(40)) } }
-            if (code != 0) error(tr("Direkt-Upload: Schritt {0}/3 fehlgeschlagen (Exit-Code {1}) – SSH-Schlüssel für {2} eingerichtet? sudo ohne Passwort?", i + 1, code, target))
+            // alter Tunnel desselben Klons (gleicher lokaler Port) blockiert sonst ExitOnForwardFailure
+            if (i == steps.lastIndex) stopOldTunnels(c.localPort)
+            val out = mutableListOf<String>()
+            // install-service.sh gibt das Token aus – im Protokoll der Mutter nie im Klartext (sie kennt es ohnehin)
+            val code = runCatching { cloneRunner.run(cmd, emptyMap(), dir) { raw -> val line = raw.replace(c.secret, "<Token wie gespeichert>")
+                out += line; _cloneBuild.update { it.copy(log = (it.log + line).takeLast(40)) } } }
+                .getOrElse { e -> out += (e.message ?: e.toString()); -1 }
+            if (code != 0) {
+                val last = out.map(String::trim).lastOrNull { it.isNotEmpty() }
+                val hint = app.claudia.peer.CloneBuild.diagnose(out)?.let(::tr)
+                    ?: tr("SSH-Schlüssel für {0} eingerichtet? sudo ohne Passwort?", target)
+                val msg = tr("Direkt-Upload: Schritt {0}/{1} ({2}) fehlgeschlagen (Exit-Code {3})", i + 1, steps.size,
+                    tr(app.claudia.peer.CloneBuild.DEPLOY_STEPS[i]), code) + (last?.let { ": $it" } ?: "") + " – " + hint
+                history.add(HistoryEvent.Kind.SYSTEM, tr("Direkt-Upload {0} → {1}: {2}", c.pkg, target, msg))
+                error(msg)
+            }
         }
         val r = app.claudia.peer.RemoteInstance("127.0.0.1", c.localPort, c.secret, "${c.pkg} (SSH-Tunnel)")
         var ok = false
@@ -1551,6 +1575,18 @@ class Claudia(
         history.add(HistoryEvent.Kind.SYSTEM, tr("Direkt-Upload {0} → {1}: {2}", c.pkg, target, msg))
         msg
     }
+
+    /** Beendet eigene, noch laufende `ssh -f … -L <port>:127.0.0.1:…`-Tunnel auf [localPort] (vor einem neuen Tunnel). */
+    private fun stopOldTunnels(localPort: Int) = runCatching {
+        val me = ProcessHandle.current().info().user().orElse(null)
+        ProcessHandle.allProcesses().filter { p ->
+            val info = p.info()
+            val args = info.arguments().orElse(null)?.toList() ?: return@filter false
+            info.command().orElse("").endsWith("/ssh") && (me == null || info.user().orElse(null) == me) &&
+                args.zipWithNext().any { (a, b) -> a == "-L" && b.startsWith("$localPort:127.0.0.1:") }
+        }.forEach { it.destroy() }
+    }
+
     /** Wartezeit (Sekunden) auf den Klon nach dem Direkt-Upload. */
     @Volatile var deployWaitTries = 20
 

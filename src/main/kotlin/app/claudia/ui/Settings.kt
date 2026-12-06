@@ -427,6 +427,8 @@ private fun PickChip(text: String, selected: Boolean, desc: String, enabled: Boo
 const val CLONE_SSH_TARGET = "SSH-Ziel (optional, z. B. root@server)"
 const val CLONE_DEPLOY = "Nach dem Bau direkt hochladen, installieren & Tunnel starten"
 const val CLONE_DEPLOY_RESULT = "Direkt-Upload-Ergebnis"
+const val CLONE_SSH_PORT = "SSH-Port (optional, Standard 22)"
+const val CLONE_SSH_KEY = "SSH-Schlüssel (optional, z. B. ~/.ssh/id_ed25519)"
 
 @Composable
 internal fun SecureCloneBuildForm(app: Claudia) {
@@ -437,6 +439,8 @@ internal fun SecureCloneBuildForm(app: Claudia) {
     var deb by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(CloneBuild.Target.SERVER) }
     var sshTarget by remember { mutableStateOf("") }
+    var sshPort by remember { mutableStateOf("") }
+    var sshKey by remember { mutableStateOf("") }
     var deploy by remember { mutableStateOf(false) }
     val state by app.cloneBuild.collectAsState()
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
@@ -477,12 +481,20 @@ internal fun SecureCloneBuildForm(app: Claudia) {
                 Box(Modifier.padding(end = 8.dp).size(12.dp).border(1.5.dp, if (canDeploy) b.muted else b.line).background(if (deploy && canDeploy) b.green else Color.Transparent))
                 Text(tr(CLONE_DEPLOY), fontSize = 12.sp, color = if (canDeploy) MaterialTheme.colorScheme.onSurface else b.muted)
             }
-            if (deploy && canDeploy) Text(tr("Per SSH-Schlüssel ohne Passwort (BatchMode); auf dem Ziel root oder sudo ohne Passwort. Tunnel: 127.0.0.1 → Ziel:47920."),
-                fontSize = 11.sp, color = b.muted)
+            if (deploy && canDeploy) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    CompactField(sshPort, { v -> sshPort = v.filter(Char::isDigit).take(5) }, singleLine = true, shape = Square, colors = fieldColors(),
+                        placeholder = { Text(tr(CLONE_SSH_PORT), fontSize = 12.sp) }, modifier = Modifier.width(150.dp).semantics { contentDescription = CLONE_SSH_PORT })
+                    CompactField(sshKey, { sshKey = it.trim() }, singleLine = true, shape = Square, colors = fieldColors(),
+                        placeholder = { Text(tr(CLONE_SSH_KEY), fontSize = 12.sp) }, modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_SSH_KEY })
+                }
+                Text(tr("Per SSH-Schlüssel ohne Passwort (BatchMode, neue Server-Schlüssel werden angenommen); auf dem Ziel root oder sudo ohne Passwort. Tunnel: 127.0.0.1 → Ziel:47920."),
+                    fontSize = 11.sp, color = b.muted)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target,
-            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }) }, enabled = !state.running, shape = Square,
+            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }, sshPort = sshPort, sshKey = sshKey) }, enabled = !state.running, shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
         if (state.running || state.error != null) {

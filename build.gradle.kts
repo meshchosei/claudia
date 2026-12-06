@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.15"
+val appVersion = "0.9.16"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
@@ -276,17 +276,22 @@ val cloneArch: String = ((findProperty("cloneArch") as String?)?.trim()?.ifEmpty
 /** MCP-Port des Klons auf dem Server (systemd-Unit, Startvorschlag); `-PclonePort`. */
 val clonePort: Int = ((findProperty("clonePort") as String?)?.trim()?.ifEmpty { null } ?: "47920").toIntOrNull()?.takeIf { it in 1..65535 }
     ?: throw GradleException("clonePort: 1–65535")
-/** systemd-Unit `<pkg>.service`, `install-service.sh`, `start.sh` und `stop.sh` aus den Vorlagen packaging/clone/<datei>.in (@PKG@, @NAME@, @PORT@). */
+/**
+ * systemd-Unit `<pkg>.service`, `install-service.sh`, `start.sh` und `stop.sh` aus den Vorlagen packaging/clone/<datei>.in
+ * (@PKG@, @NAME@, @PORT@; nur install-service.sh zusätzlich @TOKEN@ – es gibt am Ende Port, Token und Tunnel-Befehl aus.
+ * Der Schlüssel steckt ohnehin im Paket; gebaut wird nur in der temporären Arbeitskopie von build-secure-clone.sh).
+ */
 val cloneService by tasks.registering {
     val out = layout.buildDirectory.dir("clone-extra")
     val templates = project.file("packaging/clone")
     inputs.property("pkg", pkgName); inputs.property("port", clonePort); inputs.dir(templates)
+    inputs.property("tokenHash", MessageDigest.getInstance("SHA-256").digest(cloneSecret.toByteArray()).joinToString("") { "%02x".format(it) })
     outputs.dir(out)
     doLast {
         val dir = out.get().asFile.apply { deleteRecursively(); mkdirs() }
         fun render(t: String) = File(templates, t).readText().replace("@PKG@", pkgName).replace("@NAME@", cloneName ?: "claudia").replace("@PORT@", clonePort.toString())
         File(dir, "$pkgName.service").writeText(render("clone.service.in"))
-        File(dir, "install-service.sh").apply { writeText(render("install-service.sh.in")); setExecutable(true, false) }
+        File(dir, "install-service.sh").apply { writeText(render("install-service.sh.in").replace("@TOKEN@", cloneSecret)); setExecutable(true, false) }
         // start.sh (Hintergrund mit --daemon) und stop.sh für den Start ohne systemd
         listOf("start.sh", "stop.sh").forEach { n -> File(dir, n).apply { writeText(render("$n.in")); setExecutable(true, false) } }
     }

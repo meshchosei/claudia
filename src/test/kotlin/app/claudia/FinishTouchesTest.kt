@@ -255,8 +255,8 @@ class FinishTouchesTest {
         assertEquals(20.0 to "ps", CloneAdmin.containerCpu(tmp.newFolder("leer"), sampleMs = 1, cores = 2) { "10.0\n 30.0\n" })
         assertNull(CloneAdmin.containerCpu(tmp.newFolder("nix"), sampleMs = 1, cores = 2) { null })
         assertTrue(CloneAdmin.systemInfo(tmp.root).has("cpus"))
-        assertEquals("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", SecureClone("x", "ab".repeat(32), 0, "amd64", 47950).sshCommand)
-        assertTrue(File("build-secure-clone.sh").readText().contains("ssh -f -o ServerAliveInterval=30 -N -L"))
+        assertEquals("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", SecureClone("x", "ab".repeat(32), 0, "amd64", 47950).sshCommand)
+        assertTrue(File("build-secure-clone.sh").readText().contains("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L"))
     }
 
     @OptIn(ExperimentalTestApi::class)

@@ -181,7 +181,7 @@ class EmbeddedSecurityTest {
         assertFalse(s.running); assertNull(s.error); assertFalse("Schlüssel nicht im Log", s.log.any { it.contains(secret) })
         val stored = c.secureClones.list.value.single()
         assertEquals(secret, stored.secret); assertEquals(now + 7 * 86_400_000L, stored.expiresAt); assertEquals(SecureCloneStore.FIRST_LOCAL_PORT, stored.localPort)
-        assertEquals("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", stored.sshCommand)
+        assertEquals("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>", stored.sshCommand)
         val f = File(cfg.dir, "secure_clones.json")
         assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(f.toPath())))
         assertEquals(secret, SecureCloneStore(f).list.value.single().secret)                   // dauerhaft
@@ -223,7 +223,7 @@ class EmbeddedSecurityTest {
         assertEquals("arm64", c.secureClones.list.value.single().arch)
         assertTrue(fake.cmd.containsAll(listOf("--name", "vps-frankfurt", "--arch", "arm64")) && "--deb" !in fake.cmd)
         onNodeWithText("claudia-clone-vps-frankfurt").assertExists()                       // in der einen Klon-Liste
-        onNodeWithText("ssh -f -o ServerAliveInterval=30 -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()                 // direkt unter der Zeile
+        onNodeWithText("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()                 // direkt unter der Zeile
         onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()
         assertTrue(c.secureClones.list.value.isEmpty()); assertTrue(c.remotes.list.value.isEmpty())
