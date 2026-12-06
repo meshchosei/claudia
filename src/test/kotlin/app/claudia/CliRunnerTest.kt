@@ -115,7 +115,7 @@ class CliRunnerTest {
         val msgs = listOf(JSONObject().put("role", "system").put("content", "CLAUDiA-Systemprompt"),
             JSONObject().put("role", "user").put("content", "Erste Frage"), JSONObject().put("role", "assistant").put("content", "Erste Antwort"),
             JSONObject().put("role", "user").put("content", "Was steht in README.md?"))
-        val reply = RoutingChat(FailingBackend, CliChat({ ws })).complete(opus, msgs, JSONArray().put(JSONObject()))
+        val reply = RoutingChat(FailingBackend, CliChat({ ws }, allowTools = { false })).complete(opus, msgs, JSONArray().put(JSONObject()))
         assertEquals("Antwort von claude", reply.content); assertTrue(reply.toolCalls.isEmpty())
         val log = File(claude.parent, "claude.log")
         val a = args(log)

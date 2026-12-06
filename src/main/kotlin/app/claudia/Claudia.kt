@@ -403,7 +403,7 @@ class Claudia(
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
     private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
-        app.claudia.llm.CliChat({ ws() }))
+        app.claudia.llm.CliChat({ ws() }, allowTools = { app.claudia.llm.CliBackends.allowedToolsEnabled(config[app.claudia.llm.CliBackends.ALLOWED_TOOLS_KEY]) }))
     /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
     val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
         includeLocal = { !gui }, keyAvailable = { m -> llmKeys.isEmpty() || llmKeys[m.provider.name] != null })

@@ -140,12 +140,35 @@ object CliBackends {
         return command.subList(0, i) + "--" + command.subList(i, command.size)
     }
 
+    /** Schlüssel in `config.properties`: `false` schaltet die Standard-Freigabeliste ([ALLOWED_TOOLS]) für `claude -p` ab. */
+    const val ALLOWED_TOOLS_KEY = "cli_allowed_tools"
+
+    /** Standard-Freigabe für sichere Projekt-Workflows (Dateien, Build, Git, Release) – gilt in jedem Projektordner. */
+    val ALLOWED_TOOLS = listOf("Read", "Edit", "Write", "Glob", "Grep",
+        "Bash(./gradlew *)", "Bash(./build-release.sh *)", "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
+        "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(gh release *)", "Bash(gh workflow *)",
+        "Bash(gh run *)", "Bash(python3 *)")
+
+    /** Ist [value] aus `config.properties` „an“? Fehlt der Wert, gilt die Freigabe als aktiv. */
+    fun allowedToolsEnabled(value: String?): Boolean = value?.trim()?.lowercase() !in setOf("false", "off", "0", "no", "nein", "aus")
+
+    /**
+     * Fügt `--allowedTools` (eine kommagetrennte Liste, kein Mehrwert-Argument) hinzu: nur für `claude` im Print-Modus
+     * (`-p`/`--print`) und nur, wenn die Vorlage nicht selbst `--allowedTools` setzt.
+     */
+    fun withAllowedTools(command: List<String>): List<String> {
+        if (command.isEmpty() || File(command[0]).name != "claude") return command
+        if (command.none { it == "-p" || it == "--print" }) return command
+        if (command.any { it.substringBefore('=') in setOf("--allowedTools", "--allowed-tools") }) return command
+        return listOf(command[0], "--allowedTools", ALLOWED_TOOLS.joinToString(",")) + command.drop(1)
+    }
+
     /** Argumentliste für [model]; `null` für den Prompt = über stdin. */
-    fun command(model: LlmModel, dir: File, prompt: String): Pair<List<String>, String?> {
+    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false): Pair<List<String>, String?> {
         val spec = model.provider.cli ?: error("${model.id} ist kein CLI-Modell")
         val arg = spec.modelArgs[model.id] ?: model.id
         var viaArg = false
-        val cmd = guardPrompt(spec.command).mapIndexed { i, t ->
+        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.mapIndexed { i, t ->
             if (i == 0) t else {
                 if ("{prompt}" in t) viaArg = true
                 t.replace("{model}", arg).replace("{dir}", dir.path).replace("{prompt}", prompt)
@@ -191,7 +214,8 @@ class CliBackendStore(val file: File) {
  * [ChatBackend] für CLI-Modelle: startet das Programm im Arbeitsordner [workDir] ohne Shell. Ein Abbruch (Stopp-Knopf)
  * beendet den Prozess; [timeoutMs] = Obergrenze für einen Lauf.
  */
-class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 * 60_000L) : ChatBackend {
+class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 * 60_000L,
+              private val allowTools: () -> Boolean = { true }) : ChatBackend {
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply = run(model, messages, timeoutMs)
     override suspend fun ask(model: LlmModel, messages: List<JSONObject>, timeoutMs: Long): ChatReply = run(model, messages, timeoutMs)
 
@@ -199,7 +223,7 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
         val label = model.provider.label
         val prompt = CliBackends.prompt(messages).ifEmpty { throw LlmException("Leerer Prompt für $label") }
         val dir = workDir().takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))
-        val (cmd, stdin) = CliBackends.command(model, dir, prompt)
+        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools())
         if (stdin == null && prompt.length > CliBackends.MAX_ARG)
             throw LlmException("$label: Prompt zu lang für ein Kommandozeilen-Argument (${prompt.length} Zeichen) – {prompt} aus dem Befehl entfernen, dann geht er über stdin.")
         val proc = try { ProcessBuilder(cmd).directory(dir).start() }

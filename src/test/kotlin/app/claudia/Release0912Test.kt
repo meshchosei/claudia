@@ -33,7 +33,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** v0.9.12: Kopier-Kontextmenü (Auswahl, Nachricht) und feste Schrittweite der Tastatur-Navigation. */
+/** v0.9.13: Kopier-Kontextmenü (Auswahl, Nachricht) und feste Schrittweite der Tastatur-Navigation. */
 @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 class Release0912Test {
     @get:Rule val tmp = TemporaryFolder()
@@ -48,7 +48,7 @@ class Release0912Test {
 
     @Test fun versionAndStep() {
         assertEquals(48f, CHAT_STEP.value, 0f)
-        assertEquals("0.9.12", AppVersion.NAME)
+        assertEquals("0.9.13", AppVersion.NAME)
     }
 
     /** Das Menü reicht den Text-Manager nach außen (für Strg+C). */

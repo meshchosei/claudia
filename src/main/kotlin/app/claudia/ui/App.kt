@@ -158,10 +158,70 @@ fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Stri
  * Rechtsklick-Menü in Textauswahlen: „Kopieren“ füllt die Zwischenablage zusätzlich direkt (AWT) und meldet [onCopied];
  * [extra] ergänzt eigene Einträge (z. B. „Ganzes Gespräch kopieren“, das auch nicht sichtbare Nachrichten erfasst).
  */
+/**
+ * Merkt den zuletzt markierten Text des Verlaufs: Compose löscht die Auswahl schon beim Rechtsklick-Press (bzw. beim
+ * Fokuswechsel auf das Menü). Ein Linksklick leert die Erinnerung bewusst, ein Rechtsklick hält den Text für „Kopieren“ fest.
+ */
+class RightClickSelection(private val clock: () -> Long = System::currentTimeMillis) {
+    /** Zuletzt aktiv markierter Text (leer = keine Auswahl bekannt). */
+    var last by mutableStateOf("")
+        private set
+    /** Für das Rechtsklick-Menü festgehaltener Text. */
+    var pinned by mutableStateOf("")
+        private set
+    private var lostAt = -1L
+
+    /** Laufend mit der aktuellen Auswahl aufrufen. Leer nach nicht leer = Auswahl wurde verloren (Zeitstempel). */
+    fun observe(selection: String) {
+        if (selection.isNotEmpty()) { last = selection; lostAt = -1L }
+        else if (last.isNotEmpty() && lostAt < 0L) lostAt = clock()
+    }
+
+    /** Bewusster Linksklick: Erinnerung und Rechtsklick-Text verwerfen. */
+    fun leftPress() { last = ""; pinned = ""; lostAt = -1L }
+
+    /** Rechtsklick: aktuelle Auswahl, sonst die eben erst verlorene, bleibt für „Kopieren“ erhalten. */
+    fun rightPress(current: String) {
+        pinned = when {
+            current.isNotEmpty() -> current
+            last.isNotEmpty() && (lostAt < 0L || clock() - lostAt <= KEEP_MS) -> last
+            else -> ""
+        }
+    }
+
+    companion object { const val KEEP_MS = 2_000L }
+}
+
+/**
+ * Kontextmenü ohne Fokuswechsel (`PopupProperties(focusable = false)`): die SelectionContainer-Auswahl im Hauptfenster
+ * behält Fokus und Markierung. Geschlossen wird per Klick auf einen Eintrag, Klick daneben oder Escape.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+object NonFocusingContextMenu : androidx.compose.foundation.ContextMenuRepresentation {
+    @Composable
+    override fun Representation(state: androidx.compose.foundation.ContextMenuState, items: () -> List<androidx.compose.foundation.ContextMenuItem>) {
+        val open = state.status as? androidx.compose.foundation.ContextMenuState.Status.Open
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val at = open?.rect?.topLeft
+        Box(Modifier.offset(with(density) { (at?.x ?: 0f).toDp() }, with(density) { (at?.y ?: 0f).toDp() })) {
+            DropdownMenu(open != null, { state.status = androidx.compose.foundation.ContextMenuState.Status.Closed },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+                if (open != null) items().forEach { item ->
+                    DropdownMenuItem(text = { Text(item.label) }, onClick = {
+                        state.status = androidx.compose.foundation.ContextMenuState.Status.Closed
+                        item.onClick()
+                    })
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CopyContextMenu(onCopied: () -> Unit, extra: () -> List<androidx.compose.foundation.ContextMenuItem> = { emptyList() },
-                    manager: MutableState<androidx.compose.foundation.text.TextContextMenu.TextManager?>? = null, content: @Composable () -> Unit) {
+                    manager: MutableState<androidx.compose.foundation.text.TextContextMenu.TextManager?>? = null,
+                    fallback: () -> String = { "" }, content: @Composable () -> Unit) {
     val base = androidx.compose.foundation.text.LocalTextContextMenu.current
     val notify by rememberUpdatedState(onCopied)
     val menu = remember(base) {
@@ -174,7 +234,7 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: () -> List<androidx.compose.fou
                         c()
                         if (t.isNotEmpty()) copy(t)
                         notify()
-                    } }
+                    } } ?: fallback().takeIf { it.isNotEmpty() }?.let { saved -> { copy(saved); notify() } }
                 }
                 manager?.value = tm
                 base.Area(tm, state, content)
@@ -904,6 +964,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val stepPx = with(androidx.compose.ui.platform.LocalDensity.current) { CHAT_STEP.toPx() }
     val textManager = remember { mutableStateOf<androidx.compose.foundation.text.TextContextMenu.TextManager?>(null) }
     val copied = rememberFlash()
+    val selMemory = remember { RightClickSelection() }
+    LaunchedEffect(Unit) { snapshotFlow { textManager.value?.selectedText?.text.orEmpty() }.collect { selMemory.observe(it) } }
     val rightClicked = remember { mutableStateOf<HistoryEvent?>(null) }
     val onRightClick = remember { { e: HistoryEvent -> rightClicked.value = e } }
     fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
@@ -981,7 +1043,10 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Höhe und schob die Eingabezeile aus dem Fenster (nach der ersten Nachricht kein Eingabefeld mehr)
             // Rechtsklick: „Kopieren“ (Auswahl) mit Feedback, dazu „Ganzes Gespräch kopieren“ – erfasst auch weggescrollte Nachrichten,
             // (Sicherheitsnetz zusätzlich zur durchgehenden Maus-Auswahl)
-            CopyContextMenu(onCopied = { copied.fire() }, manager = textManager, extra = {
+            val defaultRep = androidx.compose.foundation.LocalContextMenuRepresentation.current
+            val rep = if (defaultRep is androidx.compose.foundation.DefaultContextMenuRepresentation) NonFocusingContextMenu else defaultRep
+            CompositionLocalProvider(androidx.compose.foundation.LocalContextMenuRepresentation provides rep) {
+            CopyContextMenu(onCopied = { copied.fire() }, manager = textManager, fallback = { selMemory.pinned }, extra = {
                 // „Nachricht kopieren“ nur, wenn der Rechtsklick auf einer Nachricht lag; die Textmarkierung bleibt unberührt
                 listOfNotNull(rightClicked.value?.let { m -> androidx.compose.foundation.ContextMenuItem(COPY_ONE) { if (copy(m.text)) copied.fire() } },
                     androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })
@@ -991,8 +1056,14 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                 val onCopied = remember(copied) { { copied.fire() } }
                 Box(Modifier.fillMaxSize().focusRequester(chatFocus).focusable().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) runCatching { chatFocus.requestFocus() } } }
+                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                            // Initial-Phase: läuft vor Compose' eigener Auswahl-Löschung beim Rechtsklick
+                            if (ev.buttons.isSecondaryPressed) selMemory.rightPress(textManager.value?.selectedText?.text.orEmpty())
+                            else selMemory.leftPress()
+                            runCatching { chatFocus.requestFocus() }
+                        } } }
                 }) { ChatMessages(items, list, onCopied, onRightClick) }
+            }
             }
             // gut sichtbarer, greifbarer Scrollbalken rechts an der Nachrichtenliste
             androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(list),
