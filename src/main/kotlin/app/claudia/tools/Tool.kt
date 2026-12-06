@@ -47,7 +47,8 @@ fun params(vararg props: Pair<String, JSONObject>, required: List<String> = empt
 
 fun str(desc: String) = JSONObject().put("type", "string").put("description", desc)
 fun int(desc: String) = JSONObject().put("type", "integer").put("description", desc)
-fun obj(desc: String) = JSONObject().put("type", "object").put("description", desc)
+fun bool(desc: String) = JSONObject().put("type", "boolean").put("description", desc)
+fun obj(desc: String) =JSONObject().put("type", "object").put("description", desc)
 
 class ToolRegistry(tools: List<Tool>) {
     private val byName = LinkedHashMap<String, Tool>().apply { tools.forEach { put(it.name, it) } }

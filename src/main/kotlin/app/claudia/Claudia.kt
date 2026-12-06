@@ -397,7 +397,8 @@ class Claudia(
         listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http,
             autoAllow = { config.autoAllowHome })) +
         app.claudia.tools.ModelTools.all({ _models.value }, { current().model.value }, { rawLlm }) +
-        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother }) +
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother },
+            app.claudia.peer.ScheduleTaskTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
     private val note: (String) -> Unit = { current().history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
@@ -507,6 +508,7 @@ class Claudia(
         }
         startHealthSchedule()
         startScheduler()
+        startCloneTasks()
         // Mutter: eingetragene Klone sofort anpingen; lokale Klone auf neuem Port automatisch wiederfinden
         if (isMother) scope.launch { runCatching { reconnectClones() } }
         // abgesicherter Klon (Tarnkappe): grüßt niemanden – er wird nur von seiner CLAUDiA direkt angesprochen
@@ -635,11 +637,164 @@ class Claudia(
         },
     )
 
+    // ------------------------------------------------------------------ Wiederkehrende Klon-Aufträge & Outbox (v0.9.15)
+
+    /** Arbeitsverzeichnis für wiederkehrende Aufträge: `schedules.json` + `outbox/` (Headless-Dienst: unter seinem Zustandsordner). */
+    val cloneWorkDir: File get() = File(config.dir, "clone")
+    /** Wiederkehrende Aufträge dieses Klons (`clone/schedules.json`). */
+    val cloneTasks = app.claudia.peer.CloneTaskStore(File(cloneWorkDir, "schedules.json"))
+    /** Fertige Ergebnisse, die auf die Abholung durch die Mutter warten (`clone/outbox/`). */
+    val outbox = app.claudia.peer.CloneOutbox(File(cloneWorkDir, "outbox"))
+    /** Uhr in ms (Tests stellen sie). */
+    @Volatile var nowMs: () -> Long = System::currentTimeMillis
+    /** Abholtakt der Mutter für die Outboxen verbundener Klone. */
+    @Volatile var outboxPollMs = 30_000L
+    /** Desktop-Hinweis (Titel, Text); Standard: `notify-send` (Linux), still ohne Fehler, wenn es fehlt. Tests ersetzen ihn. */
+    @Volatile var desktopNotify: (String, String) -> Unit = { t, b -> if (gui) runCatching { desktopNotifySend(t, b) } }
+    private var cloneTaskJob: Job? = null
+    private var outboxJob: Job? = null
+    private val runningCloneTasks = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Schon zugestellte Outbox-IDs – scheitert die Quittung an den Klon, wird nichts doppelt angezeigt. */
+    private val deliveredOutbox: MutableSet<String> = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(
+        object : LinkedHashMap<String, Boolean>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 2000 }))
+
+    private fun startCloneTasks() {
+        cloneTaskJob = scope.launch { while (isActive) { delay(schedulerTickMs); runCatching { cloneTaskTick() } } }
+        // nur die Oberfläche (Mutter) holt ab – still: ein gerade nicht verbundener Klon erzeugt keine Meldung
+        if (gui) outboxJob = scope.launch { while (isActive) { delay(outboxPollMs); runCatching { pollOutboxes() } } }
+    }
+
+    /**
+     * Fällige wiederkehrende Aufträge starten → IDs der gestarteten. Ist der Klon gerade beschäftigt oder (noch) ohne Modell,
+     * versucht es der nächste Takt erneut. Läuft im Ausführungsmodus (keine Gegenfragen) mit dem Modell des Klons.
+     */
+    fun cloneTaskTick(now: Long = nowMs()): List<String> =
+        cloneTasks.due(now).filter { it.id !in runningCloneTasks }.filter { runCloneTask(it, now) }.map { it.id }
+
+    private fun runCloneTask(t: app.claudia.peer.CloneTask, now: Long): Boolean {
+        val tab = _active.value
+        fun advance() = cloneTasks.update(t.id) { it.copy(lastRunMs = now, nextRunMs = now + it.intervalMin * 60_000L, runs = it.runs + 1) }
+        fun finish(ok: Boolean, text: String, model: String?) {
+            val end = nowMs()
+            outbox.put(app.claudia.peer.OutboxItem(app.claudia.peer.CloneOutbox.newId(end), t.id, t.name, t.prompt, t.intervalMin, model, now, end, ok, text))
+            cloneTasks.update(t.id) { it.copy(lastResult = (if (ok) "" else "✕ ") + text.lineSequence().firstOrNull { l -> l.isNotBlank() }.orEmpty().take(200)) }
+        }
+        val use = t.model?.let { name ->
+            resolveModel(name) ?: run {
+                if (_models.value.isEmpty()) return false          // Modelle werden noch gesucht
+                advance(); finish(false, tr("Modell „{0}“ nicht im Katalog von {1}", name, instances.selfId), name); return true
+            }
+        }
+        val model = use ?: tab.model.value
+        if (tab.busy.value || model == null) return false
+        if (!runningCloneTasks.add(t.id)) return false
+        val tag = "[" + tr("Wiederkehrender Auftrag") + " · ${t.name} · ${t.everyText()}]"
+        val started = send("$tag\n${t.prompt}", delegated = true, model = use, session = tab) { a, e ->
+            runningCloneTasks.remove(t.id)
+            finish(e == null, if (e == null) a.orEmpty() else e, model.key)
+        }
+        if (!started) { runningCloneTasks.remove(t.id); return false }
+        advance()
+        return true
+    }
+
+    /**
+     * Mutter: Outboxen aller verbundenen Klone abholen, jedes neue Ergebnis im Tab `KLON · <id>` zeigen (ungelesen-Punkt +
+     * Desktop-Hinweis) und beim Klon als zugestellt quittieren → Anzahl neu zugestellter Ergebnisse. Nicht erreichbare
+     * oder ältere Klone (ohne Outbox) werden still übersprungen.
+     */
+    suspend fun pollOutboxes(): Int {
+        if (!isMother) return 0
+        var n = 0
+        for (p in peers.peers.value) {
+            val r = runCatching { peers.call(p.id, app.claudia.peer.CloneTasks.OUTBOX, JSONObject(), 20_000) }.getOrNull() ?: continue
+            val arr = r.optJSONArray("items") ?: continue
+            val items = (0 until arr.length()).mapNotNull { runCatching { app.claudia.peer.OutboxItem.fromJson(arr.getJSONObject(it)) }.getOrNull() }
+            if (items.isEmpty()) continue
+            val fresh = items.filter { deliveredOutbox.add(p.id + "/" + it.id) }
+            fresh.forEach { deliverOutboxItem(p.id, it) }
+            n += fresh.size
+            runCatching { peers.call(p.id, app.claudia.peer.CloneTasks.OUTBOX_ACK, JSONObject().put("ids", JSONArray(items.map { it.id })), 20_000) }
+        }
+        return n
+    }
+
+    /** Tab `KLON · <id>` – wird bei Bedarf angelegt, ohne ihn anzuzeigen; sind alle Tabs belegt, der angezeigte Tab. */
+    fun cloneTab(cloneId: String): ChatSession {
+        val title = app.claudia.peer.CloneTasks.tabTitle(cloneId)
+        _sessions.value.firstOrNull { it.title.value == title }?.let { return it }
+        if (_sessions.value.size >= MAX_TABS) return _active.value
+        val from = _active.value
+        val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), title, from.workspace.value, from.model.value))
+        s.autoTitle = false
+        s.preferredModelKey = from.model.value?.key ?: from.preferredModelKey
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Ergebnisse der wiederkehrenden Aufträge von Klon {0} – werden automatisch abgeholt.", cloneId))
+        _sessions.value = _sessions.value + s
+        saveTabs()
+        return s
+    }
+
+    private fun deliverOutboxItem(cloneId: String, item: app.claudia.peer.OutboxItem) {
+        val s = cloneTab(cloneId)
+        val time = java.time.Instant.ofEpochMilli(item.finishedMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0).toString().replace('T', ' ')
+        s.history.add(if (item.ok) HistoryEvent.Kind.ANSWER else HistoryEvent.Kind.ERROR,
+            "[" + tr("Klon {0}", cloneId) + " · ${item.taskName} · $time]\n" + item.text)
+        if (_active.value !== s) s.unseen.value = true
+        saveTabs()
+        runCatching { desktopNotify("CLAUDiA · " + tr("Klon {0}", cloneId), item.taskName + ": " + item.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(160)) }
+    }
+
+    private fun cloneTaskTools(): List<ServedTool> = listOf(
+        ServedTool(app.claudia.peer.CloneTasks.LIST, "Wiederkehrende Aufträge dieses Klons: id, name, prompt, interval_minutes, model, enabled, next_run_ms, " +
+            "last_run_ms, last_result, runs; outbox_pending = noch nicht abgeholte Ergebnisse.", JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
+            JSONObject().put("instance_id", instances.selfId).put("tasks", JSONArray(cloneTasks.list.value.map { it.toJson() })).put("outbox_pending", outbox.pending(1000).size)
+        },
+        ServedTool(app.claudia.peer.CloneTasks.ADD, "Legt einen wiederkehrenden Auftrag an: prompt alle interval_minutes Minuten mit dem Modell dieses Klons ausführen " +
+            "(optional name, model, start_now). Ergebnisse landen in der Outbox (clone_outbox).",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("prompt", JSONObject().put("type", "string"))
+                .put("interval_minutes", JSONObject().put("type", "integer").put("minimum", app.claudia.peer.CloneTask.MIN_INTERVAL).put("maximum", app.claudia.peer.CloneTask.MAX_INTERVAL))
+                .put("name", JSONObject().put("type", "string")).put("model", JSONObject().put("type", "string")).put("start_now", JSONObject().put("type", "boolean")))
+                .put("required", JSONArray(listOf("prompt", "interval_minutes"))), readOnly = false) { a ->
+            val model = a.optString("model").trim().takeIf { it.isNotEmpty() }
+            model?.let { m -> resolveModel(m) ?: error("Modell „$m“ nicht im Katalog von ${instances.selfId}. Verfügbar: " + modelIdsForPeers().take(40).joinToString().ifEmpty { "keine" }) }
+            val iv = a.optInt("interval_minutes", 0)
+            require(iv in app.claudia.peer.CloneTask.MIN_INTERVAL..app.claudia.peer.CloneTask.MAX_INTERVAL) {
+                "interval_minutes muss zwischen ${app.claudia.peer.CloneTask.MIN_INTERVAL} und ${app.claudia.peer.CloneTask.MAX_INTERVAL} liegen" }
+            if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneTasks.ADD, tr("Wiederkehrender Auftrag aus der Ferne ({0} min): {1}", iv,
+                    a.optString("prompt").lineSequence().firstOrNull().orEmpty().take(120))))) error("abgelehnt (keine Freigabe)")
+            val t = cloneTasks.add(a.optString("name"), a.optString("prompt"), iv, model, a.optBoolean("start_now", true), nowMs())
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Wiederkehrender Auftrag angelegt: {0} ({1})", t.name, t.everyText()))
+            JSONObject().put("ok", true).put("instance_id", instances.selfId).put("task", t.toJson())
+        },
+        ServedTool(app.claudia.peer.CloneTasks.REMOVE, "Entfernt einen wiederkehrenden Auftrag dieses Klons (id oder name).",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("id", JSONObject().put("type", "string"))).put("required", JSONArray(listOf("id"))),
+            readOnly = false) { a ->
+            val key = a.optString("id")
+            val t = cloneTasks.get(key) ?: cloneTasks.list.value.filter { it.name.equals(key.trim(), true) }.singleOrNull()
+                ?: error(tr("Wiederkehrenden Auftrag „{0}“ gibt es nicht", key))
+            if (!adminAllowed(ConfirmRequest(app.claudia.peer.CloneTasks.REMOVE, tr("Wiederkehrenden Auftrag aus der Ferne entfernen: {0}", t.name)))) error("abgelehnt (keine Freigabe)")
+            cloneTasks.remove(t.id)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Wiederkehrender Auftrag entfernt: {0}", t.name))
+            JSONObject().put("ok", true).put("removed", t.id).put("name", t.name)
+        },
+        ServedTool(app.claudia.peer.CloneTasks.OUTBOX, "Noch nicht zugestellte Ergebnisse der wiederkehrenden Aufträge dieses Klons (älteste zuerst, höchstens 20).",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) {
+            JSONObject().put("instance_id", instances.selfId).put("items", JSONArray(outbox.pending().map { it.toJson() }))
+        },
+        ServedTool(app.claudia.peer.CloneTasks.OUTBOX_ACK, "Markiert abgeholte Outbox-Ergebnisse dieses Klons als zugestellt (ids).",
+            JSONObject().put("type", "object").put("properties", JSONObject().put("ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
+                ).put("required", JSONArray(listOf("ids"))), readOnly = false) { a ->
+            val ids = a.optJSONArray("ids")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
+            JSONObject().put("ok", true).put("delivered", JSONArray(outbox.markDelivered(ids, nowMs())))
+        },
+    )
+
     /** Sauber abmelden: Mutter-Sperre lösen, LAN-Abmeldung senden, Instanz-Eintrag entfernen – keine Geister beim nächsten Start. */
     fun shutdown() {
         // alle Tabs ins Archiv (nur der neue Teil); die Tabs selbst bleiben über den Neustart erhalten (tabs.json)
         _sessions.value.forEach { archiveTab(it, clear = !persistTabs) }; saveTabs()
-        _sessions.value.forEach { it.job?.cancel() }; peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); peerNotes.cancel()
+        _sessions.value.forEach { it.job?.cancel() }; peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); cloneTaskJob?.cancel(); outboxJob?.cancel(); peerNotes.cancel()
         runCatching { motherLock?.release() }
         lan.stop(); runCatching { instances.unregister() }; server.stop()
     }
@@ -1796,7 +1951,7 @@ class Claudia(
 
     // ------------------------------------------------------------------ MCP-Server-Werkzeuge (für Claude Code)
 
-    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools() + modelTools() + scheduleTools()
+    fun servedTools(): List<ServedTool> = baseTools().filter { !lock.active || it.name != "claudia_hello" } + adminTools() + modelTools() + scheduleTools() + cloneTaskTools()
 
     /** Hilfsbefehle der Server-Verwaltung (systemctl, journalctl, ss, ps); Tests ersetzen ihn. */
     @Volatile var adminShell: app.claudia.peer.AdminShell = app.claudia.peer.AdminShell.PROCESS
@@ -2281,6 +2436,7 @@ const val SCHEDULE_SAVE = "clone_save_schedule"
 const val SCHEDULE_DELETE = "clone_delete_schedule"
 
 val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model", SCHEDULE_SAVE, SCHEDULE_DELETE,
+    app.claudia.peer.CloneTasks.ADD, app.claudia.peer.CloneTasks.REMOVE,
     app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY)
 
 /** Ausführungs-Prompt eines Klons für Teilaufträge (Platzhalter {host}, {id}, {headless}). */
@@ -2316,4 +2472,12 @@ const val PEER_RULES = "Regeln für Klone: Klone sprichst du über instance_id, 
     "funktionieren in delegate_task (instance/instances) und clone_admin. Wähle je Aufgabe selbstständig ein passendes Modell aus der Modellliste " +
     "des Klons und gib es in delegate_task als model mit (Code/Analyse → großes Coder-/Reasoning-Modell, kurze Abfragen → schnelles kleines Modell, " +
     "Bilder → Vision-Modell); ohne model nutzt der Klon sein Standard-Modell. Fehlt ein Klon oder gilt er als offline, rufe delegate_task trotzdem " +
-    "auf – CLAUDiA pingt ihn live an und verbindet neu, ohne den Nutzer zu fragen. Frage den Nutzer nie, ob du einen Klon neu verbinden sollst."
+    "auf – CLAUDiA pingt ihn live an und verbindet neu, ohne den Nutzer zu fragen. Frage den Nutzer nie, ob du einen Klon neu verbinden sollst. " +
+    "Wiederkehrende Aufträge (z. B. „alle 2 Stunden …“) legst du mit schedule_task (action=add, interval_minutes) direkt auf dem Klon an; " +
+    "der Klon führt sie selbst aus, CLAUDiA holt die Ergebnisse automatisch in den Tab „KLON · <klon-id>“ – dafür nichts nachfragen oder pollen."
+
+/** Desktop-Hinweis über `notify-send` (Linux); fehlt es, passiert nichts. */
+fun desktopNotifySend(title: String, body: String) {
+    val bin = listOf("/usr/bin/notify-send", "/bin/notify-send").firstOrNull { File(it).canExecute() } ?: return
+    ProcessBuilder(bin, "-a", "CLAUDiA", title, body).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+}

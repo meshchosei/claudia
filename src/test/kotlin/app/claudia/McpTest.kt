@@ -55,7 +55,8 @@ class McpTest {
         assertEquals("claudia", r.getJSONObject("serverInfo").getString("name"))
         val tools = JSONObject(post("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""").body).getJSONObject("result").getJSONArray("tools")
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
-        assertEquals(listOf("get_claudia_status", "get_claudia_history", "post_claudia_review", "claudia_hello", "delegate_task", "delegate_result", "clone_status", "clone_exec", "clone_shutdown", "clone_services", "clone_logs", "clone_read_file", "clone_write_file", "clone_control", "clone_get_provider_status", "clone_refresh_models", "clone_set_provider_key", "clone_delete_provider_key", "clone_get_models", "clone_set_model", "claudia_take_mother", "clone_list_schedules", "clone_save_schedule", "clone_delete_schedule"), names)
+        assertEquals(listOf("get_claudia_status", "get_claudia_history", "post_claudia_review", "claudia_hello", "delegate_task", "delegate_result", "clone_status", "clone_exec", "clone_shutdown", "clone_services", "clone_logs", "clone_read_file", "clone_write_file", "clone_control", "clone_get_provider_status", "clone_refresh_models", "clone_set_provider_key", "clone_delete_provider_key", "clone_get_models", "clone_set_model", "claudia_take_mother", "clone_list_schedules", "clone_save_schedule", "clone_delete_schedule",
+            "clone_task_list", "clone_task_add", "clone_task_remove", "clone_outbox", "clone_outbox_ack"), names)
         assertTrue(tools.getJSONObject(0).getJSONObject("annotations").getBoolean("readOnlyHint"))
         assertFalse(tools.getJSONObject(2).getJSONObject("annotations").getBoolean("readOnlyHint"))
         assertEquals(-32601, JSONObject(post("""{"jsonrpc":"2.0","id":3,"method":"resources/list"}""").body).getJSONObject("error").getInt("code"))
@@ -65,7 +66,7 @@ class McpTest {
         app.history.add(HistoryEvent.Kind.PROMPT, "Repariere den Test, Key sk-or-v1-abcdefghijklmnopqrstuvwxyz123456")
         app.history.add(HistoryEvent.Kind.FILE_CHANGE, "geändert: src/Main.kt", tool = "edit_file", file = "src/Main.kt")
         val client = McpClient(http, "claudia", app.server.url) { app.config.mcpToken }
-        assertEquals(24, client.listTools().size)
+        assertEquals(29, client.listTools().size)
         assertEquals("claudia", client.serverName)
 
         val (status, err) = client.callTool("get_claudia_status", JSONObject())

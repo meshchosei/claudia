@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.14 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.15 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -250,6 +250,35 @@ aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen
   `clone_list_schedules`, `clone_save_schedule` und `clone_delete_schedule` (auf Headless-Klonen ohne GUI-Rückfrage,
   abschaltbar mit `headless_admin=off`). Abgesicherte Klone haben keinen eigenen Zeitplan.
 
+### Wiederkehrende Klon-Aufträge (`schedule_task`, ab 0.9.15)
+
+Neben dem Tages-Zeitplan kann die Mutter einem Klon einen **wiederkehrenden Prompt mit festem Intervall** geben – z. B.
+„Prüfe alle 2 Stunden den freien Platz auf /var und melde Auffälliges“. Im Chat genügt ein Satz wie *„Lass
+claudia-clone-v01 alle 120 Minuten den Plattenplatz prüfen“*; das Modell ruft dafür das Werkzeug **`schedule_task`** auf:
+
+| action | Parameter | Wirkung |
+|---|---|---|
+| `add` | `instance`, `prompt`, `interval_minutes` (1–10080), optional `name`, `model`, `start_now` (Standard `true`) | Auftrag auf dem Klon anlegen |
+| `list` | `instance` | Aufträge des Klons mit nächstem Lauf, letztem Ergebnis, Anzahl Läufe und offenen Outbox-Ergebnissen |
+| `remove` | `instance`, `id` (ID oder Name) | Auftrag entfernen |
+
+- **Auf dem Klon:** Die Aufträge liegen dauerhaft im Klon-Arbeitsverzeichnis `~/.config/claudia/clone/schedules.json`
+  (0600; beim systemd-Dienst unter dessen Zustandsordner `/var/lib/<dienst>/.config/claudia/clone/`) und überstehen
+  Neustarts. Der eingebaute Hintergrund-Scheduler prüft alle 20 s, ob ein Auftrag fällig ist, und führt ihn selbstständig
+  im Ausführungsmodus (keine Gegenfragen) mit dem konfigurierten Modell des Klons aus (bzw. mit `model`). Ist der Klon
+  gerade beschäftigt, folgt der Lauf beim nächsten Takt. Der nächste Lauf ist immer ein volles Intervall nach dem Start
+  des vorigen.
+- **Outbox:** Jedes fertige Ergebnis (auch Fehler) landet als JSON-Datei in `clone/outbox/`. Abgeholte Ergebnisse werden
+  als zugestellt markiert und nach `clone/outbox/delivered/` verschoben (die jüngsten 200 bleiben).
+- **Lieferung an die Mutter:** Die Desktop-CLAUDiA (Mutter) fragt alle 30 s im Hintergrund die Outbox aller verbundenen
+  Klone ab – still: ist ein Klon gerade nicht verbunden, erscheint keine Fehlermeldung. Jedes neue Ergebnis erscheint
+  automatisch als neue Nachricht im eigenen Tab **`KLON · <klon-id>`** (z. B. `KLON · claudia-clone-v01`, wird bei Bedarf
+  angelegt, ohne den angezeigten Tab zu wechseln), eingeleitet mit `[Klon <id> · <Name> · <Zeit>]`. Der Tab bekommt den
+  Ungelesen-Punkt, und es kommt ein Desktop-Hinweis (`notify-send`, falls vorhanden). Danach quittiert die Mutter beim Klon.
+- **MCP-Werkzeuge auf dem Klon:** `clone_task_list`, `clone_task_add`, `clone_task_remove`, `clone_outbox`,
+  `clone_outbox_ack` (Anlegen/Entfernen auf Headless-Klonen ohne GUI-Rückfrage, abschaltbar mit `headless_admin=off`).
+  Ältere Klone ohne diese Werkzeuge melden „ältere Build-Version“ und werden beim Abholen übersprungen.
+
 ## 7. Eigene /slash-Befehle
 
 Kurzbefehle (Makros) sind einfache Textdateien:
@@ -411,6 +440,7 @@ Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": �
 | `search_history` | im Sitzungsarchiv suchen |
 | `delegate_task`, `delegate_result` | Teilauftrag an einen freien Klon geben bzw. Ergebnis abholen |
 | `clone_admin` | Klon administrieren (Status, Befehl, Beenden – nach Freigabe; nur Mutter) |
+| `schedule_task` | wiederkehrende Aufträge auf einem Klon (`list`, `add`, `remove`; Ergebnisse kommen automatisch in den Tab `KLON · <id>`; nur Mutter) |
 
 Hilfsdateien legt die Schwester im Scratch-Ordner `~/.cache/claudia/scratch` ab (lesen und schreiben ohne Rückfrage),
 nie im Arbeitsordner.
@@ -703,12 +733,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.14_amd64.deb` bzw. `claudia-headless_0.9.14_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.15_amd64.deb` bzw. `claudia-headless_0.9.15_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.14_amd64.deb
+sudo dpkg -i claudia-headless_0.9.15_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -768,6 +798,8 @@ sudo systemctl enable --now claudia-headless
 | `~/.config/claudia/shortcuts.json` | Tastenkürzel (Vorgabe bzw. eigene Belegung) |
 | `~/.config/claudia/tabs.json` | offene Chat-Tabs: Titel, Ordner, Modell, Entwurf, sichtbares Gespräch (0600) |
 | `~/.config/claudia/schedules.json` | Zeitplan / Automationen (0600) |
+| `~/.config/claudia/clone/schedules.json` | wiederkehrende Klon-Aufträge (`schedule_task`, 0600) |
+| `~/.config/claudia/clone/outbox/` | fertige Ergebnisse für die Mutter; `delivered/` = zugestellt |
 | `~/.config/claudia/watches.json` | aktive MCP-Beobachtungen (`mcp_watch`), werden beim Start fortgesetzt (0600) |
 | `~/.local/state/claudia/mother.lock` | Mutter-Sperre |
 | `~/.local/share/claudia/history/` | Sitzungsarchiv |
@@ -798,7 +830,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.14_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.15_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
