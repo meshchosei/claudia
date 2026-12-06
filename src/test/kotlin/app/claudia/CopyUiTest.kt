@@ -42,8 +42,11 @@ class CopyUiTest {
     @get:Rule val tmp = TemporaryFolder()
     private var app: Claudia? = null
     private val clipboard = mutableListOf<String>()
-    private val realSink = Clip.sink
-    @After fun tearDown() { app?.shutdown(); Clip.sink = realSink }
+    private val realSink = Clip.sink; private val realAwt = Clip.awt; private val realCompose = Clip.compose
+    private val realPublish = Clip.publishPrimary; private val realPrimary = Clip.primary
+    // echte Zwischenablage/PRIMARY des Desktops im Test nicht anfassen
+    @org.junit.Before fun quietClipboard() { Clip.awt = { false }; Clip.compose = { _, _ -> false }; Clip.publishPrimary = {}; Clip.primary = { null } }
+    @After fun tearDown() { app?.shutdown(); Clip.sink = realSink; Clip.awt = realAwt; Clip.compose = realCompose; Clip.publishPrimary = realPublish; Clip.primary = realPrimary }
 
     private fun claudia() = Claudia(Config(tmp.newFolder("cfg")), FakeHttp(),
         object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray) = ChatReply("ok", emptyList()) },

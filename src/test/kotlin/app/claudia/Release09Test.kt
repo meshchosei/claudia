@@ -70,10 +70,10 @@ class Release09Test {
     // ------------------------------------------------------------------ Version
 
     @Test fun versionIs091() {
-        assertEquals("0.9.13", CLAUDIA_VERSION); assertEquals("0.9.13", AppVersion.NAME)
+        assertEquals("0.9.14", CLAUDIA_VERSION); assertEquals("0.9.14", AppVersion.NAME)
         assertTrue(File("build-release.sh").readText().contains("appVersion"))           // Paketnamen folgen build.gradle.kts
-        assertTrue(File("README.md").readText().contains("claudia-headless_0.9.13_amd64.deb"))
-        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_0.9.13_amd64.deb"))
+        assertTrue(File("README.md").readText().contains("claudia-headless_0.9.14_amd64.deb"))
+        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_0.9.14_amd64.deb"))
         assertFalse(Regex("""_0\.5_amd64|CLAUDiA v0\.5|Version 0\.5""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
     }
 
@@ -214,7 +214,7 @@ class Release09Test {
         val titles = onAllNodes(androidx.compose.ui.test.hasText("Über"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
         assertTrue("Titel „Über“ im Dialog: $titles / $dlg", titles.any { it.top >= dlg.top && it.bottom <= dlg.top + 60 && it.left >= dlg.left })
         onNodeWithText("ÜBER CLAUDiA", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithText("v0.9.13 · Linux").assertExists()
+        onNodeWithText("v0.9.14 · Linux").assertExists()
         val btns = listOf(app.claudia.ui.ABOUT_CHECK, app.claudia.ui.ABOUT_DISCLAIMER, app.claudia.ui.ABOUT_CLOSE)
             .map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
         assertTrue("eine Reihe: $btns", btns.all { kotlin.math.abs(it.top - btns[0].top) < 1f })

@@ -52,3 +52,24 @@ class SystemClipboard(
         val DEFAULT by lazy { SystemClipboard() }
     }
 }
+
+/**
+ * X11-PRIMARY-Auswahl (`Toolkit.systemSelection`, unter Wayland/Windows meist nicht vorhanden): Compose setzt sie selbst
+ * nicht, daher veröffentlicht CLAUDiA die eigene Markierung dort (Mittelklick-Einfügen) und liest sie als Rückfall für
+ * „Kopieren“ zurück – aber nur, solange sie noch von CLAUDiA stammt, nie fremde Markierungen anderer Programme.
+ */
+object PrimarySelection {
+    @Volatile private var mine: String? = null
+    private val owner = java.awt.datatransfer.ClipboardOwner { _, _ -> mine = null }
+
+    fun publish(text: String) {
+        if (text.isEmpty()) return
+        runCatching { Toolkit.getDefaultToolkit().systemSelection?.let { it.setContents(StringSelection(text), owner); mine = text } }
+    }
+
+    fun read(): String? {
+        val own = mine ?: return null
+        val now = runCatching { Toolkit.getDefaultToolkit().systemSelection?.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String }.getOrNull()
+        return now?.takeIf { it == own } ?: own.takeIf { now == null }
+    }
+}
