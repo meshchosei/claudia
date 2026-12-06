@@ -112,6 +112,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.onSizeChanged
 
@@ -159,7 +160,8 @@ fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Stri
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundation.ContextMenuItem> = emptyList(), content: @Composable () -> Unit) {
+fun CopyContextMenu(onCopied: () -> Unit, extra: () -> List<androidx.compose.foundation.ContextMenuItem> = { emptyList() },
+                    manager: MutableState<androidx.compose.foundation.text.TextContextMenu.TextManager?>? = null, content: @Composable () -> Unit) {
     val base = androidx.compose.foundation.text.LocalTextContextMenu.current
     val notify by rememberUpdatedState(onCopied)
     val menu = remember(base) {
@@ -174,12 +176,13 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: List<androidx.compose.foundatio
                         notify()
                     } }
                 }
+                manager?.value = tm
                 base.Area(tm, state, content)
             }
         }
     }
     CompositionLocalProvider(androidx.compose.foundation.text.LocalTextContextMenu provides menu) {
-        androidx.compose.foundation.ContextMenuDataProvider(items = { extra }) { content() }
+        androidx.compose.foundation.ContextMenuDataProvider(items = extra) { content() }
     }
 }
 
@@ -855,7 +858,7 @@ const val ACTIVITY_TICKER = "Aktivität"
 const val CHAT_INPUT = "Chat-Eingabe"
 const val INPUT_HINT = "Aufgabe für CLAUDiA … (Strg+Enter sendet)"
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ChatPane(app: Claudia, modifier: Modifier) {
     val b = LocalBauhaus.current
@@ -898,8 +901,20 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
      * Tastatur-Scrollen im Gesprächsverlauf: Bild↑/Bild↓ immer; ↑/↓ und Pos1/Ende, wenn der Fokus im Verlauf liegt oder
      * das Eingabefeld leer ist (sonst bewegen sie den Cursor im Text – dort Pos1/Ende mit Strg).
      */
+    val stepPx = with(androidx.compose.ui.platform.LocalDensity.current) { CHAT_STEP.toPx() }
+    val textManager = remember { mutableStateOf<androidx.compose.foundation.text.TextContextMenu.TextManager?>(null) }
+    val copied = rememberFlash()
+    val rightClicked = remember { mutableStateOf<HistoryEvent?>(null) }
+    val onRightClick = remember { { e: HistoryEvent -> rightClicked.value = e } }
     fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || !started || e.isAltPressed) return false
+        // Strg+C im Verlauf: markierten Text in die Zwischenablage (im Eingabefeld kopiert das Feld selbst)
+        if (e.key == Key.C && e.isCtrlPressed && !inputFocused) {
+            val t = textManager.value?.selectedText?.text.orEmpty()
+            if (t.isEmpty()) return false
+            if (copy(t)) copied.fire()
+            return true
+        }
         val free = !inputFocused || input.isEmpty()
         val page = (list.viewportSize * 0.85f).coerceAtLeast(120f)
         val step: (suspend () -> Unit)? = when {
@@ -908,8 +923,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             e.key == Key.MoveHome && (free || e.isCtrlPressed) -> { { list.scrollTo(0) } }
             e.key == Key.MoveEnd && (free || e.isCtrlPressed) -> { { list.scrollTo(list.maxValue) } }
             // ↑/↓ ohne Animation: bei gehaltener Taste (Wiederholung) gleichmäßig statt ruckelnd abgebrochener Animationen
-            e.key == Key.DirectionUp && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(-CHAT_LINE_PX) } }
-            e.key == Key.DirectionDown && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(CHAT_LINE_PX) } }
+            e.key == Key.DirectionUp && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(-stepPx) } }
+            e.key == Key.DirectionDown && free && !e.isCtrlPressed && !e.isShiftPressed -> { { list.scrollBy(stepPx) } }
             else -> null
         }
         step?.let { scroller.launch { it() } }
@@ -921,7 +936,6 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     fun send() { if ((input.isNotBlank() || attached.isNotEmpty()) && !busy) { if (app.sendWithAttachments(input)) { input = ""; attachErrors = emptyList() } } }
     fun addFiles(files: List<File>) { if (files.isNotEmpty()) attachErrors = app.attach(files) }
     // Feedback: „Kopiert“ in der Titelzeile (alle Kopierwege), Häkchen am Alles-kopieren-Icon
-    val copied = rememberFlash()
     val allCopied = rememberFlash()
     fun copyAll() { if (copy(transcript(shown))) { copied.fire(); allCopied.fire() } }
 
@@ -967,14 +981,18 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
             // Höhe und schob die Eingabezeile aus dem Fenster (nach der ersten Nachricht kein Eingabefeld mehr)
             // Rechtsklick: „Kopieren“ (Auswahl) mit Feedback, dazu „Ganzes Gespräch kopieren“ – erfasst auch weggescrollte Nachrichten,
             // (Sicherheitsnetz zusätzlich zur durchgehenden Maus-Auswahl)
-            CopyContextMenu(onCopied = { copied.fire() }, extra = listOf(androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })) {
+            CopyContextMenu(onCopied = { copied.fire() }, manager = textManager, extra = {
+                // „Nachricht kopieren“ nur, wenn der Rechtsklick auf einer Nachricht lag; die Textmarkierung bleibt unberührt
+                listOfNotNull(rightClicked.value?.let { m -> androidx.compose.foundation.ContextMenuItem(COPY_ONE) { if (copy(m.text)) copied.fire() } },
+                    androidx.compose.foundation.ContextMenuItem(COPY_ALL) { copyAll() })
+            }) {
                 // eine durchgehende Auswahl über mehrere Nachrichten hinweg
                 // Klick in den Verlauf (auch neben den Text) holt den Tastatur-Fokus dorthin → ↑/↓/Pos1/Ende scrollen den Verlauf
                 val onCopied = remember(copied) { { copied.fire() } }
                 Box(Modifier.fillMaxSize().focusRequester(chatFocus).focusable().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) runCatching { chatFocus.requestFocus() } } }
-                }) { ChatMessages(items, list, onCopied) }
+                }) { ChatMessages(items, list, onCopied, onRightClick) }
             }
             // gut sichtbarer, greifbarer Scrollbalken rechts an der Nachrichtenliste
             androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(list),
@@ -1012,7 +1030,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
 const val COPY_ALL = "Gesamten Chat kopieren"
 const val CHAT_SCROLLBAR = "Bildlaufleiste Gespräch"
 val CHAT_SCROLLBAR_WIDTH = 12.dp
-const val CHAT_LINE_PX = 60f
+/** Schrittweite von Pfeil ↑/↓ im Verlauf. */
+val CHAT_STEP = 48.dp
 /** Toleranz (px), ab der der Verlauf als „ganz unten“ gilt (Mitscrollen an). */
 const val CHAT_FOLLOW_SLACK_PX = 24
 
@@ -1028,11 +1047,11 @@ data class ChatItems(val list: List<HistoryEvent>)
  * Parametern: Tastendrücke im Eingabefeld, Ticker, Kopier-Häkchen & Co. setzen die (lange) Liste nicht neu zusammen.
  */
 @Composable
-private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.ScrollState, onCopied: () -> Unit) {
+private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.ScrollState, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit) {
     SelectionContainer {
         Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
             .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied) } }
+            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied, onRightClick) } }
         }
     }
 }
@@ -1123,7 +1142,7 @@ fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n")
 }
 
 @Composable
-private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
+private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit) {
     val b = LocalBauhaus.current
     // Systemmeldungen und Hinweise als ruhige, einzeilige Zeile statt als Karte
     if (e.kind == HistoryEvent.Kind.SYSTEM || e.kind == HistoryEvent.Kind.REVIEW) {
@@ -1143,7 +1162,11 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit) {
     val label = eventLabel(e)
     val mono = e.kind == HistoryEvent.Kind.TOOL_CALL || e.kind == HistoryEvent.Kind.TOOL_RESULT
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+    // Rechtsklick merkt sich diese Nachricht (ohne das Ereignis zu verbrauchen) → Menüeintrag „Nachricht kopieren“
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).pointerInput(e.seq) {
+        awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (ev.type == PointerEventType.Press && ev.buttons.isSecondaryPressed) onRightClick(e) } }
+    }) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(edge))
         Column(Modifier.weight(1f).padding(start = 10.dp, top = 2.dp, bottom = 2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
