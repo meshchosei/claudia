@@ -2172,7 +2172,9 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
             Text(tr("Gespeicherten Key entfernen"), fontSize = 11.sp)
         }
         field(model, { model = it }, if (own) tr(CUSTOM_MODELS_HINT) else tr("Modell-IDs (optional, mehrere mit Komma)"))
-        error?.let { Text(tr(it), fontSize = 11.sp, color = b.red) }
+        // nur die Meldung dieses Versuchs (höchstens 3 Zeilen) – nie Chat-Antworten oder Berichte aus anderen Puffern
+        error?.let { Text(tr(it), fontSize = 11.sp, color = b.red, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { contentDescription = CUSTOM_ERROR }) }
         fun submit() {
             busy = true; error = null
             // ggf. Netz (/models) – nicht im UI-Thread
@@ -2181,7 +2183,7 @@ private fun CustomEndpointForm(app: Claudia, edit: CatalogProvider? = null, onDo
                     runCatching { if (edit == null) app.addCustomEndpoint(name, url, key, model) else app.updateProviderEntry(edit.slug, name, url, key, model, removeKey) }
                 }
                 busy = false
-                r.onSuccess { onDone() }.onFailure { error = it.message }
+                r.onSuccess { onDone() }.onFailure { error = endpointErrorText(it) }
             }
         }
         // Speichern und Abbrechen gleichberechtigt nebeneinander
@@ -2224,7 +2226,17 @@ const val PROVIDERS_RELOAD = "Quellen von GitHub nachladen"
 const val PROVIDERS_RESTORE = "Gelöschte Standard-Quellen wiederherstellen"
 const val PROVIDERS_RELOAD_RESULT = "Ergebnis Nachladen"
 
+/**
+ * Fehlertext für das Endpunkt-Formular (v0.9.20): nur die Meldung dieses Versuchs, auf höchstens 3 Zeilen gekürzt
+ * (je Zeile max. 200 Zeichen). Ohne Meldung ein fester Text.
+ */
+internal fun endpointErrorText(t: Throwable?): String {
+    val lines = (t?.message ?: "").lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3).map { it.take(200) }
+    return if (lines.isEmpty()) tr("Speichern fehlgeschlagen") else lines.joinToString("\n")
+}
+
 /** Kennungen für Tests: eigene Endpunkte anlegen, bearbeiten, löschen. */
+const val CUSTOM_ERROR = "Fehler Endpunkt-Formular"
 const val CUSTOM_ADD = "Eigenen Endpunkt hinzufügen"
 const val CUSTOM_CANCEL = "Bearbeiten abbrechen: "
 /** Schlüssel-Icon einer Anbieter-Kopfzeile (öffnet das Key-Feld). */

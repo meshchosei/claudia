@@ -240,7 +240,7 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
 
     /** URL bereinigen und prüfen (https oder lokal), Modell-IDs bereinigen (mind. eine). */
     private fun checkUrl(baseUrl: String): String {
-        val url = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
+        val url = cleanEndpointText(baseUrl).trimEnd('/').removeSuffix("/chat/completions")
         require(url.startsWith("https://") || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) { "URL muss mit https:// beginnen (oder lokal sein)" }
         return url
     }

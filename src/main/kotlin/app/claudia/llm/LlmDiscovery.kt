@@ -7,6 +7,15 @@ import org.json.JSONObject
 import java.io.File
 
 /**
+ * Bereinigt kopierte Endpunkt-URLs und API-Keys (v0.9.20): entfernt alle Steuerzeichen (`\r`, `\n`, `\t` …) sowie
+ * Leerraum und unsichtbare Zeichen (Zero-Width-Space, BOM) – vorn, hinten und mittendrin. Sonst scheitert `URI(...)`
+ * mit „Illegal character in path“ bzw. der Key landet als ungültiger HTTP-Header.
+ */
+fun cleanEndpointText(raw: String): String = buildString(raw.length) {
+    for (c in raw) if (!Character.isISOControl(c) && !Character.isWhitespace(c) && c != '​' && c != '﻿' && c != ' ') append(c)
+}
+
+/**
  * Findet automatisch nutzbare Modelle – ohne Einstellungen:
  *  1. lokal: Ollama (`/api/tags`, Port 11434) und LM Studio (`/v1/models`, Port 1234)
  *  2. OpenRouter: Key aus `OPENROUTER_API_KEY`, `~/.config/claudia`, `~/.bashrc`/`~/.profile`/`~/.zshrc`;
@@ -157,8 +166,9 @@ class LlmDiscovery(
      * Ergebnis: IDs oder eine Fehlermeldung.
      */
     fun listModelIds(baseUrl: String, key: String?): Pair<List<String>?, String?> {
-        val base = baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
-        val r = http.get("$base/models", key?.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to "Bearer ${it.trim()}") } ?: emptyMap(), timeoutMs = 8000)
+        val base = cleanEndpointText(baseUrl).trimEnd('/').removeSuffix("/chat/completions")
+        val k = key?.let(::cleanEndpointText)?.takeIf { it.isNotBlank() }
+        val r = http.get("$base/models", k?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap(), timeoutMs = 8000)
             ?: return null to "Endpunkt nicht erreichbar"
         if (r.status == 401 || r.status == 403) return null to "Key fehlt oder falsch (HTTP ${r.status})"
         if (r.status != 200) return null to "Modellliste nicht abrufbar (HTTP ${r.status})"

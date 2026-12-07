@@ -950,6 +950,7 @@ object I18n {
         "automatisch" to "automatic",
         "Quelle „{0}“ gelöscht" to "Source “{0}” deleted",
         "Quelle nicht gefunden" to "Source not found",
+        "Speichern fehlgeschlagen" to "Saving failed",
         "Quellen von GitHub nachgeladen: {0} neu, {1} aktualisiert, {2} eigene/bearbeitete behalten" to "Sources reloaded from GitHub: {0} new, {1} updated, {2} own/edited kept",
         "Quellen nicht nachgeladen: {0}" to "Sources not reloaded: {0}",
         "unbekannter Fehler" to "unknown error",

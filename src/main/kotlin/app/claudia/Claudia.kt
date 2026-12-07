@@ -13,6 +13,7 @@ import app.claudia.core.JdkHttp
 import app.claudia.core.Redact
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.ChatClient
+import app.claudia.llm.cleanEndpointText
 import app.claudia.llm.FallbackChat
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
@@ -942,7 +943,7 @@ class Claudia(
     fun resolveEndpointModels(url: String, key: String?, models: String): List<String> {
         val t = models.trim()
         if (t.isNotEmpty() && t != "*") return splitModelIds(t)
-        val (ids, err) = discovery().listModelIds(url, key)
+        val (ids, err) = discovery().listModelIds(cleanEndpointText(url), key?.let(::cleanEndpointText))
         return ids ?: throw IllegalArgumentException(tr("Modelle nicht automatisch abrufbar: {0} – bitte Modell-ID eintragen", tr(err ?: "unbekannter Fehler")))
     }
 
@@ -1229,8 +1230,9 @@ class Claudia(
 
     /** Eigener OpenAI-kompatibler Endpunkt (URL + optional Key + Modell; mehrere Modell-IDs durch Komma getrennt). */
     fun addCustomEndpoint(name: String, url: String, key: String, model: String) {
-        val p = catalog.addCustom(name, url, resolveEndpointModels(url, key, model), anonymous = key.isBlank())
-        if (key.isNotBlank()) config["provider.${p.slug}.key"] = key.trim()
+        val u = cleanEndpointText(url); val k = cleanEndpointText(key)          // v0.9.20: kopierte Zeilenumbrüche/Steuerzeichen raus
+        val p = catalog.addCustom(name, u, resolveEndpointModels(u, k, model), anonymous = k.isBlank())
+        if (k.isNotBlank()) config["provider.${p.slug}.key"] = k
         history.add(HistoryEvent.Kind.SYSTEM, tr("Eigener Endpunkt „{0}“ ({1}, Modell {2}) hinzugefügt", p.name, p.baseUrl,
             p.models.take(5).joinToString { it.id } + (if (p.models.size > 5) tr(" … (+{0})", p.models.size - 5) else "")))
         scope.launch { discoverModels() }
@@ -1241,7 +1243,8 @@ class Claudia(
      * und Key. [key] leer = Key unverändert, [removeKey] = Key löschen. Der Slug bleibt, damit Key und gespeichertes Modell passen.
      */
     fun updateProviderEntry(slug: String, name: String, url: String, key: String, models: String, removeKey: Boolean = false) {
-        val newKey = key.trim()
+        val newKey = cleanEndpointText(key)
+        val url = cleanEndpointText(url)                                        // v0.9.20: wie beim Anlegen bereinigen
         val old = catalog.providers.value.firstOrNull { it.slug == slug } ?: throw IllegalArgumentException("Quelle nicht gefunden")
         val hasKey = when { newKey.isNotEmpty() -> true; removeKey -> false; else -> hasProviderKey(slug) }
         // anonym bleibt, wer es war und keinen Key bekommt; eigene Endpunkte ohne Key sind anonym
