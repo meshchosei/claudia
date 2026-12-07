@@ -559,6 +559,9 @@ private fun TopBar(app: Claudia) {
     val open by app.modelMenu.collectAsState()
     val routerOn by app.routerEnabled.collectAsState()
     val slots by app.routerAssignments.collectAsState()
+    val routed by app.routedModel.collectAsState()
+    // Kopfzeile: bei aktivem Lokal-Router das Router-Ziel statt des (alten) Einzelmodells des Tabs
+    val shown = if (routerOn) routed ?: app.routerTarget(slots, models) ?: model else model
     val favorites by app.favorites.collectAsState()
     // Modell-Zeile, an der gerade die Lesezeichen-Schalter (★ · 1 · 2 · 3) offen sind
     var editKey by remember { mutableStateOf<String?>(null) }
@@ -582,9 +585,9 @@ private fun TopBar(app: Claudia) {
         Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { app.setModelMenu(true) }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(when { model == null -> b.muted; model!!.local -> b.green; model!!.free -> b.yellow; else -> b.blue }))
+                Box(Modifier.size(10.dp).background(when { shown == null -> b.muted; shown.local -> b.green; shown.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
-                Text(model?.let { (if (routerOn) tr("Lokal-Router") + " → " else "") + "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
+                Text(shown?.let { (if (routerOn) tr("Lokal-Router") + " → " else "") + "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
                     it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
                     ?: if (discovering) tr("Suche Modelle …") else tr("Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)

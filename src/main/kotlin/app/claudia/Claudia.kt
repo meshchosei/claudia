@@ -429,9 +429,17 @@ class Claudia(
     fun toggleRouterSlot(slot: app.claudia.llm.RouterSlot, modelKey: String) {
         routerSlots.toggle(slot, modelKey)
         _routerAssignments.value = routerSlots.all()
+        _sessions.value.forEach { it.routedModel.value = null }         // Stufen gelten für alle Tabs
         if (_routerAssignments.value.isEmpty()) _sessions.value.forEach { setRouterOn(it, false) }
     }
     fun clearRouterSlots() { routerSlots.clear(); _routerAssignments.value = emptyMap(); _sessions.value.forEach { setRouterOn(it, false) } }
+    /** Stufen-Modell, das der angezeigte Tab zuletzt über den Router genutzt hat. */
+    val routedModel: StateFlow<LlmModel?> = ActiveFlow(_active) { it.routedModel }
+    /** Router-Ziel ohne laufenden Schritt: das Modell auf Stufe 1, sonst auf der ersten belegten, erkannten Stufe 2/3. */
+    fun routerTarget(slots: Map<app.claudia.llm.RouterSlot, String> = _routerAssignments.value, models: List<LlmModel> = _models.value): LlmModel? =
+        app.claudia.llm.RouterSlot.entries.firstNotNullOfOrNull { s -> slots[s]?.let { resolveModel(it, models) } }
+    /** Modell der Kopfzeile: bei aktivem Lokal-Router das genutzte Stufen-Modell bzw. das Router-Ziel, sonst das Modell des Tabs. */
+    fun headerModel(): LlmModel? = if (routerEnabled.value) routedModel.value ?: routerTarget() ?: model.value else model.value
     /** Lokal-Router im angezeigten Tab scharf schalten und mit dem Alltags-Modell (sonst der ersten belegten Stufe) beginnen. */
     fun activateRouter() {
         val first = routerSlots.get(app.claudia.llm.RouterSlot.GENERAL) ?: routerSlots.all().values.firstOrNull() ?: return
@@ -450,6 +458,7 @@ class Claudia(
     fun setRouterEnabled(enabled: Boolean) = setRouterOn(_active.value, enabled)
     private fun setRouterOn(s: ChatSession, enabled: Boolean) {
         s.routerOn.value = enabled && routerSlots.all().isNotEmpty()
+        s.routedModel.value = null
         saveTabs()
     }
     private fun attachAgent(s: ChatSession): ChatSession {
@@ -457,7 +466,9 @@ class Claudia(
             onActivity = { s.activity.value = it; s.lastProgressMs = System.currentTimeMillis() },
             requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null },
             // den Router-Zustand des Tabs prüfen, dem dieser Agent gehört – auch wenn gerade ein anderer Tab angezeigt wird
-            routed = { slot -> if (s.routerOn.value) routerSlots.get(slot)?.let(::resolveModel) else null })
+            routed = { slot -> if (s.routerOn.value) routerSlots.get(slot)?.let { resolveModel(it) } else null },
+            routerDefault = { if (s.routerOn.value) routerTarget() else null },
+            onStepModel = { m -> s.routedModel.value = m.takeIf { s.routerOn.value } })
         return s
     }
     init { _sessions.value.forEach(::attachAgent); restoreTabs() }
@@ -831,9 +842,8 @@ class Claudia(
         .map { it.id }.distinct().take(200)
 
     /** Modell aus dem eigenen Katalog nach Schlüssel (`provider:id`), ID oder Anzeigename – ohne Groß-/Kleinschreibung. */
-    fun resolveModel(name: String): LlmModel? {
+    fun resolveModel(name: String, all: List<LlmModel> = _models.value): LlmModel? {
         val n = name.trim().takeIf { it.isNotEmpty() } ?: return null
-        val all = _models.value
         return all.firstOrNull { it.key == n } ?: all.firstOrNull { it.id == n } ?: all.firstOrNull { it.key.equals(n, true) }
             ?: all.firstOrNull { it.id.equals(n, true) } ?: all.firstOrNull { it.id.substringAfterLast('/').equals(n, true) }
     }
@@ -1902,7 +1912,7 @@ class Claudia(
 
 
     /** Chat leeren: Anzeige und Gesprächskontext zurücksetzen, ohne die Sitzung ins Archiv zu legen. */
-    fun clearChat() { val s = _active.value; if (!s.busy.value) { s.agent.reset(); s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")); saveTabs() } }
+    fun clearChat() { val s = _active.value; if (!s.busy.value) { s.agent.reset(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")); saveTabs() } }
 
     /** Einstellungen zeichnen gerade ein Kürzel auf – globale Kürzel ruhen so lange. */
     @Volatile var shortcutRecording = false
@@ -1922,7 +1932,7 @@ class Claudia(
     fun newChat() {
         val s = _active.value
         if (s.busy.value) return
-        archiveSession(); s.agent.reset(); s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch"))
+        archiveSession(); s.agent.reset(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch"))
         s.autoTitle = true; s.title.value = "Chat"; saveTabs()
     }
 

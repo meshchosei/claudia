@@ -35,6 +35,10 @@ class AgentLoop(
     private val requestTimeoutMs: () -> Long? = { null },
     /** Lokal-Router: Modell für eine Stufe (null = nicht konfiguriert → gewähltes Modell bleibt). */
     private val routed: ((app.claudia.llm.RouterSlot) -> LlmModel?)? = null,
+    /** Lokal-Router: Ziel, wenn die fällige Stufe leer ist (null = Router aus → gewähltes Modell). */
+    private val routerDefault: () -> LlmModel? = { null },
+    /** Meldet vor jeder Modell-Anfrage, welches Modell sie bekommt. */
+    private val onStepModel: (LlmModel) -> Unit = {},
 ) {
     private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
@@ -116,12 +120,14 @@ class AgentLoop(
             onActivity("▸ " + tr("Denke nach") + " … (" + tr("Schritt {0}/{1}", step + 1, limit) + ")")
             val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
                 Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
-            val stepModel = routed?.invoke(app.claudia.llm.LocalRouter.choose(signals)) ?: model
+            val stepModel = routed?.invoke(app.claudia.llm.LocalRouter.choose(signals)) ?: routerDefault() ?: model
+            onStepModel(stepModel)
             val schemas = if (stepModel.tools) tools.schemas() else JSONArray()
             val reply = try { completeWithin(stepModel, msgs, schemas) } catch (e: app.claudia.llm.LlmException) {
                 val esc = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)
                 if (e.status != 429 || esc == null || esc.key == stepModel.key) throw e
                 signals.rateLimited = true
+                onStepModel(esc)
                 completeWithin(esc, msgs, if (esc.tools) tools.schemas() else JSONArray())
             }.let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln

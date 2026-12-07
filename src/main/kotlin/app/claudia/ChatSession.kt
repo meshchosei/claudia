@@ -35,6 +35,8 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     val model = MutableStateFlow(model)
     /** Lokal-Router dieses Tabs eingeschaltet („aktiv“) – pro Tab wie das Modell, in `tabs.json` gespeichert. */
     val routerOn = MutableStateFlow(false)
+    /** Stufen-Modell des letzten Routing-Schritts (Kopfzeile); null = noch keiner seit der letzten Router-Änderung. */
+    val routedModel = MutableStateFlow<LlmModel?>(null)
     /** Gewünschtes Modell (Schlüssel) – bleibt über Neustarts erhalten, auch wenn die Modelle noch gesucht werden. */
     @Volatile var preferredModelKey: String? = model?.key
     val busy = MutableStateFlow(false)
