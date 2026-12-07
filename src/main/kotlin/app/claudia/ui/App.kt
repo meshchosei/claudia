@@ -605,8 +605,7 @@ private fun TopBar(app: Claudia) {
                   }
               }
               val lazyMenuState = androidx.compose.foundation.lazy.rememberLazyListState()
-              NoIntrinsics(Modifier.width(MODEL_MENU_MAX_WIDTH).height(MODEL_MENU_MAX_HEIGHT).onGloballyPositioned { viewportCoords = it }) {
-               androidx.compose.foundation.lazy.LazyColumn(state = lazyMenuState, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH).heightIn(max = MODEL_MENU_MAX_HEIGHT).padding(end = 10.dp).semantics { contentDescription = MODEL_MENU }) {
+              ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR, Modifier.onGloballyPositioned { viewportCoords = it }) {
                 val groups = ModelGroups(filterModels(models, query), down, excluded, first = model?.key, slots = slots, favorites = favorites)
                 groups.forEachIndexed { gi, (title, list) ->
                     item(key = "g-$gi-$title") {
@@ -633,15 +632,6 @@ private fun TopBar(app: Claudia) {
                 }
                 if (models.isEmpty()) item(key = "empty") { DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) }) }
                 else if (groups.isEmpty()) item(key = "none") { Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
-               }
-               Box(Modifier.fillMaxSize()) {
-                   // Das Dropdown misst seine Breite intrinsisch; die Scrollbar kann das nicht (unendliche Höhe) → abschirmen
-                   NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
-                       androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(lazyMenuState),
-                           Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = MODEL_MENU_SCROLLBAR },
-                           style = bauhausScrollbarStyle())
-                   }
-               }
               }
               // unten: kompaktes Suchfeld
               ModelSearchField(query, { query = it }, MODEL_SEARCH)
@@ -672,6 +662,28 @@ private fun TopBar(app: Claudia) {
         }
         val about by app.about.collectAsState()
         if (about) AboutDialog(app) { app.closeAbout() }
+    }
+}
+
+/**
+ * Listenteil eines Modell-Menüs (Kopfzeile und Klon-Admin): feste Größe, nur sichtbare Zeilen werden gemessen, eigene
+ * Bildlaufleiste. Ein Dropdown misst seinen Inhalt intrinsisch – bei hunderten Zeilen sprengt das die Constraints von
+ * Compose; deshalb liegt die Liste hinter [NoIntrinsics].
+ */
+@Composable
+fun ModelMenuViewport(state: androidx.compose.foundation.lazy.LazyListState, desc: String, scrollbarDesc: String, modifier: Modifier = Modifier,
+                      width: androidx.compose.ui.unit.Dp = MODEL_MENU_MAX_WIDTH, height: androidx.compose.ui.unit.Dp = MODEL_MENU_MAX_HEIGHT,
+                      content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    NoIntrinsics(Modifier.width(width).height(height).then(modifier)) {
+        androidx.compose.foundation.lazy.LazyColumn(state = state, modifier = Modifier.width(width).heightIn(max = height).padding(end = 10.dp)
+            .semantics { contentDescription = desc }, content = content)
+        Box(Modifier.fillMaxSize()) {
+            // Die Scrollbar kann keine intrinsische Messung (unendliche Höhe) → abschirmen
+            NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state),
+                    Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = scrollbarDesc }, style = bauhausScrollbarStyle())
+            }
+        }
     }
 }
 

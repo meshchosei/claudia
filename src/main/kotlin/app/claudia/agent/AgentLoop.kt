@@ -108,27 +108,38 @@ class AgentLoop(
         history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
         taskGrants.clear(); blockedCalls.clear(); signals.reset()
         conversation += Attachments.userMessage(prompt, attachments)
-        attachments.filter { it.isImage }.takeIf { it.isNotEmpty() && !model.vision }?.let { imgs ->
-            history.add(HistoryEvent.Kind.SYSTEM, tr("Bilder nicht übertragen: {0} kann keine Bilder verarbeiten – für Bilder ein Modell mit „Vision“ wählen ({1}).",
-                model.id, imgs.joinToString { it.name }))
-        }
         onChange()
+        // Hinweis einmal je Auftrag, sobald das Modell, das die Anfrage wirklich bekommt, keine Bilder verarbeiten kann
+        var unsent = attachments.filter { it.isImage }
+        fun noteImages(target: LlmModel) {
+            if (target.vision || unsent.isEmpty()) return
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Bilder nicht übertragen: {0} kann keine Bilder verarbeiten – für Bilder ein Modell mit „Vision“ wählen ({1}).",
+                target.id, unsent.joinToString { it.name }))
+            unsent = emptyList()
+            onChange()
+        }
         val limit = steps?.invoke()?.coerceAtLeast(1) ?: maxSteps
         try {
         repeat(limit) { step ->
             coroutineContext.ensureActive()
             onActivity("▸ " + tr("Denke nach") + " … (" + tr("Schritt {0}/{1}", step + 1, limit) + ")")
-            val msgs = listOf(JSONObject().put("role", "system").put("content", systemPrompt())) +
-                Attachments.wire(ContextWindow.build(conversation, window), model.vision, model.id)
             val stepModel = routed?.invoke(app.claudia.llm.LocalRouter.choose(signals)) ?: routerDefault() ?: model
             onStepModel(stepModel)
+            val system = JSONObject().put("role", "system").put("content", systemPrompt())
+            val context = ContextWindow.build(conversation, window)
+            // Bilder richten sich nach dem Modell, das die Anfrage bekommt (Router-Stufe), nicht nach dem Modell des Tabs
+            fun messagesFor(target: LlmModel): List<JSONObject> {
+                noteImages(target)
+                return listOf(system) + Attachments.wire(context, target.vision, target.id)
+            }
+            val msgs = messagesFor(stepModel)
             val schemas = if (stepModel.tools) tools.schemas() else JSONArray()
             val reply = try { completeWithin(stepModel, msgs, schemas) } catch (e: app.claudia.llm.LlmException) {
                 val esc = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)
                 if (e.status != 429 || esc == null || esc.key == stepModel.key) throw e
                 signals.rateLimited = true
                 onStepModel(esc)
-                completeWithin(esc, msgs, if (esc.tools) tools.schemas() else JSONArray())
+                completeWithin(esc, messagesFor(esc), if (esc.tools) tools.schemas() else JSONArray())
             }.let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)

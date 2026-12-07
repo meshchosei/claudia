@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
 import app.claudia.i18n.tr
+import app.claudia.llm.ExcludedModels
+import app.claudia.llm.LlmModel
 import app.claudia.peer.CloneAdmin
 import app.claudia.peer.CloneList
 import app.claudia.peer.Peer
@@ -693,29 +695,52 @@ const val MODEL_FILTER = "Klon-Modelle filtern"
 const val CLONE_MODEL_MENU = "Klon-Modell-Liste"
 const val MODEL_MENU_BOX = "Klon-Modell-Menü"
 const val CLONE_MODEL_SCROLLBAR = "Klon-Modell-Scrollbalken"
+val CLONE_MENU_WIDTH = 640.dp
+/** Hinweise an ausgegrauten Einträgen. */
+const val NOT_ON_CLONE_LOCAL = "nur auf diesem Rechner – vom Klon nicht gemeldet"
+const val NOT_ON_CLONE = "vom Klon nicht gemeldet"
 
 /** Lokale Anbieter (auch für ältere Klone ohne `local`-Feld am Namen erkannt). */
 private fun isLocalModel(m: JSONObject): Boolean = if (m.has("local")) m.optBoolean("local") else
     m.optString("provider").let { p -> listOf("Ollama", "LM Studio", "llama.cpp", "lokal", "CLI").any { p.contains(it, ignoreCase = true) } }
 
+/** Feld an Menü-Einträgen: `false` = auf dem Klon nicht gemeldet (nur auf der Mutter bekannt). */
+private const val AVAILABLE = "available"
+private fun isAvailable(m: JSONObject) = m.optBoolean(AVAILABLE, true)
+
 /**
- * Klon-Modelle wie oben im Hauptfenster: nach Anbieter gruppiert (lokale Anbieter zuerst, sonst Anbieter A–Z), innerhalb
- * jeder Gruppe A–Z; [query] filtert nach Modell- oder Anbietername. Nichts geht verloren: ohne Filter enthalten die Gruppen
- * zusammen genau alle Modelle.
+ * Einträge des Klon-Menüs: alle vom Klon gemeldeten Modelle (wählbar) plus die Modelle der Mutter, die der Klon nicht
+ * meldet (ausgegraut). Als gemeldet gilt derselbe Schlüssel oder dieselbe ID beim gleichnamigen Anbieter.
+ */
+fun cloneMenuModels(reported: List<JSONObject>, mother: List<LlmModel>): List<JSONObject> {
+    val keys = reported.map { it.optString("key") }.toSet()
+    val names = reported.map { it.optString("provider").lowercase() to it.optString("id") }.toSet()
+    val missing = mother.filter { it.key !in keys && (it.provider.label.lowercase() to it.id) !in names }.map { m ->
+        JSONObject().put("key", m.key).put("id", m.id).put("provider", m.provider.label).put("vision", m.vision)
+            .put("cli", m.cli).put("local", m.local).put(AVAILABLE, false)
+    }
+    return (reported + missing).distinctBy { it.optString("key") }
+}
+
+/**
+ * Klon-Modelle wie oben im Hauptfenster: nach Anbieter gruppiert (Anbieter mit wählbaren Modellen zuerst, darunter lokale
+ * vor den übrigen, sonst A–Z), innerhalb jeder Gruppe wählbare vor ausgegrauten und A–Z; [query] filtert nach Modell- oder
+ * Anbietername. Nichts geht verloren: ohne Filter enthalten die Gruppen zusammen genau alle Modelle.
  */
 fun cloneModelGroups(models: List<JSONObject>, query: String = ""): List<Pair<String, List<JSONObject>>> {
     val q = query.trim().lowercase()
     return models.filter { q.isEmpty() || modelMatches(it.optString("id"), it.optString("provider"), q) }
         .groupBy { it.optString("provider").ifBlank { "?" } }
         .toList()
-        .sortedWith(compareBy<Pair<String, List<JSONObject>>>({ (_, l) -> if (l.any(::isLocalModel)) 0 else 1 }, { it.first.lowercase() }))
-        .map { (p, l) -> p to l.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.optString("id") }) }
+        .sortedWith(compareBy<Pair<String, List<JSONObject>>>({ (_, l) -> if (l.any(::isAvailable)) 0 else 1 },
+            { (_, l) -> if (l.any(::isLocalModel)) 0 else 1 }, { it.first.lowercase() }))
+        .map { (p, l) -> p to l.sortedWith(compareBy<JSONObject> { !isAvailable(it) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.optString("id") }) }
 }
 
 /**
  * Aktives LLM des Klons als eine kompakte 40-dp-Auswahlzeile wie oben im Hauptfenster (Modell · Anbieter ▾). Ein Klick
- * öffnet direkt darunter die A–Z-Liste (steht beim Öffnen auf dem aktiven Modell); ein Eintrag wird sofort per
- * `clone_set_model` auf dem Klon übernommen. Rechts nur dezent die Modellanzahl.
+ * öffnet direkt darunter die Liste (steht beim Öffnen auf dem aktiven Modell); ein wählbarer Eintrag wird sofort per
+ * `clone_set_model` auf dem Klon übernommen. Rechts nur dezent die Anzahl der Klon-Modelle.
  */
 @Composable
 private fun ModelSection(app: Claudia, p: Peer) {
@@ -728,6 +753,8 @@ private fun ModelSection(app: Claudia, p: Peer) {
     var query by remember { mutableStateOf("") }
     var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var reload by remember { mutableStateOf(0) }
+    val mother by app.models.collectAsState()
+    val excluded by app.excluded.collectAsState()
     LaunchedEffect(p.id, reload) {
         runCatching { app.cloneCall(p.id, CloneAdmin.GET_MODELS) }.onSuccess { data = it; err = null }.onFailure { err = it.message }
     }
@@ -736,21 +763,18 @@ private fun ModelSection(app: Claudia, p: Peer) {
         val d = data ?: run { Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return@AdminBlock }
         val active = d.optJSONObject("active")
         val activeKey = active?.optString("key")
-        val models = (d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()).sortedBy { it.optString("id").lowercase() }
+        val models = remember(d) { d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList() }
+        val entries = remember(models, mother, excluded) { cloneMenuModels(models, ExcludedModels.filter(mother, excluded)) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         var below by remember { mutableStateOf(320.dp) }
-        var fieldWidth by remember { mutableStateOf(420.dp) }
-        val menuScroll = rememberScrollState()
-        var activeY by remember { mutableStateOf<Int?>(null) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Auswahlzeile + Menü in eigenem Anker-Container (Menü klappt direkt darunter auf, Höhe = Platz bis zum Fensterrand)
             Box(Modifier.wrapContentSize(Alignment.TopStart).semantics { contentDescription = MODEL_ACTIVE }.onGloballyPositioned { c ->
                 below = with(density) { (c.findRootCoordinates().size.height - c.boundsInRoot().bottom).toDp() } - 64.dp
-                fieldWidth = with(density) { c.size.width.toDp() }
             }) {
                 Row(Modifier.widthIn(min = 340.dp, max = 520.dp).height(FIELD_HEIGHT).background(MaterialTheme.colorScheme.surface).border(1.dp, b.line, CALM_SHAPE)
                     .semantics(mergeDescendants = true) { contentDescription = MODEL_PICK }
-                    .clickable(enabled = models.isNotEmpty() && switching == null) { open = true }.padding(horizontal = 12.dp),
+                    .clickable(enabled = entries.isNotEmpty() && switching == null) { open = true }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(10.dp))
                     Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -758,44 +782,50 @@ private fun ModelSection(app: Claudia, p: Peer) {
                     Spacer(Modifier.weight(1f))
                     Text(if (switching != null) tr("wechsle …") else "▾", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
-                androidx.compose.material3.DropdownMenu(open, { open = false; query = "" },
-                    modifier = Modifier.widthIn(min = fieldWidth, max = 640.dp)) {
-                    // wie oben im Hauptfenster: Suchfeld, nach Anbietern gruppiert (lokal zuerst), je Gruppe A–Z,
-                    // begrenzte Höhe mit sichtbarem Scrollbalken – alle Modelle erreichbar; beim Öffnen steht das aktive im Blick
-                    val groups = cloneModelGroups(models, query)
-                    LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); activeY?.let { y -> menuScroll.scrollTo((y - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue)) } }
+                androidx.compose.material3.DropdownMenu(open, { open = false; query = "" }) {
+                    // wie oben im Hauptfenster: Suchfeld, feste Höchsthöhe mit Scrollbalken, nur sichtbare Zeilen werden
+                    // aufgebaut; beim Öffnen steht das aktive Modell im Blick
+                    val groups = cloneModelGroups(entries, query)
+                    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LaunchedEffect(Unit) {
+                        // Zeilennummer des aktiven Modells (je Gruppe eine Überschrift davor)
+                        val at = groups.flatMap { (_, l) -> listOf<String?>(null) + l.map { it.optString("key") } }.indexOf(activeKey)
+                        if (at > 0) list.scrollToItem(at - 1)
+                    }
                     val maxH = minOf(MODEL_MENU_MAX_HEIGHT, (below - 56.dp - MODEL_SEARCH_HEIGHT).coerceAtLeast(140.dp))
-                    Box(Modifier.heightIn(max = maxH).semantics { contentDescription = MODEL_MENU_BOX }) {
-                        Column(Modifier.padding(end = 10.dp).verticalScroll(menuScroll).semantics { contentDescription = CLONE_MODEL_MENU }) {
-                            groups.forEachIndexed { gi, (title, list) ->
-                                GroupHeader(tr(title) + "  ·  " + list.size, groupAccent(gi, b))
-                                list.forEach { m ->
-                                    val k = m.optString("key"); val isActive = k == activeKey
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text(m.optString("id") + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 13.sp,
-                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal, softWrap = true) },
-                                        onClick = {
-                                            open = false; query = ""
-                                            if (isActive) return@DropdownMenuItem
-                                            switching = k
-                                            scope.launch {
-                                                msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
-                                                    .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
-                                                switching = null; reload++
-                                            }
-                                        },
-                                        modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k }
-                                            .let { mod -> if (isActive) mod.onGloballyPositioned { c -> activeY = c.positionInParent().y.toInt() } else mod })
-                                }
+                    ModelMenuViewport(list, CLONE_MODEL_MENU, CLONE_MODEL_SCROLLBAR, Modifier.semantics { contentDescription = MODEL_MENU_BOX },
+                        width = CLONE_MENU_WIDTH, height = maxH) {
+                        groups.forEachIndexed { gi, (title, rows) ->
+                            item(key = "g-$title") { GroupHeader(tr(title) + "  ·  " + rows.size, groupAccent(gi, b)) }
+                            items(rows.size, key = { rows[it].optString("key") }) { i ->
+                                val m = rows[i]
+                                val k = m.optString("key"); val isActive = k == activeKey; val usable = isAvailable(m)
+                                val grey = b.muted.copy(alpha = 0.6f)
+                                androidx.compose.material3.DropdownMenuItem(
+                                    enabled = usable,
+                                    text = {
+                                        Column {
+                                            Text(m.optString("id") + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 13.sp,
+                                                color = if (usable) Color.Unspecified else grey,
+                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal, softWrap = true)
+                                            if (!usable) Text(tr(if (isLocalModel(m) || m.optBoolean("cli")) NOT_ON_CLONE_LOCAL else NOT_ON_CLONE),
+                                                fontSize = 11.sp, color = grey)
+                                        }
+                                    },
+                                    onClick = {
+                                        open = false; query = ""
+                                        if (isActive) return@DropdownMenuItem
+                                        switching = k
+                                        scope.launch {
+                                            msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
+                                                .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
+                                            switching = null; reload++
+                                        }
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k })
                             }
-                            if (groups.isEmpty()) Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp))
                         }
-                        Box(Modifier.matchParentSize()) {
-                            NoIntrinsics(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
-                                androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(menuScroll),
-                                    Modifier.fillMaxHeight().padding(vertical = 4.dp).semantics { contentDescription = CLONE_MODEL_SCROLLBAR }, style = bauhausScrollbarStyle())
-                            }
-                        }
+                        if (groups.isEmpty()) item(key = "none") { Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
                     }
                     // unten: kompaktes 40-dp-Suchfeld wie im Hauptfenster
                     ModelSearchField(query, { query = it }, MODEL_FILTER)

@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.21 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.22 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -416,6 +416,8 @@ Tab startet mit `aus`.
 **Ab 0.9.21:** Bei aktivem Router nennt die Modell-Leiste oben `Lokal-Router → Modell`: das Modell auf Stufe 1 (ist sie
 leer, das der ersten belegten Stufe 2 oder 3), während und nach einem Auftrag das zuletzt genutzte Stufen-Modell. Eine
 Änderung der Stufen wirkt sofort. Ist die gerade fällige Stufe leer, geht die Anfrage an dieses Router-Ziel.
+**Ab 0.9.22:** Ob Bildanhänge mitgehen, richtet sich nach dem Stufen-Modell, das die Anfrage bekommt (auch nach einer
+Eskalation), nicht nach dem Einzelmodell des Tabs. Kann es keine Bilder, steht ein Hinweis im Verlauf.
 
 **Ausweichen:** Bei HTTP 429 (und 401/403 eines „anonymen“ Modells) weicht CLAUDiA sofort auf das nächste kostenlose,
 möglichst Tool-fähige Modell aus – anbieterübergreifend; nennt ein Anbieter eine kurze Wartezeit, wird notfalls einmal
@@ -626,6 +628,9 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
   „AKTIVES LLM“ aktualisiert sich sofort; im Verlauf steht, welche Keys übertragen wurden, welche Anbieter auf dem Klon aktiv
   sind und welches Modell gilt. Lehnt der Klon Schreibzugriffe ab (z. B. `--no-auth` mit `headless_admin=off` oder keine
   Freigabe am Gerät), bricht die Übernahme mit einem klaren Hinweis ab. Keys erscheinen nie im Klartext.
+- **Modell-Auswahl des Klons** („AKTIVES LLM“, ab 0.9.22): wie oben im Hauptfenster mit fester Höchsthöhe, Bildlaufleiste und
+  Suchfeld, auch bei mehreren hundert Modellen. Wählbar ist, was der Klon meldet. Modelle, die nur diese CLAUDiA kennt
+  (z. B. Ollama, FreeLLMAPI, CLI-Programme oder Anbieter ohne Key auf dem Klon), stehen ausgegraut darunter.
 - `delegate_task` wartet standardmäßig **60 s** (`wait_seconds`, höchstens 900); ist der Klon dann nicht fertig, kommt
   die task_id zurück (`delegate_result`). Auf dem Klon endet ein Teilauftrag bei einem Anbieterfehler (HTTP 401/403 =
   Key/Anmeldung, 5xx = Anbieter gestört) sofort mit klarer Meldung („Teilauftrag abgebrochen auf … Bitte anderes Modell
@@ -773,12 +778,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.21_amd64.deb` bzw. `claudia-headless_0.9.21_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.22_amd64.deb` bzw. `claudia-headless_0.9.22_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.21_amd64.deb
+sudo dpkg -i claudia-headless_0.9.22_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -870,7 +875,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.21_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.22_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

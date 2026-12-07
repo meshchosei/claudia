@@ -51,15 +51,15 @@ class ReleaseBasicsTest {
         .put("html_url", "https://github.com/meshchosei/claudia/releases/tag/$tag").put("draft", draft).put("prerelease", pre).toString()
 
     @Test fun versionIs091Everywhere() {
-        assertEquals("0.9.21", AppVersion.NAME)
-        assertTrue(File("build/generated/version/kotlin/app/claudia/AppVersion.kt").readText().contains("0.9.21"))
-        assertEquals(Banner.TEXT + "\nCLAUDiA 0.9.21\n", Banner.version())
-        assertTrue(Banner.help().contains("CLAUDiA 0.9.21 –"))
-        assertEquals("CLAUDiA 0.9.21\n", Banner.quiet())                                         // abgesicherte Klone
-        assertTrue(app.claudia.tools.FetchUrlTool.USER_AGENT.endsWith("/0.9.21"))
-        assertEquals("# CLAUDiA v0.9.21", File("README.md").readLines().first())
+        assertEquals("0.9.22", AppVersion.NAME)
+        assertTrue(File("build/generated/version/kotlin/app/claudia/AppVersion.kt").readText().contains("0.9.22"))
+        assertEquals(Banner.TEXT + "\nCLAUDiA 0.9.22\n", Banner.version())
+        assertTrue(Banner.help().contains("CLAUDiA 0.9.22 –"))
+        assertEquals("CLAUDiA 0.9.22\n", Banner.quiet())                                         // abgesicherte Klone
+        assertTrue(app.claudia.tools.FetchUrlTool.USER_AGENT.endsWith("/0.9.22"))
+        assertEquals("# CLAUDiA v0.9.22", File("README.md").readLines().first())
         assertFalse("keine alte Version mehr", Regex("""claudia_0\.2_amd64|CLAUDiA v0\.2|`CLAUDiA 0\.2`""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.21"))
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.22"))
         assertTrue(File("LICENSE").readText().startsWith("MIT License"))
     }
 
@@ -71,8 +71,8 @@ class ReleaseBasicsTest {
         assertTrue(c.disclaimerAccepted); assertTrue(needsSplash(c))
         c.disclaimerAccepted = true
         assertFalse(needsSplash(c))
-        assertEquals("0.9.21", Config(c.dir).disclaimerAcceptedVersion)
-        assertEquals("0.9.21", Config(c.dir)[DISCLAIMER_VERSION_KEY])
+        assertEquals("0.9.22", Config(c.dir).disclaimerAcceptedVersion)
+        assertEquals("0.9.22", Config(c.dir)[DISCLAIMER_VERSION_KEY])
         assertFalse("dauerhaft, auch nach Neustart", needsSplash(Config(c.dir)))
         // auch ein späterer Versionswechsel zeigt ihn nicht erneut
         c[DISCLAIMER_VERSION_KEY] = "0.8"; assertFalse(needsSplash(c))
@@ -118,7 +118,7 @@ class ReleaseBasicsTest {
         setContent { ClaudiaTheme(false) { StartDisclaimer(onAccept = { accepted = true }, onQuit = { quit = true }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.Signet.CONTENT_DESCRIPTION).assertExists()
-        onNodeWithText("CLAUDiA").assertExists(); onNodeWithText("v0.9.21").assertExists()
+        onNodeWithText("CLAUDiA").assertExists(); onNodeWithText("v0.9.22").assertExists()
         DISCLAIMER_POINTS.forEach { onNodeWithText(it).assertExists() }
         listOf("Shell-Befehle", "Backups", "Klon-Pakete", "Nutzungsbedingungen").forEach { k -> assertTrue(k, DISCLAIMER_POINTS.any { k in it }) }
         onNodeWithText("Starten").performClick(); waitForIdle()
@@ -143,12 +143,12 @@ class ReleaseBasicsTest {
         waitForIdle()
         onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(ABOUT_DIALOG).assertExists()
-        onNodeWithText("v0.9.21 · Linux").assertExists()
+        onNodeWithText("v0.9.22 · Linux").assertExists()
         onNodeWithText("Lizenz: MIT (Open Source)").assertExists()
         onNodeWithContentDescription(ABOUT_REPO).assertTextContains(REPO_URL)
         // aktuell
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
-        waitUntil(5000) { runCatching { onNodeWithText("CLAUDiA v0.9.21 ist aktuell").assertExists() }.isSuccess }
+        waitUntil(5000) { runCatching { onNodeWithText("CLAUDiA v0.9.22 ist aktuell").assertExists() }.isSuccess }
         // offline
         routes.clear()
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
@@ -156,7 +156,7 @@ class ReleaseBasicsTest {
         // neuere Version → Hinweis mit Direktlink (auch über dem Gespräch)
         routes[UpdateCheck.DEFAULT_URL] = HttpResult(200, release("v1.0"))
         onNodeWithContentDescription(ABOUT_CHECK).performClick()
-        waitUntil(5000) { runCatching { onNodeWithText("Neue Version v1.0 verfügbar (installiert: v0.9.21)").assertExists() }.isSuccess }
+        waitUntil(5000) { runCatching { onNodeWithText("Neue Version v1.0 verfügbar (installiert: v0.9.22)").assertExists() }.isSuccess }
         onNodeWithText("https://github.com/meshchosei/claudia/releases/tag/v1.0 ↗").assertExists()
         assertEquals("1.0", c.update.value?.version)
         // Disclaimer erneut anzeigen und schließen
@@ -185,10 +185,10 @@ class ReleaseBasicsTest {
         assertTrue("Strich direkt darunter", kotlin.math.abs(rule.top - band.bottom) < 2f && rule.height < 3f && rule.width > band.width - 3f)
         val bandPx = onNodeWithContentDescription(app.claudia.ui.DISCLAIMER_BAND, useUnmergedTree = true).captureToImage().toPixelMap()
         assertEquals(app.claudia.ui.BANNER_BAND.value, bandPx[4, 4].copy(alpha = 1f).value)
-        // Signet, „CLAUDiA“ und kleiner „v0.9.21“ nebeneinander in einer Reihe, die Reihe mittig
+        // Signet, „CLAUDiA“ und kleiner „v0.9.22“ nebeneinander in einer Reihe, die Reihe mittig
         val signet = box(app.claudia.ui.Signet.CONTENT_DESCRIPTION)
         val name = onNodeWithText("CLAUDiA").fetchSemanticsNode().boundsInRoot
-        val ver = onNodeWithText("v0.9.21").fetchSemanticsNode().boundsInRoot
+        val ver = onNodeWithText("v0.9.22").fetchSemanticsNode().boundsInRoot
         assertTrue("nebeneinander: $signet / $name / $ver", signet.right <= name.left && name.right <= ver.left)
         assertTrue("eine Reihe", kotlin.math.abs(signet.center.y - name.center.y) < 8f && ver.height < name.height)
         listOf(box(app.claudia.ui.DISCLAIMER_BRAND_ROW), box(app.claudia.ui.DISCLAIMER_BANNER), box(app.claudia.ui.DISCLAIMER_STRIPES),
