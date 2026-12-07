@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.18 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.19 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -262,6 +262,10 @@ claudia-clone-v01 alle 120 Minuten den Plattenplatz prüfen“*; das Modell ruft
 | `list` | `instance` | Aufträge des Klons mit nächstem Lauf, letztem Ergebnis, Anzahl Läufe und offenen Outbox-Ergebnissen |
 | `remove` | `instance`, `id` (ID oder Name) | Auftrag entfernen |
 
+**Ab 0.9.19:** Aufträge werden **immer über `schedule_task`** abgefragt (`list`) und gelöscht (`remove`) – nie die
+`schedules.json` lokal lesen, denn sie liegt auf dem Klon. In der Klon-Verwaltung (Einstellungen → Klone) zeigt jeder
+verbundene Klon seine wiederkehrenden Aufträge mit Name und Intervall; das **×** daneben entfernt einen Auftrag nach Rückfrage.
+
 - **Auf dem Klon:** Die Aufträge liegen dauerhaft im Klon-Arbeitsverzeichnis `~/.config/claudia/clone/schedules.json`
   (0600; beim systemd-Dienst unter dessen Zustandsordner `/var/lib/<dienst>/.config/claudia/clone/`) und überstehen
   Neustarts. Der eingebaute Hintergrund-Scheduler prüft alle 20 s, ob ein Auftrag fällig ist, und führt ihn selbstständig
@@ -405,6 +409,10 @@ Belegte Stufen stehen ganz oben (`1 → 2 → 3`), danach die Favoriten, dann di
 dezent sichtbar. Sobald eine Stufe belegt ist, schaltet der Umschalter `aktiv` / `aus` rechts in der Überschrift `LOKAL-ROUTER · STUFEN`
 (Text vor dem Status-Kästchen: grün = an, schwarz = aus) den Router mit einem Klick scharf: CLAUDiA wechselt dann je Schritt selbst – Code/Build/Test → Stufe 2,
 zweimal fehlgeschlagen oder Rate-Limit → Stufe 3. Gespeichert in `config.properties` (`favorite_models`, `router_*`).
+**Ab 0.9.19:** Ein Modell belegt nie mehr als eine Stufe – ein Klick auf eine andere Stufe verschiebt es dorthin (eine dort
+vorher eingetragene Auswahl wird ersetzt); ein zweiter Klick auf dieselbe Stufe hebt sie auf. Der Umschalter `aktiv` / `aus`
+gilt **pro Chat-Tab** (wie das gewählte Modell) und bleibt über Tab-Wechsel und Neustarts erhalten (`tabs.json`); ein neuer
+Tab startet mit `aus`.
 
 **Ausweichen:** Bei HTTP 429 (und 401/403 eines „anonymen“ Modells) weicht CLAUDiA sofort auf das nächste kostenlose,
 möglichst Tool-fähige Modell aus – anbieterübergreifend; nennt ein Anbieter eine kurze Wartezeit, wird notfalls einmal
@@ -762,12 +770,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.18_amd64.deb` bzw. `claudia-headless_0.9.18_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.19_amd64.deb` bzw. `claudia-headless_0.9.19_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.18_amd64.deb
+sudo dpkg -i claudia-headless_0.9.19_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -859,7 +867,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.18_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.19_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

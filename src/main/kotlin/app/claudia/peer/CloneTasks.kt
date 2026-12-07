@@ -43,7 +43,7 @@ data class CloneTask(
         .put("last_run_ms", lastRunMs ?: JSONObject.NULL).put("last_result", lastResult ?: JSONObject.NULL).put("runs", runs)
 
     /** „alle 120 min“ bzw. „alle 2 h“. */
-    fun everyText(): String = if (intervalMin % 60 == 0) tr("alle {0} h", intervalMin / 60) else tr("alle {0} min", intervalMin)
+    fun everyText(): String = everyText(intervalMin)
 
     fun validate() {
         require(prompt.isNotBlank()) { "prompt fehlt" }
@@ -58,6 +58,9 @@ data class CloneTask(
         const val MAX_INTERVAL = 7 * 24 * 60
 
         fun newId(): String = "k" + java.util.UUID.randomUUID().toString().take(8)
+
+        /** „alle 120 min“ bzw. „alle 2 h“ für ein Intervall in Minuten. */
+        fun everyText(intervalMin: Int): String = if (intervalMin % 60 == 0) tr("alle {0} h", intervalMin / 60) else tr("alle {0} min", intervalMin)
 
         /** Name aus dem Prompt, wenn keiner angegeben ist. */
         fun nameFrom(prompt: String): String = prompt.replace(Regex("\\s+"), " ").trim().let { if (it.length <= 40) it else it.take(39).trimEnd() + "…" }
@@ -210,9 +213,12 @@ object CloneTasks {
  */
 class ScheduleTaskTool(private val net: PeerNetwork, private val isMother: () -> Boolean = { true }) : Tool {
     override val name = "schedule_task"
-    override val description = "Wiederkehrende Aufträge auf einem Klon: action=add (prompt alle interval_minutes Minuten auf dem Klon ausführen, " +
-        "z. B. 120 = alle 2 Stunden; optional name, model, start_now=false für ersten Lauf erst nach einem Intervall), action=list, action=remove (id oder name). " +
-        "Der Klon speichert die Aufträge dauerhaft, führt sie selbstständig mit seinem Modell aus und legt jedes Ergebnis in seine Outbox; " +
+    override val description = "Wiederkehrende Aufträge auf einem Klon. action=list: IMMER dieses Werkzeug verwenden, um die geplanten Klon-Aufträge " +
+        "abzufragen (Name, Intervall, ID) – auch wenn der Nutzer nur fragt, was eingerichtet ist. action=remove: IMMER dieses Werkzeug verwenden, " +
+        "um einen Auftrag zu löschen (id oder name). action=add: prompt alle interval_minutes Minuten auf dem Klon ausführen, z. B. 120 = alle 2 Stunden; " +
+        "optional name, model, start_now=false für ersten Lauf erst nach einem Intervall. " +
+        "Die Aufträge liegen AUF DEM KLON (dessen schedules.json) – niemals lokal Dateien wie /var/lib/…/schedules.json lesen, suchen oder ändern, " +
+        "das ist nicht die Quelle. Der Klon führt die Aufträge selbstständig mit seinem Modell aus und legt jedes Ergebnis in seine Outbox; " +
         "CLAUDiA holt die Ergebnisse automatisch ab und zeigt sie im Tab „KLON · <klon-id>“ – nicht nachfragen oder pollen. " +
         "instance: Instanz-ID, Anzeigename oder Hostname des Klons."
     override val parameters = params("instance" to str("Klon: ID, Anzeigename oder Hostname"), "action" to str("list, add oder remove"),

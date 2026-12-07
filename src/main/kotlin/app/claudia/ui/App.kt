@@ -92,6 +92,11 @@ import app.claudia.i18n.tr
 import app.claudia.i18n.I18n
 import app.claudia.i18n.Lang
 import app.claudia.peer.CloneEntry
+import app.claudia.peer.CloneTask
+import app.claudia.peer.CloneTasks
+import app.claudia.peer.Peer
+import org.json.JSONArray
+import org.json.JSONObject
 import app.claudia.peer.Role
 import app.claudia.peer.CloneList
 import app.claudia.peer.PeerKind
@@ -2242,6 +2247,10 @@ const val CLONE_ADMIN = "Admin: "
 const val CLONE_DELETE_QUESTION = "Lösch-Frage"
 const val CLONE_DELETE_CONFIRM = "Löschen bestätigen"
 const val CLONE_DELETE_CANCEL = "Löschen abbrechen"
+const val CLONE_TASKS = "Klon-Aufträge: "
+const val CLONE_TASK_DELETE = "Auftrag löschen: "
+const val CLONE_TASK_CONFIRM = "Auftrag löschen bestätigen"
+const val CLONE_TASK_CANCEL = "Auftrag löschen abbrechen"
 const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
 const val REMOTE_TEST = "Remote testen"
 const val REMOTE_ADD = "Remote hinzufügen"
@@ -2347,6 +2356,56 @@ private fun CloneSubBlock(title: String, color: Color, desc: String, content: @C
     }
 }
 
+/**
+ * Wiederkehrende Aufträge eines verbundenen Klons (`clone_task_list`): Name und Intervall, je Auftrag ein × zum Entfernen
+ * (`clone_task_remove`, nach Rückfrage). Nur die Mutter sieht und ändert sie.
+ */
+@Composable
+private fun CloneTaskList(app: Claudia, p: Peer, cloneName: String, admin: Boolean) {
+    if (!admin) return
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var tasks by remember(p.id) { mutableStateOf<List<JSONObject>?>(null) }
+    var err by remember(p.id) { mutableStateOf<String?>(null) }
+    var reload by remember(p.id) { mutableStateOf(0) }
+    var askRemove by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(p.id, reload) {
+        runCatching { app.cloneCall(p.id, CloneTasks.LIST) }
+            .onSuccess { r -> val a = r.optJSONArray("tasks") ?: JSONArray(); tasks = (0 until a.length()).map { a.getJSONObject(it) }; err = null }
+            .onFailure { err = it.message }
+    }
+    askRemove?.let { t ->
+        BauhausDialog(onDismissRequest = { askRemove = null }, shape = Square, color = b.red, title = { Text(tr("Auftrag löschen")) },
+            text = { Text(tr("Wiederkehrenden Auftrag ‚{0}‘ auf Klon ‚{1}‘ löschen?", t.optString("name"), cloneName)) },
+            confirmButton = {
+                DangerButton(tr("Löschen"), Modifier.semantics { contentDescription = CLONE_TASK_CONFIRM }) {
+                    askRemove = null
+                    scope.launch {
+                        runCatching { app.cloneCall(p.id, CloneTasks.REMOVE, JSONObject().put("id", t.optString("id"))) }.onFailure { err = it.message }
+                        reload++
+                    }
+                }
+            },
+            dismissButton = { NeutralButton(tr("Abbrechen"), Modifier.semantics { contentDescription = CLONE_TASK_CANCEL }) { askRemove = null } })
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).semantics { contentDescription = CLONE_TASKS + cloneName }) {
+        Text(tr("Wiederkehrende Aufträge"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted)
+        err?.let { Text("✕ $it", fontSize = 11.sp, color = b.red) }
+        val list = tasks
+        if (list == null && err == null) Text(tr("Lade …"), fontSize = 11.sp, color = b.muted)
+        if (list != null && list.isEmpty()) Text(tr("Keine wiederkehrenden Aufträge"), fontSize = 11.sp, color = b.muted)
+        list?.forEach { t ->
+            val name = t.optString("name")
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(CloneTask.everyText(t.optInt("interval_minutes")), fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace)
+                Text("  ×", fontSize = 16.sp, fontWeight = FontWeight.Black, color = b.red,
+                    modifier = Modifier.semantics { contentDescription = CLONE_TASK_DELETE + name }.clickable { askRemove = t }.padding(horizontal = 6.dp))
+            }
+        }
+    }
+}
+
 /** Gut treffbarer Bauhaus-Text-Button für Klon-Zeilen. */
 @Composable
 internal fun RowButton(text: String, desc: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
@@ -2410,6 +2469,8 @@ private fun CloneEntryRow(app: Claudia, e: CloneEntry, admin: Boolean, onEdit: (
         }
         checked?.let { (t, ok) -> Text(t, fontSize = 11.sp, color = if (ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = CLONE_CHECK_RESULT + e.name }) }
+        // wiederkehrende Aufträge dieses verbundenen Klons – direkt auf dem Klon, hier nur anzeigen und löschen
+        if (p != null) CloneTaskList(app, p, e.name, admin)
         // gebauter abgesicherter Klon: Paketpfad und kopierbare Befehle direkt unter der Zeile (aufklappbar)
         e.secure?.let { sc ->
             var cmdsOpen by remember(e.name) { mutableStateOf(true) }

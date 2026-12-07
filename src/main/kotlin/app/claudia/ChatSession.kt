@@ -33,6 +33,8 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     @Volatile var autoTitle = true
     val workspace = MutableStateFlow(workspace)
     val model = MutableStateFlow(model)
+    /** Lokal-Router dieses Tabs eingeschaltet („aktiv“) – pro Tab wie das Modell, in `tabs.json` gespeichert. */
+    val routerOn = MutableStateFlow(false)
     /** Gewünschtes Modell (Schlüssel) – bleibt über Neustarts erhalten, auch wenn die Modelle noch gesucht werden. */
     @Volatile var preferredModelKey: String? = model?.key
     val busy = MutableStateFlow(false)
@@ -84,7 +86,7 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     fun toJson(): JSONObject {
         val shown = history.events.value.filter { it.seq >= chatFrom.value }.takeLast(SAVED_EVENTS)
         return JSONObject().put("id", id).put("title", title.value).put("auto_title", autoTitle).put("workspace", workspace.value.path)
-            .putOpt("model", model.value?.key ?: preferredModelKey).put("draft", draft)
+            .putOpt("model", model.value?.key ?: preferredModelKey).put("draft", draft).put("router", routerOn.value)
             .put("events", JSONArray(shown.map { e ->
                 val text = if (e.kind == HistoryEvent.Kind.TOOL_RESULT && e.text.length > SAVED_TOOL_TEXT) e.text.take(SAVED_TOOL_TEXT) + " …" else e.text
                 JSONObject().put("kind", e.kind.name).put("text", text).put("time", e.timeMs).putOpt("tool", e.tool).putOpt("file", e.file)

@@ -40,14 +40,20 @@ class LlmDiscovery(
      * (z. B. „Umgebung GROQ_API_KEY“) – der Key selbst wird nie angezeigt.
      */
     data class Result(val models: List<LlmModel>, val openRouterKey: String?, val notes: List<String>,
-                      val keys: Map<String, String> = emptyMap(), val keySources: Map<String, String> = emptyMap())
+                      val keys: Map<String, String> = emptyMap(), val keySources: Map<String, String> = emptyMap(),
+                      /** Das freellmapi-Gateway hat geantwortet (Modelle oder Token-Abweisung) – auch wenn es nicht erreichbar gemeldet wurde. */
+                      val gatewayAnswered: Boolean = false)
 
-    /** [configKey] = alter OpenRouter-Eintrag; [configKeys] = Key je Anbieter-Slug aus `config.properties`. */
-    fun discover(configKey: String? = null, configKeys: (String) -> String? = { null }): Result {
+    /**
+     * [configKey] = alter OpenRouter-Eintrag; [configKeys] = Key je Anbieter-Slug aus `config.properties`.
+     * [reportGateway] = „FreeLLMAPI nicht erreichbar“ in die Hinweise schreiben; false beim automatischen Start-Scan.
+     */
+    fun discover(configKey: String? = null, reportGateway: Boolean = true, configKeys: (String) -> String? = { null }): Result {
         val notes = mutableListOf<String>()
         val models = mutableListOf<LlmModel>()
         val keys = mutableMapOf<String, String>()
         val sources = mutableMapOf<String, String>()
+        var gatewayAnswered = false
         val providers = catalog()
         val pool = java.util.concurrent.Executors.newFixedThreadPool(8) { r -> Thread(r, "claudia-llm-discovery").apply { isDaemon = true } }
         try {
@@ -76,12 +82,14 @@ class LlmDiscovery(
             local[1].get()?.let { models += it; notes += tr("LM Studio: {0} Modell(e)", it.size) } ?: notes.add(tr("LM Studio nicht erreichbar"))
             local[2].get()?.let { models += it; notes += tr("llama.cpp: {0} Modell(e)", it.size) }        // nur melden, wenn er läuft
             if (!free) notes += tr("Freie Online-Quellen aus (nackter Start) – nur lokale LLMs und Anbieter mit eigenem Key. Einschalten: Starter-Setup oder Einstellungen → Modelle & Katalog")
-            gateway?.get()?.let { (list, status) ->
-                when {
-                    list != null -> { models += list; notes += tr("FreeLLMAPI ({0}): {1} Modell(e)", gwHost, list.size); gwKey?.let { keys[Provider.FREELLMAPI_NAME] = it } }
-                    status == 401 || status == 403 -> notes += tr("FreeLLMAPI ({0}): Token nötig oder falsch (HTTP {1})", gwHost, status)
-                    else -> notes += tr("FreeLLMAPI ({0}) nicht erreichbar", gwHost)
-                }
+            val gwResult: Pair<List<LlmModel>?, Int?>? = gateway?.get()
+            val gwList = gwResult?.first
+            val gwStatus = gwResult?.second
+            when {
+                gwList != null -> { gatewayAnswered = true; models += gwList; notes += tr("FreeLLMAPI ({0}): {1} Modell(e)", gwHost, gwList.size); gwKey?.let { keys[Provider.FREELLMAPI_NAME] = it } }
+                gwStatus == 401 || gwStatus == 403 -> { gatewayAnswered = true; notes += tr("FreeLLMAPI ({0}): Token nötig oder falsch (HTTP {1})", gwHost, gwStatus) }
+                // nicht erreichbar: nur melden, wenn gewünscht (Schalter eingeschaltet / Gateway hat schon einmal geantwortet)
+                gwResult != null && reportGateway -> notes += tr("FreeLLMAPI ({0}) nicht erreichbar", gwHost)
             }
             if (orKey != null) {
                 keys[Provider.OPENROUTER.name] = orKey; sources["openrouter"] = "gefunden"
@@ -99,7 +107,7 @@ class LlmDiscovery(
             val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
             if (missing.isNotEmpty()) notes += tr("Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen", missing.size)
         } finally { pool.shutdownNow() }
-        return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources)
+        return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources, gatewayAnswered)
     }
 
     private fun orKey(keys: Map<String, String>) = keys[Provider.OPENROUTER.name]

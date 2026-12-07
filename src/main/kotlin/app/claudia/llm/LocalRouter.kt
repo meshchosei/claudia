@@ -72,11 +72,26 @@ object LocalRouter {
         else -> RouterSlot.GENERAL
     }
 
-    /** Gespeicherte Modell-Schlüssel je Stufe (Persistenz in `config.properties`). */
+    /** Gespeicherte Modell-Schlüssel je Stufe (Persistenz in `config.properties`). Ein Modell belegt nie mehr als eine Stufe. */
     class Slots(private val config: Config) {
+        init {
+            // Altbestand mit demselben Modell auf mehreren Stufen: es behält nur die erste Stufe (Reihenfolge 1 → 2 → 3)
+            val seen = mutableSetOf<String>()
+            RouterSlot.entries.forEach { s -> get(s)?.let { k -> if (!seen.add(k)) set(s, null) } }
+        }
         fun get(slot: RouterSlot): String? = config[slot.configKey]
         fun set(slot: RouterSlot, modelKey: String?) { config[slot.configKey] = modelKey?.takeIf { it.isNotBlank() } }
         fun all(): Map<RouterSlot, String> = RouterSlot.entries.mapNotNull { s -> get(s)?.let { s to it } }.toMap()
         fun clear() = RouterSlot.entries.forEach { set(it, null) }
+
+        /**
+         * Stufe [slot] für [modelKey] umschalten: War das Modell schon auf [slot], wird sie geleert. Sonst wird das Modell von
+         * jeder anderen Stufe entfernt und belegt [slot] exklusiv; ein dort vorher eingetragenes Modell wird ersetzt.
+         */
+        fun toggle(slot: RouterSlot, modelKey: String) {
+            if (get(slot) == modelKey) { set(slot, null); return }
+            RouterSlot.entries.filter { it != slot && get(it) == modelKey }.forEach { set(it, null) }
+            set(slot, modelKey)
+        }
     }
 }

@@ -416,21 +416,22 @@ class Claudia(
     val agent: AgentLoop get() = _active.value.agent
 
     /** Eigener Agent je Tab: gemeinsame Werkzeuge und Modelle, eigener Verlauf, eigene Freigaben und Aktivität. */
+    /** Stufen → Modelle (global, in `config.properties`); ob ein Tab den Router nutzt, steht je Tab in [ChatSession.routerOn]. */
     private val routerSlots = app.claudia.llm.LocalRouter.Slots(config)
-    private val _routerEnabled = MutableStateFlow(config["router_enabled"] == "true" && routerSlots.all().isNotEmpty())
-    val routerEnabled: StateFlow<Boolean> = _routerEnabled
+    /** Lokal-Router des angezeigten Tabs („aktiv“) – jeder Tab merkt sich seinen eigenen Zustand. */
+    val routerEnabled: StateFlow<Boolean> = ActiveFlow(_active) { it.routerOn }
     fun routerSlot(slot: app.claudia.llm.RouterSlot): String? = routerSlots.get(slot)
     private val _routerAssignments = MutableStateFlow(routerSlots.all())
     /** Belegte Router-Stufen (`[1]` Alltag, `[2]` Coding, `[3]` Eskalation) → Modell-Schlüssel; Grundlage der Lesezeichen in der Modell-Liste. */
     val routerAssignments: StateFlow<Map<app.claudia.llm.RouterSlot, String>> = _routerAssignments
-    /** Stufe direkt aus der Modell-Liste setzen – oder aufheben, wenn sie schon diesem Modell gehört. */
+    /** Stufe direkt aus der Modell-Liste setzen – oder aufheben, wenn sie schon diesem Modell gehört (exklusiv: ein Modell nur auf einer Stufe). */
     fun toggleRouterSlot(slot: app.claudia.llm.RouterSlot, modelKey: String) {
-        routerSlots.set(slot, if (routerSlots.get(slot) == modelKey) null else modelKey)
+        routerSlots.toggle(slot, modelKey)
         _routerAssignments.value = routerSlots.all()
-        if (_routerAssignments.value.isEmpty()) setRouterEnabled(false)
+        if (_routerAssignments.value.isEmpty()) _sessions.value.forEach { setRouterOn(it, false) }
     }
-    fun clearRouterSlots() { routerSlots.clear(); _routerAssignments.value = emptyMap(); setRouterEnabled(false) }
-    /** Lokal-Router scharf schalten und mit dem Alltags-Modell (sonst der ersten belegten Stufe) beginnen. */
+    fun clearRouterSlots() { routerSlots.clear(); _routerAssignments.value = emptyMap(); _sessions.value.forEach { setRouterOn(it, false) } }
+    /** Lokal-Router im angezeigten Tab scharf schalten und mit dem Alltags-Modell (sonst der ersten belegten Stufe) beginnen. */
     fun activateRouter() {
         val first = routerSlots.get(app.claudia.llm.RouterSlot.GENERAL) ?: routerSlots.all().values.firstOrNull() ?: return
         setRouterEnabled(true)
@@ -444,16 +445,18 @@ class Claudia(
         _favorites.value = now
         config["favorite_models"] = now.joinToString(",").ifEmpty { null }
     }
-    fun setRouterEnabled(enabled: Boolean) {
-        val on = enabled && routerSlots.all().isNotEmpty()
-        _routerEnabled.value = on
-        config["router_enabled"] = on.toString()
+    /** Lokal-Router des angezeigten Tabs ein- oder ausschalten (ohne Stufen-Belegung bleibt er aus). */
+    fun setRouterEnabled(enabled: Boolean) = setRouterOn(_active.value, enabled)
+    private fun setRouterOn(s: ChatSession, enabled: Boolean) {
+        s.routerOn.value = enabled && routerSlots.all().isNotEmpty()
+        saveTabs()
     }
     private fun attachAgent(s: ChatSession): ChatSession {
         s.agent = AgentLoop(llm, tools, { gate.confirm(it) }, s.history, ::systemPrompt, steps = { config.maxToolSteps },
             onActivity = { s.activity.value = it; s.lastProgressMs = System.currentTimeMillis() },
             requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null },
-            routed = { slot -> if (_routerEnabled.value) routerSlots.get(slot)?.let(::resolveModel) else null })
+            // den Router-Zustand des Tabs prüfen, dem dieser Agent gehört – auch wenn gerade ein anderer Tab angezeigt wird
+            routed = { slot -> if (s.routerOn.value) routerSlots.get(slot)?.let(::resolveModel) else null })
         return s
     }
     init { _sessions.value.forEach(::attachAgent); restoreTabs() }
@@ -834,10 +837,16 @@ class Claudia(
             ?: all.firstOrNull { it.id.equals(n, true) } ?: all.firstOrNull { it.id.substringAfterLast('/').equals(n, true) }
     }
 
-    suspend fun discoverModels() {
+    /**
+     * Modelle suchen. [explicit] = nur der Schalter „Lokales FreeLLMAPI erkennen“ meldet einen nicht erreichbaren
+     * Gateway; der automatische Scan (Programmstart, Aktualisieren) schweigt – außer das Gateway hat schon einmal geantwortet.
+     */
+    suspend fun discoverModels(explicit: Boolean = false) {
         _discovering.value = true
         try {
-            val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"]) { slug -> config["provider.$slug.key"] } }
+            val reportGateway = explicit || config.freeLlmApiSeen
+            val r = withContext(Dispatchers.IO) { discovery().discover(config["openrouter_api_key"], reportGateway) { slug -> config["provider.$slug.key"] } }
+            if (r.gatewayAnswered) config.freeLlmApiSeen = true
             llmKeys = r.keys
             _keySources.value = r.keySources
             // Für Anbieter mit (neuem) Key zählen frühere „Anmeldung nötig“-Ausfälle nicht mehr
@@ -1170,7 +1179,7 @@ class Claudia(
         config.freeLlmApi = on
         val hp = app.claudia.llm.Provider.hostPort(config.freeLlmApiUrl)
         history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("FreeLLMAPI ({0}) wird bei der Modellsuche abgefragt.", hp) else tr("FreeLLMAPI ({0}) ausgeschaltet – wird nicht mehr abgefragt.", hp))
-        scope.launch { discoverModels() }
+        scope.launch { discoverModels(explicit = on) }
     }
 
     /** Adresse des Gateways setzen (leer = Standard); liefert eine Fehlermeldung oder null (gespeichert, neu gesucht). */
@@ -1450,6 +1459,7 @@ class Claudia(
         s.autoTitle = o.optBoolean("auto_title", true)
         s.preferredModelKey = o.optString("model").takeIf { it.isNotBlank() }
         s.draft = o.optString("draft", "")
+        s.routerOn.value = o.optBoolean("router", false) && routerSlots.all().isNotEmpty()
         val ev = o.optJSONArray("events") ?: JSONArray()
         for (i in 0 until ev.length()) {
             val e = ev.getJSONObject(i)
@@ -2540,6 +2550,7 @@ const val PEER_RULES = "Regeln für Klone: Klone sprichst du über instance_id, 
     "Bilder → Vision-Modell); ohne model nutzt der Klon sein Standard-Modell. Fehlt ein Klon oder gilt er als offline, rufe delegate_task trotzdem " +
     "auf – CLAUDiA pingt ihn live an und verbindet neu, ohne den Nutzer zu fragen. Frage den Nutzer nie, ob du einen Klon neu verbinden sollst. " +
     "Wiederkehrende Aufträge (z. B. „alle 2 Stunden …“) legst du mit schedule_task (action=add, interval_minutes) direkt auf dem Klon an; " +
+    "abfragen und löschen immer ebenfalls über schedule_task (action=list bzw. action=remove) – niemals lokal schedules.json lesen; " +
     "der Klon führt sie selbst aus, CLAUDiA holt die Ergebnisse automatisch in den Tab „KLON · <klon-id>“ – dafür nichts nachfragen oder pollen."
 
 /** Desktop-Hinweis über `notify-send` (Linux); fehlt es, passiert nichts. */

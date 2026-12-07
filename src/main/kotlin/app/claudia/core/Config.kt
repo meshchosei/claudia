@@ -65,6 +65,8 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
 
     /** freellmapi-Gateway (Standard 127.0.0.1:3001) bei der Modellsuche abfragen. */
     var freeLlmApi: Boolean get() = this["freellmapi"] == "on"; set(v) { this["freellmapi"] = if (v) "on" else null }
+    /** Hat das freellmapi-Gateway schon einmal geantwortet? Dann meldet auch der Start-Scan, wenn es ausfällt. */
+    var freeLlmApiSeen: Boolean get() = this["freellmapi_seen"] == "on"; set(v) { this["freellmapi_seen"] = if (v) "on" else null }
     /** Optionales Token des freellmapi-Gateways (`freellmapi-…`); Datei hat Rechte 0600. */
     var freeLlmApiKey: String? get() = this["freellmapi_key"]; set(v) { this["freellmapi_key"] = v?.trim()?.takeIf { it.isNotEmpty() } }
     /** Adresse des freellmapi-Gateways (Standard `http://127.0.0.1:3001/v1`; z. B. auch `http://192.168.178.x:3001/v1`). */
