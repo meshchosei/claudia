@@ -28,11 +28,11 @@ class Release0920Test {
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } } }
 
     @Test fun versionIs0920() {
-        assertEquals("0.9.24", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.24\""))
-        assertEquals("# CLAUDiA v0.9.24", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.24"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.24\""))
+        assertEquals("0.9.25", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.25\""))
+        assertEquals("# CLAUDiA v0.9.25", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.25"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.25\""))
     }
 
     // ------------------------------------------------------------------ (1) Bereinigung

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.input.key.key
@@ -47,11 +48,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -603,7 +606,10 @@ private fun TopBar(app: Claudia) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
-            DropdownMenu(open, { app.setModelMenu(false); query = ""; editKey = null }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
+            // Alt+W schaltet im Klon-Modus den Filter um; das Menü ist ein eigenes Popup und wertet die Taste deshalb selbst aus
+            val canFilter = cloneMode != null && models.any { !cloneUsable(it, cloneMode.models) }
+            DropdownMenu(open, { app.setModelMenu(false); query = ""; editKey = null }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)
+                .onPreviewKeyEvent { e -> canFilter && filterKey(e) { app.toggleCloneOnlyUsable() } }) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
               // beim Öffnen steht das aktive Modell im Blick (wie im Klon-Menü: Zeilennummer in der Liste ermitteln)
               // Im Klon-Modus ohne Stufen-Gruppe (die gehört zum Tab); Favoriten bleiben
@@ -656,10 +662,10 @@ private fun TopBar(app: Claudia) {
                     else -> tr("Kein Modell passt zu „{0}“", query)
                 },fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
               }
-              // unten: kompaktes Suchfeld, daneben im Klon-Modus der Filter „Nur wählbare“
+              // unten: kompaktes Suchfeld, daneben im Klon-Modus der Filter-Schalter (Alt+W)
               Row(verticalAlignment = Alignment.CenterVertically) {
                   ModelSearchField(query, { query = it }, MODEL_SEARCH, Modifier.weight(1f))
-                  if (blocked.isNotEmpty()) FilterToggle(tr("Nur wählbare"), onlyUsable, CLONE_ONLY_USABLE) { app.toggleCloneOnlyUsable() }
+                  if (blocked.isNotEmpty()) FilterToggle(tr(CLONE_ONLY_USABLE_TIP), onlyUsable, CLONE_ONLY_USABLE) { app.toggleCloneOnlyUsable() }
               }
             }
         }
@@ -717,16 +723,29 @@ fun ModelMenuViewport(state: androidx.compose.foundation.lazy.LazyListState, des
 const val MODEL_DISABLED_ALPHA = 0.35f
 const val CLONE_ONLY_USABLE = "Filter: Nur wählbare"
 
-/** Kompakter quadratischer Bauhaus-Umschalter in Höhe des Suchfelds; gefülltes Quadrat = an. */
+const val CLONE_ONLY_USABLE_TIP = "Nur wählbare Modelle anzeigen (Alt+W)"
+
+/** Alt+W (ohne weitere Modifikatoren); auch das zugehörige Zeichen-Ereignis wird verbraucht, damit kein „w“ ins Suchfeld gerät. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun filterKey(e: androidx.compose.ui.input.key.KeyEvent, toggle: () -> Unit): Boolean {
+    if (!e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return false
+    if (e.key != Key.W && e.utf16CodePoint != 'w'.code) return false
+    if (e.type == KeyEventType.KeyDown && e.key == Key.W) toggle()
+    return true
+}
+
+/** Quadratischer Bauhaus-Icon-Schalter (so hoch wie die Werkzeug-Knöpfe): blau gefüllt = an, Rahmen = aus; Bedeutung im Tooltip. */
 @Composable
-private fun FilterToggle(label: String, on: Boolean, desc: String, onClick: () -> Unit) {
+private fun FilterToggle(tooltip: String, on: Boolean, desc: String, onClick: () -> Unit) {
     val b = LocalBauhaus.current
-    Row(Modifier.padding(end = 8.dp).height(MODEL_SEARCH_HEIGHT).border(if (on) 2.dp else 1.dp, if (on) b.blue else b.line, Square)
-        .semantics { contentDescription = desc; selected = on }.clickable(onClick = onClick).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(if (on) b.blue else Color.Transparent).border(1.dp, if (on) b.blue else b.muted, Square))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+    Box(Modifier.padding(end = 8.dp)) {
+        Tip(tooltip) {
+            Box(Modifier.size(ICON_BUTTON_SIZE).background(if (on) b.blue else Color.Transparent, Square).border(1.dp, if (on) b.blue else b.line, Square)
+                .semantics { contentDescription = desc; selected = on; role = androidx.compose.ui.semantics.Role.Button }.clickable(onClick = onClick),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.FilterList, contentDescription = null, tint = if (on) Color.White else b.muted, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 

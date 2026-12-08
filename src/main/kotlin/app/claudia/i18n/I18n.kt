@@ -476,7 +476,7 @@ object I18n {
         "Modell oder Anbieter suchen …" to "Search model or provider …",
         "Modell suchen …" to "Search model …",
         "Kein Modell passt zu „{0}“" to "No model matches “{0}”",
-        "Nur wählbare" to "Selectable only",
+        "Nur wählbare Modelle anzeigen (Alt+W)" to "Show usable models only (Alt+W)",
         "Kein wählbares Modell" to "No selectable model",
         "SSH-Ziel (optional, z. B. root@server)" to "SSH target (optional, e.g. root@server)",
         "Nach dem Bau direkt hochladen, installieren & Tunnel starten" to "Upload, install & start tunnel right after the build",
