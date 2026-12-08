@@ -1,4 +1,4 @@
-# CLAUDiA v0.9.29
+# CLAUDiA v0.9.30
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.9.29_amd64.deb     # installiert nach /opt/claudia/
+dpkg -i claudia_0.9.30_amd64.deb     # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -36,7 +36,7 @@ amd64-Klone gilt dasselbe (`./build-secure-clone.sh`).
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.29`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.30`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -188,7 +188,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.9.29_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_0.9.30_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -231,6 +231,11 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 Ziel-Instanz (`Mutter (lokal)` oder Klon wie `bunker`/`vserver`), **Feste Uhrzeit** oder **Zeitbereich** und Tagen
 (`Täglich`, `Mo–Fr`, `Sa–So`) – einmal pro Tag, auch headless auf Klonen, **▶ Jetzt ausführen** zum Testen, Ergebnisse als
 `[Zeitplan · Name]` im Verlauf (`schedules.json`; für Klone `clone_list_schedules`/`clone_save_schedule`/`clone_delete_schedule`).
+
+**Neu in 0.9.30:** Wiederkehrende Klon-Aufträge bekommen mit `start_at` (`HH:MM`, Ortszeit des Klons) einen festen Taktanker
+(`08:00, 10:00, 12:00 …`, ohne Drift) und lassen sich mit `schedule_task` `update` oder **✎** ändern, ohne den Zeitplan zu
+verlieren. Aufgaben auf der Mutter können statt zur Uhrzeit **„Nach Klon-Ergebnis“** anlaufen und die Antwort
+weiterverarbeiten (Details und Sicherheitshinweis im Handbuch).
 
 **Wiederkehrende Klon-Aufträge (neu in 0.9.15):** Mit dem Werkzeug **`schedule_task`** (`list`, `add`, `remove`) gibt die Mutter einem
 Klon (z. B. `claudia-clone-v01`) einen Prompt mit Intervall in Minuten (`120` = alle 2 Stunden). Der Headless-Klon speichert die
@@ -423,7 +428,7 @@ Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Kl
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.29`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.30`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 

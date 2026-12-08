@@ -42,6 +42,8 @@ const val SCHED_TIME = "Uhrzeit (HH:MM)"
 const val SCHED_END = "Ende (HH:MM)"
 const val SCHED_MODE = "Zeitmodus: "
 const val SCHED_DAYS = "Tage: "
+const val SCHED_CLONE = "Auslösender Klon"
+const val SCHED_CLONE_ITEM = "Auslöser-Klon: "
 const val SCHED_SAVE_BTN = "Aufgabe speichern"
 const val SCHED_CANCEL = "Bearbeiten abbrechen"
 const val SCHED_ERROR = "Zeitplan-Fehler"
@@ -59,7 +61,7 @@ const val SHORTCUT_ROW = "Kürzel: "
 const val SHORTCUT_KEY = "Kürzel aufzeichnen: "
 const val SHORTCUT_CONFLICT = "Doppelbelegung: "
 const val SHORTCUT_ERROR = "Kürzel-Fehler"
-const val SCHED_HINT = "Automationen laufen einmal pro Tag – zur festen Uhrzeit oder irgendwann im Zeitbereich, sobald CLAUDiA frei ist. Auch headless auf Klonen. Ergebnisse erscheinen im Verlauf mit [Zeitplan · Name]."
+const val SCHED_HINT = "Automationen laufen einmal pro Tag – zur festen Uhrzeit oder irgendwann im Zeitbereich, sobald CLAUDiA frei ist. Auch headless auf Klonen. Aufgaben auf der Mutter können auch bei jedem Ergebnis eines Klons anlaufen. Ergebnisse erscheinen im Verlauf mit [Zeitplan · Name]."
 const val SHORTCUT_HINT = "Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Alt+M Modell-Auswahl, Strg+O Ordner, Strg+R Modelle neu laden."
 
 /** 2. Befehle & Zeitplan: geplante Aufgaben und eigene /befehle im Überblick. */
@@ -103,7 +105,8 @@ fun ScheduleSection(app: Claudia) {
                         .clickable { app.schedules.setEnabled(s.id, !s.enabled) })
                     Spacer(Modifier.width(8.dp))
                     Text(s.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(tr(s.mode.label) + " · " + s.whenText().let { w -> w.substringBefore(" · ") + " · " + tr(s.days.label) }, fontSize = 12.sp, color = b.muted)
+                    Text((if (s.mode == Schedule.Mode.RESULT) "" else tr(s.mode.label) + " · ") +
+                        s.whenText().substringBeforeLast(" · ") + " · " + tr(s.days.label), fontSize = 12.sp, color = b.muted)
                 }
                 Text(tr("Ziel: {0}", targetLabel(s.target)) + "  ·  " + s.prompt.lineSequence().first().take(100), fontSize = 12.sp, color = b.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -140,6 +143,8 @@ private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
     var time by remember(start.id) { mutableStateOf(start.time) }
     var end by remember(start.id) { mutableStateOf(start.end.ifBlank { "" }) }
     var days by remember(start.id) { mutableStateOf(start.days) }
+    var clone by remember(start.id) { mutableStateOf(start.clone) }
+    var cloneOpen by remember { mutableStateOf(false) }
     var error by remember(start.id) { mutableStateOf<String?>(null) }
     var targetOpen by remember { mutableStateOf(false) }
     val peers by app.peers.peers.collectAsState()
@@ -162,7 +167,7 @@ private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
                         modifier = Modifier.semantics { contentDescription = SCHED_TARGET_ITEM + Schedule.LOCAL })
                     peers.forEach { p ->
                         val n = p.label ?: p.hostname ?: p.id
-                        DropdownMenuItem(text = { Text(n + if (n != p.id) "  ·  ${p.id}" else "") }, onClick = { target = n; targetOpen = false },
+                        DropdownMenuItem(text = { Text(n + if (n != p.id) "  ·  ${p.id}" else "") }, onClick = { target = n; targetOpen = false; if (mode == Schedule.Mode.RESULT) mode = Schedule.Mode.FIXED },
                             modifier = Modifier.semantics { contentDescription = SCHED_TARGET_ITEM + n })
                     }
                 }
@@ -171,9 +176,30 @@ private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
         // Zeitmodus
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr("Zeitmodus"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
-            Schedule.Mode.entries.forEach { m -> Chip(tr(m.label), mode == m, SCHED_MODE + m.name) { mode = m } }
+            // den Klon-Auslöser gibt es nur für Aufgaben auf der Mutter
+            Schedule.Mode.entries.filter { it != Schedule.Mode.RESULT || target == Schedule.LOCAL }
+                .forEach { m -> Chip(tr(m.label), mode == m, SCHED_MODE + m.name) { mode = m } }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (mode == Schedule.Mode.RESULT) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Wenn Klon"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
+            Box {
+                Row(Modifier.border(1.dp, b.line, CALM_SHAPE).clickable { cloneOpen = true }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    .semantics { contentDescription = SCHED_CLONE }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(clone.ifBlank { tr("— wählen —") }, fontSize = 13.sp); Text("  ▾", fontSize = 13.sp)
+                }
+                DropdownMenu(cloneOpen, { cloneOpen = false }) {
+                    if (peers.isEmpty()) DropdownMenuItem(text = { Text(tr("Kein Klon verbunden")) }, onClick = { cloneOpen = false })
+                    peers.forEach { p ->
+                        // gemeinsamer Name (mehrere Klone auf einem Rechner) → die eindeutige ID eintragen
+                        val n = (p.label ?: p.hostname)?.takeIf { x -> peers.count { (it.label ?: it.hostname) == x } == 1 } ?: p.id
+                        DropdownMenuItem(text = { Text(n + if (n != p.id) "  ·  ${p.id}" else "") }, onClick = { clone = n; cloneOpen = false },
+                            modifier = Modifier.semantics { contentDescription = SCHED_CLONE_ITEM + n })
+                    }
+                }
+            }
+            Text("  " + tr("ein Ergebnis liefert"), fontSize = 12.sp, color = b.muted)
+        }
+        if (mode != Schedule.Mode.RESULT) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr(if (mode == Schedule.Mode.RANGE) "Zeitbereich" else "Uhrzeit"), fontSize = 12.sp, color = b.muted, modifier = Modifier.width(110.dp))
             CompactField(time, { time = it.take(5) }, Modifier.width(90.dp).semantics { contentDescription = SCHED_TIME }, singleLine = true,
                 placeholder = { Text("HH:MM", fontSize = 13.sp) })
@@ -191,7 +217,9 @@ private fun ScheduleForm(app: Claudia, start: Schedule, onDone: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RowButton(tr("Speichern"), SCHED_SAVE_BTN, b.blue) {
                 val s = start.copy(name = name.trim(), prompt = prompt.trim(), target = target.ifBlank { Schedule.LOCAL }, mode = mode, time = time.trim(),
-                    end = if (mode == Schedule.Mode.RANGE) end.trim() else "", days = days)
+                    end = if (mode == Schedule.Mode.RANGE) end.trim() else "", days = days, clone = if (mode == Schedule.Mode.RESULT) clone else "")
+                    // eine ausgeblendete, halb getippte Uhrzeit darf das Speichern nicht verhindern
+                    .let { if (mode == Schedule.Mode.RESULT && !Schedule.validTime(it.time)) it.copy(time = start.time) else it }
                 runCatching { app.schedules.save(s) }.onSuccess { onDone() }.onFailure { error = tr(it.message ?: "ungültig") }
             }
             RowButton(tr("Abbrechen"), SCHED_CANCEL) { onDone() }

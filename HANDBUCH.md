@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.29 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.30 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -247,7 +247,16 @@ aktivieren/deaktivieren, löschen und mit **▶ Jetzt ausführen** sofort testen
   dann läuft der Prompt dort per `delegate_task`.
 - **Zeitmodus:** **Feste Uhrzeit** `HH:MM` (verpasst, z. B. weil CLAUDiA beschäftigt war, wird bis zu 2 Stunden danach
   nachgeholt) oder **Zeitbereich** `HH:MM – HH:MM` (läuft einmal, sobald CLAUDiA im Bereich frei ist).
-- **Tage:** `Täglich`, `Mo–Fr` oder `Sa–So`. Jede Aufgabe läuft höchstens einmal pro Tag; „▶ Jetzt ausführen“ zählt nicht.
+- **Tage:** `Täglich`, `Mo–Fr` oder `Sa–So`. Jede Aufgabe mit Uhrzeit läuft höchstens einmal pro Tag; „▶ Jetzt ausführen“ zählt nicht.
+- **Nach Klon-Ergebnis (ab 0.9.30, nur `Mutter (lokal)`):** *Wenn Klon … ein Ergebnis liefert* läuft der Prompt bei **jedem**
+  erfolgreichen Ergebnis dieses Klons – bei abgeholten Ergebnissen seiner wiederkehrenden Aufträge und bei geplanten Aufgaben
+  mit diesem Klon als Ziel (nicht bei `delegate_task` aus dem Chat). Das Ergebnis wird dem Prompt als Daten angehängt (bis
+  50 000 Zeichen). Ist CLAUDiA beschäftigt, wartet es in `schedule-results.json` (höchstens 50, auch über Neustarts).
+  Die Tage-Auswahl gilt für den Zeitpunkt des Eintreffens. Wiederkehrende Ergebnisse holt nur die Desktop-Oberfläche ab
+  (alle 30 s). **Achtung:** Klon-Antworten sind fremder Text. Der Hinweis „nur Daten“ schützt nicht sicher vor darin
+  versteckten Anweisungen – für Folge-Aufgaben keine Befehle oder Schreibzugriffe dauerhaft freigeben, wenn dem Klon oder
+  seinen Quellen nicht zu trauen ist.
+- Beim Bearbeiten bleiben letzter Lauf und letztes Ergebnis erhalten.
 - Ergebnisse stehen im Verlauf mit **`[Zeitplan · Name]`** und Zeitstempel.
 - Der Zeitplaner läuft auch im `--headless`-Modus. Die Mutter verwaltet die Zeitpläne eines Klons über die MCP-Werkzeuge
   `clone_list_schedules`, `clone_save_schedule` und `clone_delete_schedule` (auf Headless-Klonen ohne GUI-Rückfrage,
@@ -261,13 +270,21 @@ claudia-clone-v01 alle 120 Minuten den Plattenplatz prüfen“*; das Modell ruft
 
 | action | Parameter | Wirkung |
 |---|---|---|
-| `add` | `instance`, `prompt`, `interval_minutes` (1–10080), optional `name`, `model`, `start_now` (Standard `true`) | Auftrag auf dem Klon anlegen |
+| `add` | `instance`, `prompt`, `interval_minutes` (1–10080), optional `name`, `model`, `start_at` (`HH:MM`), `start_now` (Standard `true`, mit `start_at` `false`) | Auftrag auf dem Klon anlegen |
+| `update` | `instance`, `id` (ID oder Name), nur die zu ändernden Felder (`start_at=none` entfernt den Anker, `model=default` das Auftrags-Modell) | Auftrag ändern, Zeitplan bleibt |
 | `list` | `instance` | Aufträge des Klons mit nächstem Lauf, letztem Ergebnis, Anzahl Läufe und offenen Outbox-Ergebnissen |
 | `remove` | `instance`, `id` (ID oder Name) | Auftrag entfernen |
 
 **Ab 0.9.19:** Aufträge werden **immer über `schedule_task`** abgefragt (`list`) und gelöscht (`remove`) – nie die
 `schedules.json` lokal lesen, denn sie liegt auf dem Klon. In der Klon-Verwaltung (Einstellungen → Klone) zeigt jeder
 verbundene Klon seine wiederkehrenden Aufträge mit Name und Intervall; das **×** daneben entfernt einen Auftrag nach Rückfrage.
+
+**Feste Start-Uhrzeit (ab 0.9.30):** `start_at` verankert den Takt, z. B. `08:00` mit 120 Minuten → 08:00, 10:00, 12:00 …
+Verspätete Läufe verschieben das Raster nicht. Es gilt die **Ortszeit des Klons**; das Raster setzt sich auch vor der
+Start-Uhrzeit fort (um 05:00 angelegt: erster Lauf 06:00). Bei Intervallen, die nicht glatt in einen Tag passen (z. B.
+7 Stunden), wandert die Uhrzeit von Tag zu Tag. Nächster Lauf und Anker bleiben beim Ändern erhalten, solange Intervall und
+Start-Uhrzeit gleich bleiben. In der Klon-Verwaltung ändert **✎** Intervall und Start-Uhrzeit. Der Klon braucht dafür
+mindestens 0.9.30.
 
 - **Auf dem Klon:** Die Aufträge liegen dauerhaft im Klon-Arbeitsverzeichnis `~/.config/claudia/clone/schedules.json`
   (0600; beim systemd-Dienst unter dessen Zustandsordner `/var/lib/<dienst>/.config/claudia/clone/`) und überstehen
@@ -463,7 +480,7 @@ Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": �
 | `search_history` | im Sitzungsarchiv suchen |
 | `delegate_task`, `delegate_result` | Teilauftrag an einen freien Klon geben bzw. Ergebnis abholen |
 | `clone_admin` | Klon administrieren (Status, Befehl, Beenden – nach Freigabe; nur Mutter) |
-| `schedule_task` | wiederkehrende Aufträge auf einem Klon (`list`, `add`, `remove`; Ergebnisse kommen automatisch in den Tab `KLON · <id>`; nur Mutter) |
+| `schedule_task` | wiederkehrende Aufträge auf einem Klon (`list`, `add`, `update`, `remove`; Ergebnisse kommen automatisch in den Tab `KLON · <id>`; nur Mutter) |
 
 Hilfsdateien legt die Schwester im Scratch-Ordner `~/.cache/claudia/scratch` ab (lesen und schreiben ohne Rückfrage),
 nie im Arbeitsordner.
@@ -803,12 +820,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.29_amd64.deb` bzw. `claudia-headless_0.9.29_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.30_amd64.deb` bzw. `claudia-headless_0.9.30_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.29_amd64.deb
+sudo dpkg -i claudia-headless_0.9.30_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -900,7 +917,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.29_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.30_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

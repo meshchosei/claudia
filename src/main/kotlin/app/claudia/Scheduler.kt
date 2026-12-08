@@ -1,5 +1,6 @@
 package app.claudia
 
+import app.claudia.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -11,7 +12,8 @@ import java.time.LocalTime
 
 /**
  * Geplante Aufgabe („Automation“): ein Prompt, der einmal pro Tag zu einer festen Uhrzeit oder irgendwann in einem
- * Zeitbereich auf dieser Instanz (`local`) oder einem verbundenen Klon (ID, Anzeigename oder Hostname) läuft.
+ * Zeitbereich auf dieser Instanz (`local`) oder einem verbundenen Klon (ID, Anzeigename oder Hostname) läuft. Lokale
+ * Aufgaben können stattdessen bei jedem Ergebnis eines Klons anlaufen ([Mode.RESULT]).
  */
 data class Schedule(
     val id: String,
@@ -30,8 +32,10 @@ data class Schedule(
     val lastRunDate: String? = null,
     /** Kurzfassung des letzten Ergebnisses. */
     val lastResult: String? = null,
+    /** Klon, dessen Ergebnis die Aufgabe auslöst (nur [Mode.RESULT]): ID, Anzeigename oder Hostname. */
+    val clone: String = "",
 ) {
-    enum class Mode(val label: String) { FIXED("Feste Uhrzeit"), RANGE("Zeitbereich") }
+    enum class Mode(val label: String) { FIXED("Feste Uhrzeit"), RANGE("Zeitbereich"), RESULT("Nach Klon-Ergebnis") }
     enum class Days(val label: String) {
         DAILY("Täglich"), WEEKDAYS("Mo–Fr"), WEEKEND("Sa–So");
         fun matches(d: DayOfWeek): Boolean = when (this) {
@@ -43,11 +47,15 @@ data class Schedule(
     val isLocal: Boolean get() = target.isBlank() || target == LOCAL
 
     /** Kurzbeschreibung des Zeitpunkts, z. B. `07:30 · Mo–Fr` oder `09:00–11:00 · Täglich`. */
-    fun whenText(): String = (if (mode == Mode.RANGE) "$time–$end" else time) + " · " + days.label
+    fun whenText(): String = when (mode) {
+        Mode.FIXED -> time
+        Mode.RANGE -> "$time–$end"
+        Mode.RESULT -> tr("Wenn Klon {0} ein Ergebnis liefert", clone)
+    } + " · " + days.label
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("prompt", prompt).put("target", target)
         .put("mode", mode.name.lowercase()).put("time", time).put("end", end).put("days", days.name.lowercase()).put("enabled", enabled)
-        .put("last_run_date", lastRunDate ?: JSONObject.NULL).put("last_result", lastResult ?: JSONObject.NULL)
+        .put("last_run_date", lastRunDate ?: JSONObject.NULL).put("last_result", lastResult ?: JSONObject.NULL).put("clone", clone)
 
     companion object {
         const val LOCAL = "local"
@@ -67,6 +75,7 @@ data class Schedule(
             enabled = o.optBoolean("enabled", true),
             lastRunDate = o.optString("last_run_date").takeIf { it.isNotBlank() && it != "null" },
             lastResult = o.optString("last_result").takeIf { it.isNotBlank() && it != "null" },
+            clone = o.optString("clone").trim(),
         ).also { it.validate() }
 
         fun newId(): String = "s" + java.util.UUID.randomUUID().toString().take(8)
@@ -78,6 +87,10 @@ data class Schedule(
         require(name.length <= 80) { "Name zu lang (höchstens 80 Zeichen)" }
         require(prompt.isNotBlank()) { "Prompt fehlt" }
         require(prompt.length <= 20_000) { "Prompt zu lang" }
+        if (mode == Mode.RESULT) {
+            require(isLocal) { "Der Auslöser „Nach Klon-Ergebnis“ geht nur bei Aufgaben auf der Mutter" }
+            require(clone.isNotBlank()) { "Klon für den Auslöser fehlt" }
+        }
         require(validTime(time)) { "Uhrzeit „$time“ ungültig (HH:MM)" }
         if (mode == Mode.RANGE) {
             require(validTime(end)) { "Ende „$end“ ungültig (HH:MM)" }
@@ -96,6 +109,7 @@ object ScheduleRules {
         val t = now.toLocalTime()
         val start = runCatching { LocalTime.parse(s.time) }.getOrNull() ?: return false
         return when (s.mode) {
+            Schedule.Mode.RESULT -> false                 // läuft nur durch ein Klon-Ergebnis
             Schedule.Mode.FIXED -> !t.isBefore(start) && (start.plusMinutes(CATCH_UP_MIN).let { lim -> lim.isBefore(start) || t.isBefore(lim) })
             Schedule.Mode.RANGE -> {
                 val end = runCatching { LocalTime.parse(s.end) }.getOrNull() ?: return false
@@ -103,6 +117,46 @@ object ScheduleRules {
             }
         }
     }
+}
+
+/** Ein eingetroffenes Klon-Ergebnis, das noch auf seine Folge-Aufgabe wartet. */
+data class PendingResult(val id: String, val scheduleId: String, val clone: String, val source: String, val text: String)
+
+/**
+ * Warteschlange der Folge-Aufgaben (`schedule-results.json`, 0600): Ist die Mutter beschäftigt, geht kein Ergebnis verloren –
+ * auch nicht über einen Neustart. Bei mehr als [MAX] wartenden Ergebnissen fallen die ältesten weg.
+ */
+class ResultQueue(val file: File) {
+    private var items: List<PendingResult> = runCatching {
+        val a = JSONObject(file.readText()).getJSONArray("pending")
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            PendingResult(it.getString("id"), it.getString("schedule_id"), it.optString("clone"), it.optString("source"), it.optString("text"))
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized fun list(): List<PendingResult> = items
+
+    /** Anhängen → Anzahl verdrängter Einträge. */
+    @Synchronized fun add(p: PendingResult): Int {
+        val all = items + p
+        write(all.takeLast(MAX))
+        return (all.size - MAX).coerceAtLeast(0)
+    }
+
+    @Synchronized fun remove(id: String) = write(items.filter { it.id != id })
+
+    private fun write(l: List<PendingResult>) {
+        items = l
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(JSONObject().put("pending", JSONArray(l.map {
+            JSONObject().put("id", it.id).put("schedule_id", it.scheduleId).put("clone", it.clone).put("source", it.source).put("text", it.text)
+        })).toString())
+        runCatching { java.nio.file.Files.setPosixFilePermissions(tmp.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    companion object { const val MAX = 50 }
 }
 
 /** `schedules.json` im Konfigurationsordner (Rechte 0600): `{"schedules":[…]}`. */
@@ -126,11 +180,12 @@ class ScheduleStore(val file: File) {
 
     fun get(id: String): Schedule? = _list.value.firstOrNull { it.id == id }
 
-    /** Neu anlegen oder ersetzen (gleiche ID); Laufdaten bleiben beim Bearbeiten erhalten. */
+    /** Neu anlegen oder ersetzen (gleiche ID); Laufdaten bleiben beim Bearbeiten erhalten, auch wenn inzwischen ein Lauf dazukam. */
     @Synchronized fun save(s: Schedule): Schedule {
         s.validate()
         val old = get(s.id)
-        val merged = if (old != null && s.lastRunDate == null) s.copy(lastRunDate = old.lastRunDate, lastResult = s.lastResult ?: old.lastResult) else s
+        val merged = if (old == null) s else s.copy(lastRunDate = listOfNotNull(old.lastRunDate, s.lastRunDate).maxOrNull(),
+            lastResult = old.lastResult ?: s.lastResult)
         write(if (old != null) _list.value.map { if (it.id == s.id) merged else it } else _list.value + merged)
         return merged
     }

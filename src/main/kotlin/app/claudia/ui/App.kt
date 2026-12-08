@@ -97,6 +97,9 @@ import app.claudia.i18n.Lang
 import app.claudia.peer.CloneEntry
 import app.claudia.peer.CloneTask
 import app.claudia.peer.CloneTasks
+import app.claudia.OUTDATED_CLONE
+import app.claudia.Schedule
+import app.claudia.outdated
 import app.claudia.peer.Peer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2424,6 +2427,11 @@ const val CLONE_TASKS = "Klon-Aufträge: "
 const val CLONE_TASK_DELETE = "Auftrag löschen: "
 const val CLONE_TASK_CONFIRM = "Auftrag löschen bestätigen"
 const val CLONE_TASK_CANCEL = "Auftrag löschen abbrechen"
+const val CLONE_TASK_EDIT = "Auftrag ändern: "
+const val CLONE_TASK_INTERVAL = "Intervall des Auftrags"
+const val CLONE_TASK_START = "Start-Uhrzeit des Auftrags"
+const val CLONE_TASK_SAVE = "Takt speichern"
+const val CLONE_TASK_EDIT_CANCEL = "Takt ändern abbrechen"
 const val ADD_REMOTE_TOGGLE = "+ Remote-Klon hinzufügen"
 const val REMOTE_TEST = "Remote testen"
 const val REMOTE_ADD = "Remote hinzufügen"
@@ -2542,6 +2550,8 @@ private fun CloneTaskList(app: Claudia, p: Peer, cloneName: String, admin: Boole
     var err by remember(p.id) { mutableStateOf<String?>(null) }
     var reload by remember(p.id) { mutableStateOf(0) }
     var askRemove by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var editTask by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    editTask?.let { t -> CloneTaskDialog(app, p, t, onDone = { editTask = null; reload++ }, onCancel = { editTask = null }) }
     LaunchedEffect(p.id, reload) {
         runCatching { app.cloneCall(p.id, CloneTasks.LIST) }
             .onSuccess { r -> val a = r.optJSONArray("tasks") ?: JSONArray(); tasks = (0 until a.length()).map { a.getJSONObject(it) }; err = null }
@@ -2571,12 +2581,51 @@ private fun CloneTaskList(app: Claudia, p: Peer, cloneName: String, admin: Boole
             val name = t.optString("name")
             Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(CloneTask.everyText(t.optInt("interval_minutes")), fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace)
+                val at = t.optString("start_at").takeIf { it.isNotBlank() && it != "null" }
+                Text(CloneTask.everyText(t.optInt("interval_minutes")) + (at?.let { " · " + tr("ab {0}", it) } ?: ""),
+                    fontSize = 11.sp, color = b.muted, fontFamily = FontFamily.Monospace)
+                Text("  ✎", fontSize = 14.sp, color = b.muted,
+                    modifier = Modifier.semantics { contentDescription = CLONE_TASK_EDIT + name }.clickable { editTask = t }.padding(horizontal = 6.dp))
                 Text("  ×", fontSize = 16.sp, fontWeight = FontWeight.Black, color = b.red,
                     modifier = Modifier.semantics { contentDescription = CLONE_TASK_DELETE + name }.clickable { askRemove = t }.padding(horizontal = 6.dp))
             }
         }
     }
+}
+
+/** Takt eines wiederkehrenden Klon-Auftrags ändern: Intervall und optionale Start-Uhrzeit (`clone_task_update`). */
+@Composable
+private fun CloneTaskDialog(app: Claudia, p: Peer, t: JSONObject, onDone: () -> Unit, onCancel: () -> Unit) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var interval by remember(t) { mutableStateOf(t.optInt("interval_minutes").toString()) }
+    var startAt by remember(t) { mutableStateOf(t.optString("start_at").takeIf { it != "null" }.orEmpty()) }
+    var error by remember(t) { mutableStateOf<String?>(null) }
+    BauhausDialog(onDismissRequest = onCancel, shape = Square, color = b.blue, title = { Text(t.optString("name")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Intervall in Minuten"), fontSize = 12.sp, color = b.muted)
+                CompactField(interval, { interval = it.take(5) }, Modifier.width(120.dp).semantics { contentDescription = CLONE_TASK_INTERVAL }, singleLine = true)
+                Text(tr("Start-Uhrzeit (HH:MM, Ortszeit des Klons; leer = ohne)"), fontSize = 12.sp, color = b.muted)
+                CompactField(startAt, { startAt = it.take(5) }, Modifier.width(120.dp).semantics { contentDescription = CLONE_TASK_START }, singleLine = true,
+                    placeholder = { Text("HH:MM", fontSize = 13.sp) })
+                error?.let { Text("✕ $it", fontSize = 12.sp, color = b.red) }
+            }
+        },
+        confirmButton = {
+            RowButton(tr("Speichern"), CLONE_TASK_SAVE, b.blue) {
+                val iv = interval.trim().toIntOrNull()?.takeIf { it in CloneTask.MIN_INTERVAL..CloneTask.MAX_INTERVAL }
+                val at = startAt.trim()
+                if (iv == null) error = tr("Intervall: {0}–{1} Minuten", CloneTask.MIN_INTERVAL, CloneTask.MAX_INTERVAL)
+                else if (at.isNotEmpty() && !Schedule.validTime(at)) error = tr("Start-Uhrzeit im Format HH:MM")
+                else scope.launch {
+                    runCatching { app.cloneCall(p.id, CloneTasks.UPDATE, JSONObject().put("id", t.optString("id")).put("interval_minutes", iv).put("start_at", at)) }
+                        .onSuccess { onDone() }
+                        .onFailure { error = if (outdated(it)) tr(OUTDATED_CLONE) else it.message }
+                }
+            }
+        },
+        dismissButton = { NeutralButton(tr("Abbrechen"), Modifier.semantics { contentDescription = CLONE_TASK_EDIT_CANCEL }) { onCancel() } })
 }
 
 /** Gut treffbarer Bauhaus-Text-Button für Klon-Zeilen. */
