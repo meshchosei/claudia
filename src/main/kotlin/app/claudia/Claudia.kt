@@ -363,7 +363,7 @@ class Claudia(
     fun removeRemote(r: app.claudia.peer.RemoteInstance) {
         requireMother()
         remotes.remove(r.url)
-        secureClones.list.value.filter { it.url == r.url }.forEach { secureClones.remove(it.name) }
+        secureClones.list.value.filter { it.url == r.url }.forEach { closeTunnel(it); secureClones.remove(it.name) }
         peers.drop(r.url)
         history.add(HistoryEvent.Kind.SYSTEM, tr("Remote-Klon {0} entfernt", r.url))
         scope.launch { runCatching { peers.refresh() } }
@@ -1594,7 +1594,9 @@ class Claudia(
                          /** SSH-Ziel für den Direkt-Upload (nur Server-Ziel); null = nur bauen. */
                          deployTo: String? = null,
                          /** Optional: SSH-Port (leer = 22 bzw. ~/.ssh/config) und Schlüsseldatei (leer = ssh-agent/Standard-Schlüssel). */
-                         sshPort: String = "", sshKey: String = ""): Job? {
+                         sshPort: String = "", sshKey: String = "",
+                         /** Direkt-Upload: alte Klon-Überreste auf dem Server entfernen (`install-service.sh --clean-old`). */
+                         cleanOld: Boolean = false): Job? {
         if (_cloneBuild.value.running) return null
         val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
         if (!isMother) return fail(tr(MOTHER_ONLY))
@@ -1642,7 +1644,7 @@ class Claudia(
             // Ziel merken: kopierbare Tunnel-/Dienst-Befehle ohne <nutzer>-Platzhalter
             val target = c.copy(tunnelTarget = sshTarget.target, sshPort = sshTarget.port ?: 0).also { secureClones.add(it) }
             _cloneBuild.update { it.copy(done = target) }
-            val result = deploySecureClone(target, packages, sshTarget, src)
+            val result = deploySecureClone(target, packages, sshTarget, src, cleanOld)
             _cloneBuild.update { it.copy(running = false, deployed = result.getOrNull(), error = result.exceptionOrNull()?.message) }
         }
     }
@@ -1654,7 +1656,7 @@ class Claudia(
      * Ausweich-Port aus (`PORT:` der Installation), zeigt der Tunnel dorthin. Jeder Schritt und jede ssh/scp-Ausgabezeile landet im
      * Bau-Protokoll; im Fehlerfall nennt die Meldung Schritt, Exit-Code, letzte Zeile und Hinweis.
      */
-    private suspend fun deploySecureClone(built: app.claudia.peer.SecureClone, packages: List<String>, dest: app.claudia.peer.SshDest, dir: File): Result<String> = runCatching {
+    private suspend fun deploySecureClone(built: app.claudia.peer.SecureClone, packages: List<String>, dest: app.claudia.peer.SshDest, dir: File, cleanOld: Boolean): Result<String> = runCatching {
         var c = built
         val tar = packages.map(::File).firstOrNull { it.name.endsWith(".tar.gz") } ?: error(tr("Kein .tar.gz-Paket zum Hochladen gebaut"))
         if (!tar.isFile) error(tr("Paket {0} nicht gefunden", tar.path))
@@ -1663,10 +1665,10 @@ class Claudia(
         val labels = listOf(tr("Verbinde mit {0} und lege ~/{1} an …", target, app.claudia.peer.CloneBuild.REMOTE_DIR),
             tr("Lade {0} nach {1} hoch …", tar.name, target), tr("Entpacke, installiere und starte Dienst {0} …", c.pkg),
             tr("Öffne Tunnel 127.0.0.1:{0} → {1}:{2} …", c.localPort, target, c.remotePort))
-        val steps = app.claudia.peer.CloneBuild.deployCommands(c, tar, dest, log)
+        val steps = app.claudia.peer.CloneBuild.deployCommands(c, tar, dest, log, cleanOld)
         steps.forEachIndexed { i, planned ->
             // Tunnel erst nach der Installation festlegen – zum tatsächlichen Port des Klons
-            val cmd = if (i == steps.lastIndex) app.claudia.peer.CloneBuild.deployCommands(c, tar, dest, log)[i] else planned
+            val cmd = if (i == steps.lastIndex) app.claudia.peer.CloneBuild.deployCommands(c, tar, dest, log, cleanOld)[i] else planned
             _cloneBuild.update { it.copy(log = (it.log + labels[i]).takeLast(40)) }
             // alter Tunnel desselben Klons (gleicher lokaler Port) blockiert sonst ExitOnForwardFailure
             if (i == steps.lastIndex) stopOldTunnels(c.localPort)
@@ -1707,15 +1709,26 @@ class Claudia(
         msg
     }
 
-    /** Beendet eigene, noch laufende `ssh -f … -L <port>:127.0.0.1:…`-Tunnel auf [localPort] (vor einem neuen Tunnel). */
-    private fun stopOldTunnels(localPort: Int) = runCatching {
+    /**
+     * Beendet eigene, noch laufende `ssh -f … -L <port>:127.0.0.1:…`-Tunnel auf [localPort] (vor einem neuen Tunnel und beim
+     * Löschen eines Klons). Rückgabe = Anzahl. Tests setzen [TUNNELS_CHILDREN_ONLY], damit sie nie echte Tunnel treffen.
+     */
+    private fun stopOldTunnels(localPort: Int): Int = runCatching {
         val me = ProcessHandle.current().info().user().orElse(null)
-        ProcessHandle.allProcesses().filter { p ->
+        val processes = if (java.lang.Boolean.getBoolean(TUNNELS_CHILDREN_ONLY)) ProcessHandle.current().descendants() else ProcessHandle.allProcesses()
+        processes.filter { p ->
             val info = p.info()
             val args = info.arguments().orElse(null)?.toList() ?: return@filter false
             info.command().orElse("").endsWith("/ssh") && (me == null || info.user().orElse(null) == me) &&
                 args.zipWithNext().any { (a, b) -> a == "-L" && b.startsWith("$localPort:127.0.0.1:") }
-        }.forEach { it.destroy() }
+        }.toList().count { it.destroy() }
+    }.getOrDefault(0)
+
+    /** Beim Löschen eines SSH-Tunnel-Klons den lokalen Tunnel beenden, damit sein Port frei wird. */
+    private fun closeTunnel(c: app.claudia.peer.SecureClone) {
+        // lokale Test-Klone und direkt per IP erreichte Klone haben keinen Tunnel
+        if (c.local || !isLoopback(c.host)) return
+        if (stopOldTunnels(c.localPort) > 0) history.add(HistoryEvent.Kind.SYSTEM, tr("SSH-Tunnel auf 127.0.0.1:{0} beendet", c.localPort))
     }
 
     /** Wartezeit (Sekunden) auf den Klon nach dem Direkt-Upload. */
@@ -1785,7 +1798,7 @@ class Claudia(
     /** Gebauten Klon vergessen (Schlüssel und Remote-Eintrag löschen). */
     fun forgetSecureClone(name: String) {
         requireMother()
-        secureClones.list.value.firstOrNull { it.name == name }?.let { c -> remotes.remove(c.url); peers.drop(c.url) }
+        secureClones.list.value.firstOrNull { it.name == name }?.let { c -> closeTunnel(c); remotes.remove(c.url); peers.drop(c.url) }
         secureClones.remove(name)
         _cloneBuild.update { if (it.done?.name == name) CloneBuildState() else it }
     }
@@ -2669,6 +2682,8 @@ const val MAX_TABS = 12
 /** Tab des laufenden Auftrags (im Coroutine-Kontext eines Laufs gesetzt, siehe [Claudia.current]). */
 internal val CURRENT_SESSION = ThreadLocal<ChatSession?>()
 const val PROBE_TIMEOUT_MS = 1500L
+/** System-Eigenschaft: Tunnel-Suche auf eigene Kindprozesse begrenzen (nur Tests). */
+const val TUNNELS_CHILDREN_ONLY = "claudia.tunnels.childrenOnly"
 
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost" || host == "::1"
 

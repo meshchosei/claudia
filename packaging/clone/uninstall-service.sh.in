@@ -1,0 +1,114 @@
+#!/bin/sh
+# Entfernt den abgesicherten CLAUDiA-Klon @PKG@ vom Server (auch: sudo /opt/@PKG@/uninstall-service.sh).
+# Aufruf: sudo ./uninstall-service.sh [--purge] [--clean-old]
+# Ohne --clean-old: eigenen Dienst stoppen und deaktivieren, Unit und /opt/@PKG@ löschen.
+# Mit --clean-old: NUR die Überreste aller anderen claudia-clone-* entfernen – @PKG@ bleibt unangetastet.
+# --purge löscht bei den jeweils entfernten Klonen auch die Daten unter /var/lib/.
+set -eu
+PKG="@PKG@"
+PURGE=0
+CLEAN_OLD=0
+usage() {
+  echo "Aufruf: sudo ./uninstall-service.sh [--purge] [--clean-old]"
+  echo "  (ohne)       Klon @PKG@ entfernen: Dienst, Unit-Datei und /opt/@PKG@"
+  echo "  --clean-old  nur Überreste anderer claudia-clone-* entfernen; @PKG@ bleibt"
+  echo "  --purge      zusätzlich die Daten unter /var/lib/ löschen"
+}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --purge) PURGE=1 ;;
+    --clean-old) CLEAN_OLD=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unbekannte Option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+[ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen (sudo)" >&2; exit 1; }
+command -v systemctl >/dev/null 2>&1 || { echo "systemd (systemctl) nicht gefunden" >&2; exit 1; }
+# Installationswurzel – leer im Betrieb (/opt, /etc, /var/lib); nur für Tests und Image-Bau gesetzt.
+ROOT="${CLAUDIA_CLONE_ROOT:-}"
+# das Skript liegt nach der Installation in /opt/<pkg> und löscht diesen Ordner selbst
+cd /
+
+# Namen aller anderen Klone: Dienste (geladen oder installiert), Unit-Dateien, Programm- und Datenordner.
+list_other_clones() {
+  {
+    systemctl list-units --all --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
+    systemctl list-unit-files --plain --no-legend --no-pager 'claudia-clone-*.service' 2>/dev/null | awk '{print $1}'
+    for f in "$ROOT"/etc/systemd/system/claudia-clone-*.service "$ROOT"/opt/claudia-clone-*; do
+      if [ -e "$f" ]; then basename "$f"; fi
+    done
+    if [ "$PURGE" = 1 ]; then
+      for f in "$ROOT"/var/lib/claudia-clone-*; do
+        if [ -e "$f" ]; then basename "$f"; fi
+      done
+    fi
+  } | sed 's/\.service$//' | grep -E '^claudia-clone-[a-z0-9-]+$' | grep -vx "$PKG" | sort -u || true
+}
+
+# Eigene Shell und alle Vorfahren (sudo, ssh-Sitzung) – dürfen nie beendet werden.
+self_and_ancestors() {
+  p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+    echo "$p"
+    p=$(awk '/^PPid:/ {print $2}' "/proc/$p/status" 2>/dev/null || true)
+  done
+}
+
+# Von Hand (start.sh) gestartete Prozesse genau dieses Klons beenden (SIGTERM, nach 10 s SIGKILL).
+kill_processes() {
+  skip=" $(self_and_ancestors | tr '\n' ' ') "
+  pids=""
+  for pid in $(pgrep -f -- "$1/(lib/|bin/$1)" 2>/dev/null || true); do
+    case "$skip" in *" $pid "*) ;; *) pids="$pids $pid" ;; esac
+  done
+  [ -n "$pids" ] || return 0
+  echo "Beende Prozesse von $1:$pids"
+  kill -TERM $pids 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    alive=""
+    for pid in $pids; do
+      if kill -0 "$pid" 2>/dev/null; then alive="$alive $pid"; fi
+    done
+    [ -n "$alive" ] || return 0
+    sleep 1
+    i=$((i + 1))
+  done
+  kill -KILL $alive 2>/dev/null || true
+}
+
+dpkg_installed() {
+  command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
+}
+
+remove_clone() {
+  name="$1"
+  echo "Entferne $name"
+  systemctl disable --now "$name.service" >/dev/null 2>&1 || systemctl stop "$name.service" >/dev/null 2>&1 || true
+  systemctl reset-failed "$name.service" >/dev/null 2>&1 || true
+  kill_processes "$name"
+  rm -f "$ROOT/etc/systemd/system/$name.service"
+  if dpkg_installed "$name"; then
+    # Dateien aus einem .deb gehören dpkg – nicht dahinter weglöschen
+    echo "Hinweis: $name ist als .deb installiert – Programm entfernen mit: apt purge $name"
+  else
+    rm -rf "$ROOT/opt/$name"
+  fi
+  if [ "$PURGE" = 1 ]; then
+    rm -rf "$ROOT/var/lib/$name"
+  elif [ -d "$ROOT/var/lib/$name" ]; then
+    echo "Daten bleiben: /var/lib/$name (löschen mit --purge)"
+  fi
+}
+
+if [ "$CLEAN_OLD" = 1 ]; then
+  others="$(list_other_clones)"
+  [ -n "$others" ] || echo "Keine Überreste anderer Klone gefunden."
+  for n in $others; do remove_clone "$n"; done
+  echo "$PKG bleibt unangetastet."
+else
+  remove_clone "$PKG"
+fi
+systemctl daemon-reload
+echo "Fertig."

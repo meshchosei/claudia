@@ -36,11 +36,11 @@ class Release0918Test {
     private val opts = "ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes"
 
     @Test fun versionIs0918() {
-        assertEquals("0.9.30", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.30\""))
-        assertEquals("# CLAUDiA v0.9.30", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.30"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.30\""))
+        assertEquals("0.9.31", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.31\""))
+        assertEquals("# CLAUDiA v0.9.31", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.31"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.31\""))
         assertTrue(File("README.md").readText().contains("--no-start") && File("HANDBUCH.md").readText().contains("--tunnel-target"))
     }
 

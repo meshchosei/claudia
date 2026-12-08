@@ -161,6 +161,6 @@ class PortRelocationTest {
         assertTrue(ProcessBuilder(stop.path).start().let { it.waitFor(); it.inputStream.bufferedReader().readText() }.contains("läuft nicht"))
         // Gradle legt beide ausführbar ins .tar.gz
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("include(\"install-service.sh\", \"start.sh\", \"stop.sh\")") && gradle.contains("listOf(\"start.sh\", \"stop.sh\")"))
+        assertTrue(gradle.contains("include(\"install-service.sh\", \"uninstall-service.sh\", \"start.sh\", \"stop.sh\")") && gradle.contains("\"start.sh\", \"stop.sh\").forEach"))
     }
 }

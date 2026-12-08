@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.30"
+val appVersion = "0.9.31"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
@@ -142,7 +142,8 @@ dependencies {
     testImplementation(compose.desktop.uiTestJUnit4)
 }
 
-tasks.test { useJUnit() }
+// Tests löschen Klone mit echten Port-Nummern: nie die SSH-Tunnel des angemeldeten Nutzers beenden
+tasks.test { useJUnit(); systemProperty("claudia.tunnels.childrenOnly", "true") }
 
 compose.desktop {
     application {
@@ -297,7 +298,7 @@ val cloneArch: String = ((findProperty("cloneArch") as String?)?.trim()?.ifEmpty
 val clonePort: Int = ((findProperty("clonePort") as String?)?.trim()?.ifEmpty { null } ?: "47920").toIntOrNull()?.takeIf { it in 1..65535 }
     ?: throw GradleException("clonePort: 1–65535")
 /**
- * systemd-Unit `<pkg>.service`, `install-service.sh`, `start.sh` und `stop.sh` aus den Vorlagen packaging/clone/<datei>.in
+ * systemd-Unit `<pkg>.service`, `install-service.sh`, `uninstall-service.sh`, `start.sh` und `stop.sh` aus den Vorlagen packaging/clone/<datei>.in
  * (@PKG@, @NAME@, @PORT@; nur install-service.sh zusätzlich @TOKEN@ – es gibt am Ende Port, Token und Tunnel-Befehl aus.
  * Der Schlüssel steckt ohnehin im Paket; gebaut wird nur in der temporären Arbeitskopie von build-secure-clone.sh).
  */
@@ -313,7 +314,7 @@ val cloneService by tasks.registering {
         File(dir, "$pkgName.service").writeText(render("clone.service.in"))
         File(dir, "install-service.sh").apply { writeText(render("install-service.sh.in").replace("@TOKEN@", cloneSecret)); setExecutable(true, false) }
         // start.sh (Hintergrund mit --daemon) und stop.sh für den Start ohne systemd
-        listOf("start.sh", "stop.sh").forEach { n -> File(dir, n).apply { writeText(render("$n.in")); setExecutable(true, false) } }
+        listOf("uninstall-service.sh", "start.sh", "stop.sh").forEach { n -> File(dir, n).apply { writeText(render("$n.in")); setExecutable(true, false) } }
     }
 }
 val cloneLauncher by tasks.registering {
@@ -376,7 +377,7 @@ val cloneDist by tasks.registering(Tar::class) {
         }
         into("bin") { from(cloneLauncher); fileMode = "755".toInt(8) }
         from(cloneService) { include("*.service") }
-        from(cloneService) { include("install-service.sh", "start.sh", "stop.sh"); fileMode = "755".toInt(8) }
+        from(cloneService) { include("install-service.sh", "uninstall-service.sh", "start.sh", "stop.sh"); fileMode = "755".toInt(8) }
         from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md") }
         if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }

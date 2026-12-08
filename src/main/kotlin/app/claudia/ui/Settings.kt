@@ -427,6 +427,7 @@ private fun PickChip(text: String, selected: Boolean, desc: String, enabled: Boo
 const val CLONE_SSH_TARGET = "SSH-Ziel (optional, z. B. root@server)"
 const val CLONE_DEPLOY = "Nach dem Bau direkt hochladen, installieren & Tunnel starten"
 const val CLONE_DEPLOY_RESULT = "Direkt-Upload-Ergebnis"
+const val CLONE_CLEAN_OLD = "Alte Klon-Überreste auf dem Server entfernen (--clean-old)"
 const val CLONE_SSH_PORT = "SSH-Port (optional, Standard 22)"
 const val CLONE_SSH_KEY = "SSH-Schlüssel (optional, z. B. ~/.ssh/id_ed25519)"
 
@@ -442,6 +443,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
     var sshPort by remember { mutableStateOf("") }
     var sshKey by remember { mutableStateOf("") }
     var deploy by remember { mutableStateOf(false) }
+    var cleanOld by remember { mutableStateOf(false) }
     val state by app.cloneBuild.collectAsState()
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
@@ -482,6 +484,11 @@ internal fun SecureCloneBuildForm(app: Claudia) {
                 Text(tr(CLONE_DEPLOY), fontSize = 12.sp, color = if (canDeploy) MaterialTheme.colorScheme.onSurface else b.muted)
             }
             if (deploy && canDeploy) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)
+                    .semantics { contentDescription = CLONE_CLEAN_OLD; selected = cleanOld }.clickable { cleanOld = !cleanOld }) {
+                    Box(Modifier.padding(end = 8.dp).size(12.dp).border(1.5.dp, b.muted).background(if (cleanOld) b.green else Color.Transparent))
+                    Text(tr(CLONE_CLEAN_OLD), fontSize = 12.sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     CompactField(sshPort, { v -> sshPort = v.filter(Char::isDigit).take(5) }, singleLine = true, shape = Square, colors = fieldColors(),
                         placeholder = { Text(tr(CLONE_SSH_PORT), fontSize = 12.sp) }, modifier = Modifier.width(150.dp).semantics { contentDescription = CLONE_SSH_PORT })
@@ -494,7 +501,7 @@ internal fun SecureCloneBuildForm(app: Claudia) {
         }
         Spacer(Modifier.height(6.dp))
         Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target,
-            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }, sshPort = sshPort, sshKey = sshKey) }, enabled = !state.running, shape = Square,
+            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }, sshPort = sshPort, sshKey = sshKey, cleanOld = cleanOld) }, enabled = !state.running, shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
         if (state.running || state.error != null) {

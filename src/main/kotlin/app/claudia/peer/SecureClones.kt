@@ -221,9 +221,10 @@ object CloneBuild {
      *    Kopie mit Schlüssel immer wieder löschen (trap),
      * 4. Hintergrund-Tunnel `ssh -f … -N -L <lokal>:127.0.0.1:<remote>`. Der Tunnel läuft über `sh`, damit die
      *    Ausgabe-Pipe nach dem Abkoppeln geschlossen ist (sonst wartet der Runner ewig).
+     * [cleanOld] gibt `--clean-old` an install-service.sh weiter (alte Klon-Überreste auf dem Server löschen).
      * Port (`-p` bei ssh, `-P` bei scp) und Schlüssel (`-i`, mit IdentitiesOnly) kommen aus [dest].
      */
-    fun deployCommands(c: SecureClone, tarGz: File, dest: SshDest, log: File): List<List<String>> {
+    fun deployCommands(c: SecureClone, tarGz: File, dest: SshDest, log: File, cleanOld: Boolean = false): List<List<String>> {
         val pkg = c.pkg
         val portArg = if (c.remotePort != 47920) " --port ${c.remotePort}" else ""
         val dir = "\"\$HOME/$REMOTE_DIR\""
@@ -232,7 +233,7 @@ object CloneBuild {
             "if [ \"\$(id -u)\" = 0 ]; then S=; else S='sudo -n'; fi; " +
             // install-service.sh startet den Dienst selbst und prüft ihn; das Paket liegt danach geschützt in /opt/<pkg> –
             // die Kopie mit eingebautem Schlüssel löscht der trap
-            "\$S ./$pkg/install-service.sh$portArg" + installArgs(c.localPort, dest.target, dest.port ?: 0)
+            "\$S ./$pkg/install-service.sh$portArg" + installArgs(c.localPort, dest.target, dest.port ?: 0) + (if (cleanOld) " --clean-old" else "")
         val tunnel = listOf("ssh", "-f") + SSH_OPTS + dest.sshArgs + TUNNEL_OPTS + listOf("-N", "-L", "${c.localPort}:127.0.0.1:${c.remotePort}", dest.target)
         return listOf(
             listOf("ssh") + SSH_OPTS + dest.sshArgs + listOf(dest.target, prepare),
