@@ -211,6 +211,8 @@ Darstellung → Tastenkürzel** – mit 1-Klick-Vorgaben **Linux / Windows (Ctrl
 | `Strg+Tab`, `Strg+Bild↓` / `Strg+Umschalt+Tab`, `Strg+Bild↑` | nächster / vorheriger Chat-Tab |
 | `Strg+L` | Chat leeren |
 | `Strg+M` | Modell-Auswahl öffnen |
+| `Alt+M` | Modell-Auswahl öffnen bzw. schließen |
+| `↑`/`↓`, `Bild↑`/`Bild↓`, `Pos1`/`Ende`, `Enter`, `Esc` | in der offenen Modell-Auswahl: wählbares Modell markieren, übernehmen, schließen |
 | `Strg+,` | Einstellungen öffnen |
 | `Strg+Umschalt+C` | Gesamten Chat kopieren |
 | `Strg+Umschalt+I` | Eingabefeld fokussieren |

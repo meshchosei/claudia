@@ -60,7 +60,7 @@ const val SHORTCUT_KEY = "Kürzel aufzeichnen: "
 const val SHORTCUT_CONFLICT = "Doppelbelegung: "
 const val SHORTCUT_ERROR = "Kürzel-Fehler"
 const val SCHED_HINT = "Automationen laufen einmal pro Tag – zur festen Uhrzeit oder irgendwann im Zeitbereich, sobald CLAUDiA frei ist. Auch headless auf Klonen. Ergebnisse erscheinen im Verlauf mit [Zeitplan · Name]."
-const val SHORTCUT_HINT = "Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Strg+O Ordner, Strg+R Modelle neu laden."
+const val SHORTCUT_HINT = "Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Alt+M Modell-Auswahl, Strg+O Ordner, Strg+R Modelle neu laden."
 
 /** 2. Befehle & Zeitplan: geplante Aufgaben und eigene /befehle im Überblick. */
 @Composable

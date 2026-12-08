@@ -36,6 +36,8 @@ enum class Shortcut(val keys: String, val action: String) {
     NEW_CHAT("Strg+N", "Neuer Chat (Gespräch leeren, alte Sitzung ins Archiv)"),
     OPEN_FOLDER("Strg+O", "Arbeitsordner wechseln"),
     RELOAD_MODELS("Strg+R", "Modelle neu laden"),
+    MODEL_MENU("Alt+M", "Modell-Auswahl öffnen bzw. schließen"),
+    MODEL_NAV("↑ / ↓ / Bild↑ / Bild↓ / Pos1 / Ende / Enter", "In der Modell-Auswahl: Modell markieren und übernehmen"),
     ESCAPE("Esc", "Geöffnetes Overlay schließen (Editor, Admin, Hilfe, Einstellungen) – sonst laufende Generierung abbrechen"),
     SEND("Strg+Enter", "Nachricht senden"),
     NEW_TAB("Strg+Umschalt+T", "Neuer Chat-Tab (eigenes Gespräch, Modell und Arbeitsordner)"),
@@ -47,10 +49,12 @@ enum class Shortcut(val keys: String, val action: String) {
  * Globale Kürzel auswerten; true = verbraucht. [pickFolder] = Ordnerwahl (null = Strg+O nicht verfügbar).
  * Esc schließt zuerst das oberste Overlay (Editor → Admin → Hilfe → Einstellungen); danach greifen die belegbaren Kürzel
  * des [app.claudia.ShortcutManager] (u. a. „Laufende Antwort abbrechen“ = Esc). Fest und still bleiben F2 (Einstellungen
- * auf/zu), Strg+O (Ordner) und Strg+R (Modelle neu laden).
+ * auf/zu), Alt+M (Modell-Auswahl auf/zu), Strg+O (Ordner) und Strg+R (Modelle neu laden).
  */
 fun handleShortcut(app: Claudia, e: KeyEvent, pickFolder: (() -> File?)? = null): Boolean =
-    e.type == KeyEventType.KeyDown && handleShortcut(app, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed, pickFolder, meta = e.isMetaPressed)
+    if (e.type == KeyEventType.KeyDown) handleShortcut(app, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed, pickFolder, meta = e.isMetaPressed)
+    // Zeichen- und Loslass-Ereignis zu Alt+M verbrauchen, damit kein „m“ in ein Textfeld gerät
+    else !app.shortcutRecording && altKey(e, Key.M, 'm') {}
 
 /** Dieselbe Auswertung ohne Ereignis-Objekt (Taste + Modifikatoren) – auch für Tests. */
 fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, pickFolder: (() -> File?)? = null,
@@ -58,6 +62,7 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
     if (app.shortcutRecording) return false                     // Einstellungen zeichnen gerade ein Kürzel auf
     val plain = !ctrl && !alt && !shift && !meta
     if (plain && key == Key.Escape) when {
+        app.modelMenu.value -> { app.setModelMenu(false); return true }          // liegt über allen Overlays
         app.editing.value != null -> { app.closeConfig(); return true }
         app.admin.value != null -> { app.closeAdmin(); return true }
         app.help.value -> { app.closeHelp(); return true }
@@ -67,6 +72,7 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
     if (name != null) app.shortcuts.match(KeyCombo(name, ctrl, meta, alt, shift))?.let { if (perform(app, it)) return true }
     val cmd = (ctrl || meta) && !alt && !shift
     return when {
+        alt && !ctrl && !shift && !meta && key == Key.M -> { app.toggleModelMenu(); true }
         plain && key == Key.F2 -> { if (app.settings.value != null) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
         cmd && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
         cmd && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }

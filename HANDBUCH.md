@@ -206,6 +206,9 @@ Fest und nicht belegbar:
 | Taste | Wirkung |
 |---|---|
 | `F2` | Einstellungen öffnen bzw. schließen |
+| `Alt+M` | Modell-Auswahl öffnen bzw. schließen |
+| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | in der offenen Modell-Auswahl: wählbares Modell markieren (einzeln, seitenweise, erstes/letztes); bei getipptem Suchtext bewegen `Pos1` / `Ende` den Cursor, bis du mit den Pfeilen navigierst |
+| `Enter` / `Esc` | in der offenen Modell-Auswahl: markiertes Modell übernehmen (bei Suchtext ohne Markierung den ersten Treffer) / schließen |
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
 | `Esc` | zuerst das oberste Overlay schließen (Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |

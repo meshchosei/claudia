@@ -582,6 +582,11 @@ private fun TopBar(app: Claudia) {
     // Modell-Zeile, an der gerade die Lesezeichen-Schalter (★ · 1 · 2 · 3) offen sind
     var editKey by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    // Tastatur-Navigation im Menü: markierte Zeile (Gruppe + Modell); die Auswertung setzt der Menü-Inhalt
+    var marked by remember { mutableStateOf<String?>(null) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val menuKeys = remember { ModelMenuKeys() }
+    LaunchedEffect(open) { if (!open) { query = ""; editKey = null; marked = null } }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -595,6 +600,7 @@ private fun TopBar(app: Claudia) {
         Spacer(Modifier.width(24.dp))
         // Modell-Leiste: kompakt (340–500 dp) auf eigener Fläche – innen hell bzw. dunkel lesbar wie bisher
         Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
+            Tip(tr(MODEL_FIELD_TIP)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { app.setModelMenu(true) }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(when { cloneMode != null -> if (cloneKey != null) b.green else b.muted; shown == null -> b.muted
@@ -606,10 +612,13 @@ private fun TopBar(app: Claudia) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
-            // Alt+W schaltet im Klon-Modus den Filter um; das Menü ist ein eigenes Popup und wertet die Taste deshalb selbst aus
+            }
+            // Das Menü ist ein eigenes Popup und wertet seine Tasten deshalb selbst aus: Alt+M, Alt+W (Klon-Modus), Navigation
             val canFilter = cloneMode != null && models.any { !cloneUsable(it, cloneMode.models) }
             DropdownMenu(open, { app.setModelMenu(false); query = ""; editKey = null }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)
-                .onPreviewKeyEvent { e -> canFilter && filterKey(e) { app.toggleCloneOnlyUsable() } }) {
+                .onPreviewKeyEvent { e ->
+                    altKey(e, Key.M, 'm') { app.setModelMenu(false) } || (canFilter && altKey(e, Key.W, 'w') { app.toggleCloneOnlyUsable() }) || menuKeys.handle(e)
+                }) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
               // beim Öffnen steht das aktive Modell im Blick (wie im Klon-Menü: Zeilennummer in der Liste ermitteln)
               // Im Klon-Modus ohne Stufen-Gruppe (die gehört zum Tab); Favoriten bleiben
@@ -624,6 +633,38 @@ private fun TopBar(app: Claudia) {
                   val at = focusKey?.let { flat.indexOf(it) } ?: -1
                   if (at > 0) lazyMenuState.scrollToItem(at - 1)
               }
+              val pick = { m: LlmModel ->
+                  editKey = null
+                  if (cloneMode == null) { app.setRouterEnabled(false); app.selectModel(m) } else app.setCloneModel(m)
+                  app.setModelMenu(false); query = ""
+              }
+              val rows = menuRows(groups, blocked)
+              // ohne eigene Markierung gilt bei getipptem Suchtext der erste Treffer
+              fun current(): MenuRow? = rows.firstOrNull { it.id == marked } ?: if (query.isNotBlank()) rows.firstOrNull() else null
+              menuKeys.handle = handle@{ e ->
+                  if (e.type != KeyEventType.KeyDown || e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return@handle false
+                  if (e.key == Key.Escape) { app.setModelMenu(false); return@handle true }
+                  if (e.key == Key.Enter || e.key == Key.NumPadEnter) return@handle current()?.let { pick(it.model); true } ?: false
+                  // Pos1/Ende bewegen im Suchtext den Cursor, solange noch nicht in der Liste navigiert wird
+                  if ((e.key == Key.MoveHome || e.key == Key.MoveEnd) && searchFocused && query.isNotEmpty() && marked == null) return@handle false
+                  // Ausgangspunkt: Markierung, sonst das aktive Modell
+                  val start = current()?.id ?: rows.firstOrNull { it.model.key == focusKey }?.id
+                  val from = rows.indexOfFirst { it.id == start }
+                  fun step(by: Int) = if (from < 0) (if (by > 0) 0 else rows.lastIndex) else (from + by).coerceIn(0, rows.lastIndex)
+                  val to = when (e.key) {
+                      Key.DirectionUp -> step(-1)
+                      Key.DirectionDown -> step(1)
+                      Key.PageUp -> step(-pageStep(lazyMenuState, rows))
+                      Key.PageDown -> step(pageStep(lazyMenuState, rows))
+                      Key.MoveHome -> 0
+                      Key.MoveEnd -> rows.lastIndex
+                      else -> return@handle false
+                  }
+                  rows.getOrNull(to)?.let { marked = it.id }
+                  true
+              }
+              val mark = current()
+              LaunchedEffect(mark?.id) { mark?.let { androidx.compose.runtime.withFrameNanos {}; lazyMenuState.reveal(it.index) } }
               ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR) {
                 groups.forEachIndexed { gi, (title, list) ->
                     item(key = "g-$gi-$title") {
@@ -645,12 +686,8 @@ private fun TopBar(app: Claudia) {
                         val usable = m.key !in blocked
                         ModelMenuRow(m, selected = if (cloneMode != null) m.key == cloneKey else m.key == model?.key && !routerOn, isDown = m.key in down, editing = editKey == m.key,
                             favorite = m.key in favorites, mySlots = RouterSlot.entries.filter { slots[it] == m.key },
-                            enabled = usable,
-                            onPick = {
-                                editKey = null
-                                if (cloneMode == null) { app.setRouterEnabled(false); app.selectModel(m) } else app.setCloneModel(m)
-                                app.setModelMenu(false); query = ""
-                            },
+                            enabled = usable, marked = mark?.id == menuRowId(title, m),
+                            onPick = { pick(m) },
                             onEdit = { editKey = if (editKey == m.key) null else m.key },
                             onFavorite = { app.toggleFavorite(m.key) }, onSlot = { s -> app.toggleRouterSlot(s, m.key) })
                     }
@@ -664,7 +701,7 @@ private fun TopBar(app: Claudia) {
               }
               // unten: kompaktes Suchfeld, daneben im Klon-Modus der Filter-Schalter (Alt+W)
               Row(verticalAlignment = Alignment.CenterVertically) {
-                  ModelSearchField(query, { query = it }, MODEL_SEARCH, Modifier.weight(1f))
+                  ModelSearchField(query, { if (it != query) marked = null; query = it }, MODEL_SEARCH, Modifier.weight(1f)) { searchFocused = it }
                   if (blocked.isNotEmpty()) FilterToggle(tr(CLONE_ONLY_USABLE_TIP), onlyUsable, CLONE_ONLY_USABLE) { app.toggleCloneOnlyUsable() }
               }
             }
@@ -725,13 +762,56 @@ const val CLONE_ONLY_USABLE = "Filter: Nur wählbare"
 
 const val CLONE_ONLY_USABLE_TIP = "Nur wählbare Modelle anzeigen (Alt+W)"
 
-/** Alt+W (ohne weitere Modifikatoren); auch das zugehörige Zeichen-Ereignis wird verbraucht, damit kein „w“ ins Suchfeld gerät. */
+/** Alt+Buchstabe (ohne weitere Modifikatoren); auch das zugehörige Zeichen-Ereignis wird verbraucht, damit nichts ins Suchfeld gerät. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun filterKey(e: androidx.compose.ui.input.key.KeyEvent, toggle: () -> Unit): Boolean {
+internal fun altKey(e: androidx.compose.ui.input.key.KeyEvent, key: Key, char: Char, action: () -> Unit): Boolean {
     if (!e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return false
-    if (e.key != Key.W && e.utf16CodePoint != 'w'.code) return false
-    if (e.type == KeyEventType.KeyDown && e.key == Key.W) toggle()
+    if (e.key != key && e.utf16CodePoint != char.code) return false
+    if (e.type == KeyEventType.KeyDown && e.key == key) action()
     return true
+}
+
+const val MODEL_FIELD_TIP = "Modell-Auswahl (Alt+M)"
+/** Kennung der per Tastatur markierten Zeile (Tests/Screenreader); Suffix = Modell-Schlüssel. */
+const val MODEL_MARKED = "Markiert "
+
+/** Tasten des offenen Modell-Menüs; die Auswertung setzt der Menü-Inhalt, der die Zeilen kennt. */
+private class ModelMenuKeys { var handle: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { false } }
+
+/** Wählbare Zeile des Menüs; [index] = Position in der Liste einschließlich der Überschriften. */
+private class MenuRow(val id: String, val model: LlmModel, val index: Int)
+
+private fun menuRowId(group: String, m: LlmModel) = "$group-${m.key}"
+
+private fun menuRows(groups: List<Pair<String, List<LlmModel>>>, blocked: Set<String>): List<MenuRow> {
+    var index = 0
+    return groups.flatMap { (title, list) ->
+        index++                                                              // Überschrift
+        list.mapNotNull { m -> val at = index++; if (m.key in blocked) null else MenuRow(menuRowId(title, m), m, at) }
+    }
+}
+
+/** Seitensprung: ganz sichtbare wählbare Zeilen, eine bleibt als Anschluss stehen. */
+private fun pageStep(state: androidx.compose.foundation.lazy.LazyListState, rows: List<MenuRow>): Int {
+    val info = state.layoutInfo
+    val selectable = rows.mapTo(HashSet()) { it.index }
+    val visible = info.visibleItemsInfo.count { it.index in selectable && it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset }
+    return (visible - 1).coerceAtLeast(1)
+}
+
+/** Nur so weit scrollen, dass die Zeile [index] ganz sichtbar ist; nach oben mit dem Eintrag davor (ggf. die Überschrift). */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.reveal(index: Int) {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item != null && item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset) return
+    val above = if (item != null) item.offset < info.viewportStartOffset else index < firstVisibleItemIndex
+    if (above) scrollToItem((index - 1).coerceAtLeast(0))
+    else {
+        scrollToItem(index)
+        // an die Unterkante schieben; am Listenende steht die Zeile schon dort (scrollToItem wird begrenzt)
+        val now = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+        scrollBy((now.offset + now.size - layoutInfo.viewportEndOffset).toFloat())
+    }
 }
 
 /** Farbe des Filter-Symbols: eingeschaltet Vordergrundfarbe, ausgeschaltet ausgegraut. */
@@ -764,13 +844,14 @@ fun slotTip(s: RouterSlot): String = when (s) { RouterSlot.GENERAL -> "1 = Allta
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ModelMenuRow(m: LlmModel, selected: Boolean, isDown: Boolean, editing: Boolean, favorite: Boolean, mySlots: List<RouterSlot>,
-                         enabled: Boolean = true, onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
+                         enabled: Boolean = true, marked: Boolean = false, onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
     val b = LocalBauhaus.current
     val base = androidx.compose.ui.platform.LocalViewConfiguration.current
     val slow = remember(base) { object : androidx.compose.ui.platform.ViewConfiguration by base { override val longPressTimeoutMillis = MODEL_LONG_PRESS_MS } }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides slow) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .background(if (editing) b.blue.copy(alpha = 0.06f) else Color.Transparent)
+            .background(when { marked -> b.ink.copy(alpha = 0.10f); editing -> b.blue.copy(alpha = 0.06f); else -> Color.Transparent })
+            .then(if (marked) Modifier.semantics { contentDescription = MODEL_MARKED + m.key } else Modifier)
             .onClick(matcher = androidx.compose.foundation.PointerMatcher.mouse(androidx.compose.ui.input.pointer.PointerButton.Secondary), onClick = onEdit)
             // nicht wählbar: kein Klick und keine Hervorhebung; die Lesezeichen bleiben per langem Druck erreichbar
             .then(if (enabled) Modifier.combinedClickable(onClick = onPick, onLongClick = onEdit)
@@ -848,7 +929,7 @@ fun filterModels(models: List<LlmModel>, query: String): List<LlmModel> = models
  * Fokussiert sich beim Öffnen, damit man gleich tippen kann.
  */
 @Composable
-fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, modifier: Modifier = Modifier) {
+fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, modifier: Modifier = Modifier, onFocus: (Boolean) -> Unit = {}) {
     val b = LocalBauhaus.current
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus() } }
@@ -859,7 +940,7 @@ fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, mo
             androidx.compose.foundation.text.BasicTextField(query, onChange, singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = desc })
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = desc })
             if (query.isEmpty()) Text(tr(MODEL_SEARCH_HINT), fontSize = 13.sp, color = b.muted)
         }
         if (query.isNotEmpty()) Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.clickable { onChange("") }

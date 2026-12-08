@@ -123,6 +123,7 @@ class Release09Test {
         assertTrue(uiShortcut(c, Key.L, ctrl = true)); assertTrue(c.chatFrom.value > from)                     // Chat leeren
         assertTrue(c.history.events.value.any { it.text == "Chat geleert" })
         assertTrue(uiShortcut(c, Key.M, ctrl = true)); assertTrue(c.modelMenu.value)                           // Modell-Auswahl
+        assertTrue(uiShortcut(c, Key.Escape)); assertFalse(c.modelMenu.value)
         val f0 = c.focusInput.value; assertTrue(uiShortcut(c, Key.I, ctrl = true, shift = true)); assertEquals(f0 + 1, c.focusInput.value)
         assertTrue(uiShortcut(c, Key.T, ctrl = true)); assertEquals(Claudia.SettingsPage.COMMANDS, c.settings.value)     // Zeitplan
         assertTrue(uiShortcut(c, Key.Escape)); assertNull(c.settings.value)

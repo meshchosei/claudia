@@ -1932,6 +1932,7 @@ class Claudia(
     /** Modell-Auswahl oben geöffnet (per Kürzel oder Klick). */
     val modelMenu: StateFlow<Boolean> = _modelMenu
     fun setModelMenu(open: Boolean) { _modelMenu.value = open }
+    fun toggleModelMenu() { _modelMenu.value = !_modelMenu.value }
     private val _focusInput = MutableStateFlow(0)
     /** Zähler – jede Erhöhung fokussiert das Eingabefeld. */
     val focusInput: StateFlow<Int> = _focusInput

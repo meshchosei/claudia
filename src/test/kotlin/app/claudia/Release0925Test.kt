@@ -20,6 +20,8 @@ import app.claudia.ui.ICON_BUTTON_SIZE
 import app.claudia.ui.MODEL_SEARCH
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import app.claudia.ui.MODEL_MARKED
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -189,6 +191,23 @@ class Release0925Test {
         blocked.forEach { assertFalse(it.id, has(MODEL_ITEM + it.key)) }
         // das Kürzel landet nicht im Suchfeld, das Menü bleibt offen
         assertTrue(shows("Modell oder Anbieter suchen …"))
+        assertTrue(ctrl.modelMenu.value)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardNavigationSkipsBlockedModelsInCloneMode() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        I18n.lang = Lang.DE
+        val ctrl = mother()
+        openCloneMenu(ctrl)
+        waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_SEARCH).assertIsFocused() }.isSuccess }
+        val seen = mutableSetOf<String>()
+        fun press(key: Key) {
+            onNodeWithContentDescription(MODEL_SEARCH).performKeyInput { pressKey(key) }
+            waitForIdle()
+            listOf(active, other, unknown, cli, ollama).filter { has(MODEL_MARKED + it.key) }.forEach { seen += it.key }
+        }
+        press(Key.MoveHome); press(Key.DirectionDown); press(Key.DirectionDown); press(Key.PageDown); press(Key.MoveEnd); press(Key.DirectionUp)
+        assertEquals(setOf(active.key, other.key), seen)
         assertTrue(ctrl.modelMenu.value)
     }
 
