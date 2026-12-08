@@ -13,13 +13,14 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.27"
+val appVersion = "0.9.28"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
  * (Linux Mint 20 / Ubuntu 20.04 / Debian 11, glibc 2.31) ein portables JDK angeben, das gegen eine alte glibc gebaut ist
  * (z. B. Eclipse Temurin 21, glibc 2.17): `claudia.jdk=/pfad/zum/jdk` in ~/.gradle/gradle.properties oder `-Pclaudia.jdk=…`
- * bzw. Umgebungsvariable CLAUDIA_JDK.
+ * bzw. Umgebungsvariable CLAUDIA_JDK. build-release.sh setzt ohne eigene Angabe selbst ein portables JDK ein
+ * (gradle/portable-jdk.sh).
  */
 val packagingJdk: String? = (findProperty("claudia.jdk") as String? ?: System.getenv("CLAUDIA_JDK"))?.takeIf { it.isNotBlank() }
 
@@ -34,6 +35,29 @@ val debDepends = "libc6 (>= 2.31), libx11-6, libxext6, libxrender1, libxtst6, li
 val cloneDepends = "libc6 (>= 2.31)"
 /** Höchste glibc-Version, die die gebündelten Bibliotheken verlangen dürfen (Mint 20 / Ubuntu 20.04: 2.31). */
 val maxGlibc = "2.31"
+/** `-Pclaudia.glibcStrict=true` (build-release.sh): zu hoher glibc-Bedarf ist ein Fehler statt einer Warnung. */
+val glibcStrict: Boolean = (findProperty("claudia.glibcStrict") as String?) == "true"
+
+/** glibc-Bedarf der gebündelten Programme und Bibliotheken unter [root] gegen [maxGlibc] prüfen. */
+fun checkGlibc(root: File) {
+    // Symlinks auslassen: usr/bin/claudia zeigt absolut nach /opt und träfe die auf dem Build-Rechner installierte Version
+    val need = root.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && (it.name.endsWith(".so") || it.parentFile.name == "bin" || it.name == "jspawnhelper") }.flatMap { f ->
+        runCatching { ProcessBuilder("objdump", "-T", f.path).redirectErrorStream(true).start().inputStream.bufferedReader().readText() }
+            .getOrDefault("").let { Regex("""GLIBC_(\d+)\.(\d+)""").findAll(it).map { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() to f } }
+    }.maxByOrNull { (v, _) -> v.first * 1000 + v.second }
+    val (mj, mn) = maxGlibc.split('.').map(String::toInt)
+    val problem = when {
+        need == null -> "glibc-Bedarf nicht prüfbar (objdump aus binutils fehlt?)"
+        need.first.first * 1000 + need.first.second > mj * 1000 + mn ->
+            "${need.second.relativeTo(root)} verlangt glibc ${need.first.first}.${need.first.second} – auf Linux Mint 20/21 " +
+                "(glibc 2.31/2.35) startet CLAUDiA damit nicht. Portables JDK über claudia.jdk angeben (siehe build.gradle.kts)."
+        else -> null
+    }
+    if (problem == null) println("glibc-Bedarf von ${root.name}: höchstens ${need?.first?.first}.${need?.first?.second} (Ziel ≤ $maxGlibc)")
+    else if (glibcStrict) throw GradleException(problem)
+    else logger.warn("WARNUNG: $problem")
+}
+
 group = "app.claudia"
 version = appVersion
 
@@ -148,6 +172,11 @@ compose.desktop {
     }
 }
 
+// Compose zählt javaHome nicht zu den Eingaben: ohne das bliebe nach einem JDK-Wechsel die alte Laufzeit im Paket
+tasks.matching { it.name in setOf("checkRuntime", "createRuntimeImage", "createDistributable", "packageDeb") }.configureEach {
+    inputs.property("packagingJdk", packagingJdk ?: System.getProperty("java.home"))
+}
+
 /** jpackage erzeugt claudia_<version>-1_amd64.deb → claudia_<version>_amd64.deb */
 val renameDeb by tasks.registering {
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
@@ -244,16 +273,7 @@ val finishDeb by tasks.registering {
         control.writeText(control.readText().replace(Regex("""(?m)^Installed-Size: \d+"""), "Installed-Size: $kib")
             .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends): .*\n"""), "").trimEnd() + "\nDepends: ${if (cloneName == null) debDepends else cloneDepends}\n")
 
-        // glibc-Bedarf der gebündelten Bibliotheken prüfen: höher als [maxGlibc] → startet auf älteren Distributionen nicht
-        val need = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".so") || it.parentFile.name == "bin") }.flatMap { f ->
-            runCatching { ProcessBuilder("objdump", "-T", f.path).redirectErrorStream(true).start().inputStream.bufferedReader().readText() }
-                .getOrDefault("").let { Regex("""GLIBC_(\d+)\.(\d+)""").findAll(it).map { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() to f } }
-        }.maxByOrNull { (v, _) -> v.first * 1000 + v.second }
-        val (mj, mn) = maxGlibc.split('.').map(String::toInt)
-        if (need != null && need.first.first * 1000 + need.first.second > mj * 1000 + mn)
-            logger.warn("WARNUNG: ${need.second.relativeTo(root)} verlangt glibc ${need.first.first}.${need.first.second} – auf Linux Mint 20/21 " +
-                "(glibc 2.31/2.35) startet CLAUDiA damit nicht. Portables JDK über claudia.jdk angeben (siehe build.gradle.kts).")
-        else println("glibc-Bedarf: höchstens ${need?.first?.let { "${it.first}.${it.second}" } ?: "–"} (Ziel ≤ $maxGlibc)")
+        checkGlibc(root)
 
         // Systempaket: nichts gruppen-/weltschreibbar (Staging entsteht mit der umask des Nutzers)
         sh("chmod", "-R", "go-w", root.path)
@@ -326,6 +346,7 @@ val cloneRuntime by tasks.registering {
     val src = layout.buildDirectory.dir("compose/tmp/main/runtime")
     val out = layout.buildDirectory.dir("clone-runtime")
     inputs.dir(src)
+    inputs.property("jdk", packagingJdk ?: System.getProperty("java.home"))
     outputs.dir(out)
     doLast {
         val modules = File(src.get().asFile, "release").readLines().firstOrNull { it.startsWith("MODULES=") }
@@ -426,6 +447,7 @@ val headlessDeb by tasks.registering {
     inputs.files(tasks.named("jar"), cloneRuntime, headlessLauncher)
     inputs.dir("packaging/headless")
     inputs.files("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md")
+    inputs.property("glibcStrict", glibcStrict)
     outputs.file(outFile)
     doLast {
         val root = layout.buildDirectory.dir("headless-deb/root").get().asFile.apply { deleteRecursively(); mkdirs() }
@@ -489,6 +511,7 @@ val headlessDeb by tasks.registering {
         root.walkTopDown().filter { !Files.isSymbolicLink(it.toPath()) }.forEach { f ->
             Files.setPosixFilePermissions(f.toPath(), if (f.isDirectory || f.canExecute()) rwx else rw)
         }
+        checkGlibc(root)                                       // dieselbe Laufzeit wie im .tar.gz
         val target = outFile.get().asFile.apply { parentFile.mkdirs(); delete() }
         val p = ProcessBuilder("dpkg-deb", "--root-owner-group", "-Zxz", "--build", root.path, target.path).redirectErrorStream(true).start()
         val log = p.inputStream.bufferedReader().readText()

@@ -221,12 +221,4 @@ class Release0927Test {
         assertFalse(mother.modelMenu.value)
         waitUntil(10_000) { clone.model.value?.key == keys[1] }
     }
-
-    @Test fun versionIs0927() {
-        assertEquals("0.9.27", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.27\""))
-        assertEquals("# CLAUDiA v0.9.27", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.27"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.27\""))
-    }
 }

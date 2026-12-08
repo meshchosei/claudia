@@ -45,11 +45,11 @@ class Release0919Test {
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } } }
 
     @Test fun versionIs0919() {
-        assertEquals("0.9.27", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.27\""))
-        assertEquals("# CLAUDiA v0.9.27", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.27"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.27\""))
+        assertEquals("0.9.28", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.28\""))
+        assertEquals("# CLAUDiA v0.9.28", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.28"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.28\""))
     }
 
     /** Claudia mit Stub-Modell; Peer-Verkehr über echtes HTTP (Mutter ↔ Klon), Modell-Erkennung über [discovery]. */

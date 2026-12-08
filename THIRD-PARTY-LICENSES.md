@@ -30,7 +30,7 @@ Nur zum Bauen und Testen, **nicht** in den Paketen: Gradle (Apache 2.0), Kotlin-
 
 | Komponente | Version | Lizenz |
 |---|---|---|
-| OpenJDK-Laufzeit (mit `jpackage` bzw. `jlink` aus dem Paket-JDK erzeugt) | 21.0.13 | GNU General Public License, Version 2, mit Classpath Exception (GPLv2+CE) |
+| OpenJDK-Laufzeit (mit `jpackage` bzw. `jlink` aus dem Paket-JDK erzeugt) | 21.0.13.1 (Eclipse Temurin) | GNU General Public License, Version 2, mit Classpath Exception (GPLv2+CE) |
 
 Die vollständigen Lizenz- und Hinweistexte der OpenJDK-Module liegen in jedem Paket unter **`runtime/legal/`** (Desktop: `/opt/claudia/lib/runtime/legal/`, Headless: `/opt/claudia-headless/runtime/legal/`). Der Quellcode von OpenJDK ist unter https://openjdk.org bzw. beim jeweiligen JDK-Anbieter verfügbar. Durch die Classpath Exception erstreckt sich die GPL nicht auf CLAUDiA, das die Laufzeit nur nutzt.
 

@@ -51,11 +51,11 @@ class Release0922Test {
     private val seeing = LlmModel(groq, "seeing-8b", vision = true)
 
     @Test fun versionIs0922() {
-        assertEquals("0.9.27", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.27\""))
-        assertEquals("# CLAUDiA v0.9.27", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.27"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.27\""))
+        assertEquals("0.9.28", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.28\""))
+        assertEquals("# CLAUDiA v0.9.28", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.28"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.28\""))
     }
 
     // ------------------------------------------------------------------ Klon-Admin: Modell-Menü

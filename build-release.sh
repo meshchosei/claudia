@@ -17,8 +17,19 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 . gradle/find-jdk.sh
 claudia_select_jdk || true
 echo "JDK: ${JAVA_HOME:-$(command -v java)}"
+# Laufzeit der Pakete: selbst gesetztes claudia.jdk, sonst portables Temurin 21 aus dem Cache (einmaliger Download)
+. gradle/portable-jdk.sh
+JDK_ARGS=()
+if PACKAGING_JDK="$(claudia_jdk_configured)"; then
+  echo "Paket-JDK (claudia.jdk selbst gesetzt): $PACKAGING_JDK"
+else
+  PACKAGING_JDK="$(claudia_portable_jdk)"
+  JDK_ARGS=("-Pclaudia.jdk=$PACKAGING_JDK")
+  echo "Paket-JDK (portabel): $PACKAGING_JDK"
+fi
 ./gradlew $OFFLINE test
-./gradlew $OFFLINE packageDeb headlessDeb headlessDist starterZip
+# glibcStrict: zu neue glibc bricht den Release-Bau ab
+./gradlew $OFFLINE "${JDK_ARGS[@]}" -Pclaudia.glibcStrict=true packageDeb headlessDeb headlessDist starterZip
 VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' build.gradle.kts)"
 rm -rf "$OUT"
 mkdir -p "$OUT"
