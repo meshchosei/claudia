@@ -28,6 +28,8 @@ object CloneAdmin {
     const val CONTROL = "clone_control"
     const val GET_MODELS = "clone_get_models"
     const val SET_MODEL = "clone_set_model"
+    /** Antwort-Check des aktiven Modells: winziger Prompt, ohne Ausweichen (seit 0.9.23). */
+    const val PING_MODEL = "clone_ping_model"
     const val SET_PROVIDER_KEY = "clone_set_provider_key"
     const val DELETE_PROVIDER_KEY = "clone_delete_provider_key"
     const val PROVIDER_STATUS = "clone_get_provider_status"

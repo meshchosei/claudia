@@ -1,9 +1,5 @@
 package app.claudia.ui
 
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
 import app.claudia.i18n.tr
-import app.claudia.llm.ExcludedModels
 import app.claudia.llm.LlmModel
 import app.claudia.peer.CloneAdmin
 import app.claudia.peer.CloneList
@@ -690,150 +685,61 @@ const val KEY_STATUS_ROW = "Anbieter-Status: "
 const val REFRESH_CLONE_MODELS = "Klon-Modelle neu laden"
 
 const val MODEL_ACTIVE = "Aktives Klon-Modell"
-const val MODEL_PICK = "Klon-Modell wählen"
-const val MODEL_FILTER = "Klon-Modelle filtern"
-const val CLONE_MODEL_MENU = "Klon-Modell-Liste"
-const val MODEL_MENU_BOX = "Klon-Modell-Menü"
-const val CLONE_MODEL_SCROLLBAR = "Klon-Modell-Scrollbalken"
-val CLONE_MENU_WIDTH = 640.dp
+const val CLONE_MODEL_CHECK = "Antwort-Check des Klon-Modells"
+/** Hinweis unter der Textanzeige: gewählt wird das Modell in der Hauptauswahl oben. */
+const val SWITCH_VIA_MAIN = "Das Modell wird über die Hauptauswahl oben ausgewählt."
 /** Hinweise an ausgegrauten Einträgen. */
 const val NOT_ON_CLONE_LOCAL = "nur auf diesem Rechner – vom Klon nicht gemeldet"
 const val NOT_ON_CLONE = "vom Klon nicht gemeldet"
 
-/** Lokale Anbieter (auch für ältere Klone ohne `local`-Feld am Namen erkannt). */
-private fun isLocalModel(m: JSONObject): Boolean = if (m.has("local")) m.optBoolean("local") else
-    m.optString("provider").let { p -> listOf("Ollama", "LM Studio", "llama.cpp", "lokal", "CLI").any { p.contains(it, ignoreCase = true) } }
-
-/** Feld an Menü-Einträgen: `false` = auf dem Klon nicht gemeldet (nur auf der Mutter bekannt). */
-private const val AVAILABLE = "available"
-private fun isAvailable(m: JSONObject) = m.optBoolean(AVAILABLE, true)
-
 /**
- * Einträge des Klon-Menüs: alle vom Klon gemeldeten Modelle (wählbar) plus die Modelle der Mutter, die der Klon nicht
- * meldet (ausgegraut). Als gemeldet gilt derselbe Schlüssel oder dieselbe ID beim gleichnamigen Anbieter.
+ * Lässt sich [m] auf dem Klon nutzen? Nur was der Klon selbst meldet (gleicher Schlüssel oder gleiche ID beim gleichnamigen
+ * Anbieter) – und nie lokale Server oder CLI-Programme dieser CLAUDiA. Alles andere steht im Modell-Menü oben ausgegraut.
  */
-fun cloneMenuModels(reported: List<JSONObject>, mother: List<LlmModel>): List<JSONObject> {
-    val keys = reported.map { it.optString("key") }.toSet()
-    val names = reported.map { it.optString("provider").lowercase() to it.optString("id") }.toSet()
-    val missing = mother.filter { it.key !in keys && (it.provider.label.lowercase() to it.id) !in names }.map { m ->
-        JSONObject().put("key", m.key).put("id", m.id).put("provider", m.provider.label).put("vision", m.vision)
-            .put("cli", m.cli).put("local", m.local).put(AVAILABLE, false)
-    }
-    return (reported + missing).distinctBy { it.optString("key") }
+fun cloneUsable(m: LlmModel, reported: List<JSONObject>): Boolean {
+    if (m.local || m.cli) return false
+    return reported.any { it.optString("key") == m.key || (it.optString("provider").equals(m.provider.label, true) && it.optString("id") == m.id) }
 }
 
-/**
- * Klon-Modelle wie oben im Hauptfenster: nach Anbieter gruppiert (Anbieter mit wählbaren Modellen zuerst, darunter lokale
- * vor den übrigen, sonst A–Z), innerhalb jeder Gruppe wählbare vor ausgegrauten und A–Z; [query] filtert nach Modell- oder
- * Anbietername. Nichts geht verloren: ohne Filter enthalten die Gruppen zusammen genau alle Modelle.
- */
-fun cloneModelGroups(models: List<JSONObject>, query: String = ""): List<Pair<String, List<JSONObject>>> {
-    val q = query.trim().lowercase()
-    return models.filter { q.isEmpty() || modelMatches(it.optString("id"), it.optString("provider"), q) }
-        .groupBy { it.optString("provider").ifBlank { "?" } }
-        .toList()
-        .sortedWith(compareBy<Pair<String, List<JSONObject>>>({ (_, l) -> if (l.any(::isAvailable)) 0 else 1 },
-            { (_, l) -> if (l.any(::isLocalModel)) 0 else 1 }, { it.first.lowercase() }))
-        .map { (p, l) -> p to l.sortedWith(compareBy<JSONObject> { !isAvailable(it) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.optString("id") }) }
-}
+/** Kurzer Grund, warum ein Modell auf dem Klon nicht wählbar ist. */
+fun cloneHint(m: LlmModel): String = tr(if (m.local || m.cli) NOT_ON_CLONE_LOCAL else NOT_ON_CLONE)
 
 /**
- * Aktives LLM des Klons als eine kompakte 40-dp-Auswahlzeile wie oben im Hauptfenster (Modell · Anbieter ▾). Ein Klick
- * öffnet direkt darunter die Liste (steht beim Öffnen auf dem aktiven Modell); ein wählbarer Eintrag wird sofort per
- * `clone_set_model` auf dem Klon übernommen. Rechts nur dezent die Anzahl der Klon-Modelle.
+ * Aktives LLM des Klons als ruhige Textanzeige: Modell, Anbieter, Fähigkeiten (Vision, Tools, Kontext …) und der automatische
+ * Antwort-Check („✓ antwortet“ bzw. die kurze Fehlermeldung). Gewählt wird das Modell über die Hauptauswahl oben – dort
+ * steuert die Auswahl, solange dieses Overlay offen ist, das LLM des Klons.
  */
 @Composable
 private fun ModelSection(app: Claudia, p: Peer) {
     val b = LocalBauhaus.current
-    val scope = rememberCoroutineScope()
-    var data by remember(p.id) { mutableStateOf<JSONObject?>(null) }
-    var err by remember(p.id) { mutableStateOf<String?>(null) }
-    var open by remember { mutableStateOf(false) }
-    var switching by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var reload by remember { mutableStateOf(0) }
-    val mother by app.models.collectAsState()
-    val excluded by app.excluded.collectAsState()
-    LaunchedEffect(p.id, reload) {
-        runCatching { app.cloneCall(p.id, CloneAdmin.GET_MODELS) }.onSuccess { data = it; err = null }.onFailure { err = it.message }
-    }
+    val cl by app.cloneLlm.collectAsState()
+    val c = cl?.takeIf { it.peerId == p.id }
     AdminBlock(tr("AKTIVES LLM"), b.blue) {
-        err?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.semantics { contentDescription = "Modell-Fehler" }); return@AdminBlock }
-        val d = data ?: run { Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return@AdminBlock }
-        val active = d.optJSONObject("active")
-        val activeKey = active?.optString("key")
-        val models = remember(d) { d.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList() }
-        val entries = remember(models, mother, excluded) { cloneMenuModels(models, ExcludedModels.filter(mother, excluded)) }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        var below by remember { mutableStateOf(320.dp) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Auswahlzeile + Menü in eigenem Anker-Container (Menü klappt direkt darunter auf, Höhe = Platz bis zum Fensterrand)
-            Box(Modifier.wrapContentSize(Alignment.TopStart).semantics { contentDescription = MODEL_ACTIVE }.onGloballyPositioned { c ->
-                below = with(density) { (c.findRootCoordinates().size.height - c.boundsInRoot().bottom).toDp() } - 64.dp
-            }) {
-                Row(Modifier.widthIn(min = 340.dp, max = 520.dp).height(FIELD_HEIGHT).background(MaterialTheme.colorScheme.surface).border(1.dp, b.line, CALM_SHAPE)
-                    .semantics(mergeDescendants = true) { contentDescription = MODEL_PICK }
-                    .clickable(enabled = entries.isNotEmpty() && switching == null) { open = true }.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(10.dp))
-                    Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    active?.let { Text("  ·  " + tr(it.optString("provider")), fontSize = 12.sp, color = b.muted, maxLines = 1) }
-                    Spacer(Modifier.weight(1f))
-                    Text(if (switching != null) tr("wechsle …") else "▾", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                }
-                androidx.compose.material3.DropdownMenu(open, { open = false; query = "" }) {
-                    // wie oben im Hauptfenster: Suchfeld, feste Höchsthöhe mit Scrollbalken, nur sichtbare Zeilen werden
-                    // aufgebaut; beim Öffnen steht das aktive Modell im Blick
-                    val groups = cloneModelGroups(entries, query)
-                    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-                    LaunchedEffect(Unit) {
-                        // Zeilennummer des aktiven Modells (je Gruppe eine Überschrift davor)
-                        val at = groups.flatMap { (_, l) -> listOf<String?>(null) + l.map { it.optString("key") } }.indexOf(activeKey)
-                        if (at > 0) list.scrollToItem(at - 1)
-                    }
-                    val maxH = minOf(MODEL_MENU_MAX_HEIGHT, (below - 56.dp - MODEL_SEARCH_HEIGHT).coerceAtLeast(140.dp))
-                    ModelMenuViewport(list, CLONE_MODEL_MENU, CLONE_MODEL_SCROLLBAR, Modifier.semantics { contentDescription = MODEL_MENU_BOX },
-                        width = CLONE_MENU_WIDTH, height = maxH) {
-                        groups.forEachIndexed { gi, (title, rows) ->
-                            item(key = "g-$title") { GroupHeader(tr(title) + "  ·  " + rows.size, groupAccent(gi, b)) }
-                            items(rows.size, key = { rows[it].optString("key") }) { i ->
-                                val m = rows[i]
-                                val k = m.optString("key"); val isActive = k == activeKey; val usable = isAvailable(m)
-                                val grey = b.muted.copy(alpha = 0.6f)
-                                androidx.compose.material3.DropdownMenuItem(
-                                    enabled = usable,
-                                    text = {
-                                        Column {
-                                            Text(m.optString("id") + (if (m.optBoolean("vision")) " · Vision" else ""), fontSize = 13.sp,
-                                                color = if (usable) Color.Unspecified else grey,
-                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal, softWrap = true)
-                                            if (!usable) Text(tr(if (isLocalModel(m) || m.optBoolean("cli")) NOT_ON_CLONE_LOCAL else NOT_ON_CLONE),
-                                                fontSize = 11.sp, color = grey)
-                                        }
-                                    },
-                                    onClick = {
-                                        open = false; query = ""
-                                        if (isActive) return@DropdownMenuItem
-                                        switching = k
-                                        scope.launch {
-                                            msg = runCatching { app.cloneCall(p.id, CloneAdmin.SET_MODEL, JSONObject().put("model", k)) }
-                                                .fold({ tr("✓ Aktives Modell: {0}", it.optJSONObject("active")?.optString("id").orEmpty()) to true }, { ("✕ " + it.message) to false })
-                                            switching = null; reload++
-                                        }
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = MODEL_PICK + ": " + k })
-                            }
-                        }
-                        if (groups.isEmpty()) item(key = "none") { Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
-                    }
-                    // unten: kompaktes 40-dp-Suchfeld wie im Hauptfenster
-                    ModelSearchField(query, { query = it }, MODEL_FILTER)
-                }
+        if (c == null || !c.loaded) Text(tr("Lade …"), fontSize = 12.sp, color = b.muted)
+        else {
+            val active = c.active
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp).semantics { contentDescription = MODEL_ACTIVE }) {
+                Box(Modifier.size(10.dp).background(if (active != null) b.green else b.muted)); Spacer(Modifier.width(10.dp))
+                Text(active?.optString("id") ?: tr("kein Modell aktiv"), fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(tr("{0} Modelle", models.size), fontSize = 11.sp, color = b.muted)
+            if (active != null) {
+                val local = active.optBoolean("local"); val cli = active.optBoolean("cli")
+                KeyValue(tr("Anbieter"), active.optString("provider") + (if (local) " · " + tr("lokal") else if (cli) " · " + tr("CLI") else ""))
+                val caps = active.optJSONArray("badges")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().toMutableList()
+                if (!local && !cli && "Tools" !in caps) caps += tr("ohne Werkzeuge")
+                KeyValue(tr("Fähigkeiten"), caps.joinToString(" · ").ifBlank { "–" })
+                val ck = c.check
+                val (checkText, checkColor) = when {
+                    ck == null -> tr("Prüfe …") to b.muted
+                    ck.optBoolean("ok") -> tr("✓ antwortet") + " · " + "%.1f s".format(ck.optLong("ms") / 1000.0) to b.green
+                    else -> "✕ " + ck.optString("error").ifBlank { tr("keine Antwort") } to b.red
+                }
+                Text(checkText, fontSize = 12.sp, color = checkColor, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = CLONE_MODEL_CHECK })
+            }
+            c.error?.let { Text(it, fontSize = 12.sp, color = b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Modell-Fehler" }) }
+            Text(tr(SWITCH_VIA_MAIN), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
+            Text(tr("{0} Modelle auf dem Klon", c.models.size), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 2.dp))
         }
-        msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Modell-Meldung" }) }
-        ProviderKeyForm(app, p) { reload++ }
+        ProviderKeyForm(app, p) { app.reloadCloneLlm() }
     }
 }

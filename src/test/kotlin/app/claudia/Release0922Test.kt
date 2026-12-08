@@ -29,19 +29,6 @@ import app.claudia.peer.CloneList
 import app.claudia.peer.RemoteInstance
 import app.claudia.peer.SecureClone
 import app.claudia.ui.ADMIN_TAB
-import app.claudia.ui.CLONE_MODEL_MENU
-import app.claudia.ui.CLONE_MODEL_SCROLLBAR
-import app.claudia.ui.ClaudiaApp
-import app.claudia.ui.ClaudiaTheme
-import app.claudia.ui.MODEL_ACTIVE
-import app.claudia.ui.MODEL_FILTER
-import app.claudia.ui.MODEL_MENU_BOX
-import app.claudia.ui.MODEL_MENU_MAX_HEIGHT
-import app.claudia.ui.MODEL_PICK
-import app.claudia.ui.NOT_ON_CLONE
-import app.claudia.ui.NOT_ON_CLONE_LOCAL
-import app.claudia.ui.cloneMenuModels
-import app.claudia.ui.cloneModelGroups
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,7 +40,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** v0.9.22: Begrenztes Modell-Menü im Klon-Admin; Bildanhänge richten sich nach dem Router-Stufen-Modell. */
+/** v0.9.23: Begrenztes Modell-Menü im Klon-Admin; Bildanhänge richten sich nach dem Router-Stufen-Modell. */
 class Release0922Test {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -64,11 +51,11 @@ class Release0922Test {
     private val seeing = LlmModel(groq, "seeing-8b", vision = true)
 
     @Test fun versionIs0922() {
-        assertEquals("0.9.22", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.22\""))
-        assertEquals("# CLAUDiA v0.9.22", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.22"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.22\""))
+        assertEquals("0.9.23", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.23\""))
+        assertEquals("# CLAUDiA v0.9.23", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.23"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.23\""))
     }
 
     // ------------------------------------------------------------------ Klon-Admin: Modell-Menü
@@ -76,58 +63,6 @@ class Release0922Test {
     private fun setModels(app: Claudia, models: List<LlmModel>) {
         val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (field.get(app) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = models
-    }
-
-    @Test fun mothersModelsAreOnlyAvailableWhenTheCloneReportsThem() {
-        val ollama = LlmModel(Provider.OLLAMA, "shared:7b")
-        val reported = listOf(JSONObject().put("key", ollama.key).put("id", ollama.id).put("provider", ollama.provider.label).put("local", true),
-            // gleicher Anbietername, anderer Slug (eigener Endpunkt) → derselbe Eintrag
-            JSONObject().put("key", "custom-2:m").put("id", "m").put("provider", "Mein Server"))
-        val mine = LlmModel(Provider("custom-1", "Mein Server", "https://x.example/v1"), "m")
-        val local = LlmModel(Provider.FREELLMAPI, "auto")
-        val all = cloneMenuModels(reported, listOf(ollama, mine, local, blind))
-        assertEquals(listOf(ollama.key, "custom-2:m", local.key, blind.key), all.map { it.getString("key") })
-        assertEquals(listOf(true, true, false, false), all.map { it.optBoolean("available", true) })
-        // Anbieter mit wählbaren Modellen stehen oben
-        assertEquals(listOf("Ollama (lokal)", "Mein Server", local.provider.label, "Groq"), cloneModelGroups(all).map { it.first })
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test fun cloneMenuStaysBoundedWithHundredsOfModelsAndGreysOutUnreportedOnes() = runDesktopComposeUiTest(width = 1360, height = 860) {
-        val tags = HttpResult(200, """{"models":[""" + (1..850).joinToString(",") { """{"name":"modell-%03d:7b"}""".format(it) } + "]}")
-        val token = "cd".repeat(32)
-        val clone = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(), lock = SecureLock(token),
-            discovery = { LlmDiscovery(FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to tags)), tmp.newFolder(), env = emptyMap()) }).also { apps += it }
-        runBlocking { clone.discoverModels() }; assertTrue(clone.startServer())
-        val ctrl = Claudia(Config(tmp.newFolder()), JdkHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
-            motherLock = app.claudia.peer.MotherLock(File(tmp.newFolder(), "m.lock")),
-            discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }).also { apps += it }
-        val cli = LlmModel(Provider("CLI", "Probe CLI", "/usr/bin/probe", cli = app.claudia.llm.CliSpec(listOf("/usr/bin/probe"))), "probe-cli")
-        val gateway = LlmModel(Provider.FREELLMAPI, "gateway-auto")
-        setModels(ctrl, listOf(blind, cli, gateway))
-        ctrl.secureClones.add(SecureClone("x", token, 0, "amd64", clone.server.actualPort))
-        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, token, "claudia-clone-x (SSH-Tunnel)"))
-        runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
-        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
-        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
-        waitUntil(10_000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
-        onNodeWithText("850 Modelle", useUnmergedTree = true).assertExists()
-        onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
-        val box = onNodeWithContentDescription(MODEL_MENU_BOX).getBoundsInRoot()
-        assertTrue("Höhe $box", box.bottom - box.top <= MODEL_MENU_MAX_HEIGHT + 1.dp && box.bottom <= 860.dp)
-        onNodeWithContentDescription(CLONE_MODEL_SCROLLBAR).assertExists()
-        // bis ans Ende scrollbar
-        val last = clone.models.value.maxBy { it.id }
-        onNodeWithContentDescription(CLONE_MODEL_MENU).performScrollToNode(hasContentDescription("$MODEL_PICK: ${last.key}"))
-        onNodeWithContentDescription("$MODEL_PICK: ${last.key}").assertIsEnabled()
-        // Modelle, die nur die Mutter kennt: sichtbar, aber ausgegraut
-        listOf(blind to NOT_ON_CLONE, cli to NOT_ON_CLONE_LOCAL, gateway to NOT_ON_CLONE_LOCAL).forEach { (m, hint) ->
-            onNodeWithContentDescription(MODEL_FILTER).performTextInput(m.id); waitForIdle()
-            onNodeWithContentDescription("$MODEL_PICK: ${m.key}").assertIsNotEnabled()
-            onNodeWithText(hint, useUnmergedTree = true).assertExists()
-            onNodeWithContentDescription(MODEL_FILTER).performTextClearance(); waitForIdle()
-        }
     }
 
     // ------------------------------------------------------------------ Bildanhänge im Lokal-Router
@@ -188,6 +123,7 @@ class Release0922Test {
         // erste Anfrage mit Bild, Eskalation ohne – auch wenn die Ausweichlogik dazwischen weitere Versuche macht
         assertEquals(seeing.id to true, sent.first())
         assertEquals(blind.id to false, sent.last())
-        assertEquals(1, notes(app).size)
+        // genau ein Bild-Hinweis: vom Router („Bilder nicht übertragen“) oder vom Ausweichen („Bildanhänge entfernt“, 0.9.23)
+        assertEquals(1, app.history.events.value.count { it.text.startsWith("Bilder nicht übertragen") || it.text.startsWith("Bildanhänge entfernt") })
     }
 }

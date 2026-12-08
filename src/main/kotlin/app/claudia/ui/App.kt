@@ -563,13 +563,20 @@ private fun TopBar(app: Claudia) {
     // Kopfzeile: bei aktivem Lokal-Router das Router-Ziel statt des (alten) Einzelmodells des Tabs
     val shown = if (routerOn) routed ?: app.routerTarget(slots, models) ?: model else model
     val favorites by app.favorites.collectAsState()
+    // Klon-Modus: solange das Admin-Overlay zu einem verbundenen Klon offen ist, wählt diese Auswahl das LLM des Klons
+    val admin by app.admin.collectAsState()
+    val clone by app.cloneLlm.collectAsState()
+    val cloneMode = clone?.takeIf { admin != null }
+    val cloneKey = cloneMode?.active?.optString("key")
+    // Modell, auf dem das Menü beim Öffnen steht (aktiv: des Klons im Klon-Modus, sonst das des Tabs)
+    val focusKey = if (cloneMode != null) cloneKey else model?.key
+    val cloneText = cloneMode?.let { c ->
+        val head = tr("Klon {0}", admin?.name.orEmpty()) + "  →  "
+        c.active?.let { head + it.optString("id") + "  ·  " + tr(it.optString("provider")) } ?: head + tr(if (c.loaded) "kein Modell aktiv" else "Lade …")
+    }
     // Modell-Zeile, an der gerade die Lesezeichen-Schalter (★ · 1 · 2 · 3) offen sind
     var editKey by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    val menuScroll = rememberScrollState()
-    // Koordinaten des aktiven Eintrags und des Menü-Sichtfensters → beim Öffnen dorthin scrollen
-    var selectedCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-    var viewportCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = TOP_BAR }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -585,9 +592,10 @@ private fun TopBar(app: Claudia) {
         Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { app.setModelMenu(true) }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(when { shown == null -> b.muted; shown.local -> b.green; shown.free -> b.yellow; else -> b.blue }))
+                Box(Modifier.size(10.dp).background(when { cloneMode != null -> if (cloneKey != null) b.green else b.muted; shown == null -> b.muted
+                    shown.local -> b.green; shown.free -> b.yellow; else -> b.blue }))
                 Spacer(Modifier.width(10.dp))
-                Text(shown?.let { (if (routerOn) tr("Lokal-Router") + " → " else "") + "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
+                Text(cloneText ?: shown?.let { (if (routerOn) tr("Lokal-Router") + " → " else "") + "${it.id}  ·  ${tr(it.provider.label)}${when { it.local -> ""; it.anonymous -> tr(" · anonym"); it.free -> tr(" · kostenlos"); else -> "" }}" +
                     it.badges.takeIf { b -> b.isNotEmpty() }?.joinToString(" · ", prefix = "  ·  ").orEmpty() }
                     ?: if (discovering) tr("Suche Modelle …") else tr("Kein Modell gefunden – Ollama/LM Studio starten oder einen Key eintragen"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -595,18 +603,17 @@ private fun TopBar(app: Claudia) {
             }
             DropdownMenu(open, { app.setModelMenu(false); query = ""; editKey = null }, modifier = Modifier.widthIn(min = MODEL_MENU_MIN_WIDTH, max = MODEL_MENU_MAX_WIDTH)) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
-              // Position bleibt über das Schließen hinaus erhalten, beim Öffnen steht das aktive Modell im Blick
-              LaunchedEffect(Unit) {
-                  kotlinx.coroutines.delay(30)
-                  val item = selectedCoords?.takeIf { it.isAttached }; val view = viewportCoords?.takeIf { it.isAttached }
-                  if (item != null && view != null) {
-                      val inContent = item.localPositionOf(view, androidx.compose.ui.geometry.Offset.Zero).let { -it.y }.toInt() + menuScroll.value
-                      menuScroll.scrollTo((inContent - MENU_SCROLL_MARGIN_PX).coerceIn(0, menuScroll.maxValue))
-                  }
-              }
+              // beim Öffnen steht das aktive Modell im Blick (wie im Klon-Menü: Zeilennummer in der Liste ermitteln)
+              // Im Klon-Modus ohne Stufen-Gruppe (die gehört zum Tab); Favoriten bleiben
+              val groups = ModelGroups(filterModels(models, query), down, excluded, first = focusKey, slots = if (cloneMode != null) emptyMap() else slots, favorites = favorites)
               val lazyMenuState = androidx.compose.foundation.lazy.rememberLazyListState()
-              ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR, Modifier.onGloballyPositioned { viewportCoords = it }) {
-                val groups = ModelGroups(filterModels(models, query), down, excluded, first = model?.key, slots = slots, favorites = favorites)
+              LaunchedEffect(Unit) {
+                  // je Gruppe eine Überschrift davor – dieselbe Zählung wie die Zeilen unten
+                  val flat = groups.flatMap { (_, l) -> listOf<String?>(null) + l.map { it.key } }
+                  val at = focusKey?.let { flat.indexOf(it) } ?: -1
+                  if (at > 0) lazyMenuState.scrollToItem(at - 1)
+              }
+              ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR) {
                 groups.forEachIndexed { gi, (title, list) ->
                     item(key = "g-$gi-$title") {
                         GroupHeader(tr(title), groupAccent(gi, b), trailing = if (title == ROUTER_GROUP && slots.isNotEmpty()) ({
@@ -623,9 +630,15 @@ private fun TopBar(app: Claudia) {
                     }
                     items(list.size, key = { idx -> "$title-${list[idx].key}" }) { idx ->
                         val m = list[idx]
-                        ModelMenuRow(m, selected = m.key == model?.key && !routerOn, isDown = m.key in down, editing = editKey == m.key,
+                        // Klon-Modus: nur was der Klon meldet ist wählbar, der Rest steht ausgegraut mit Hinweis darunter
+                        val usable = cloneMode == null || cloneUsable(m, cloneMode.models)
+                        ModelMenuRow(m, selected = if (cloneMode != null) m.key == cloneKey else m.key == model?.key && !routerOn, isDown = m.key in down, editing = editKey == m.key,
                             favorite = m.key in favorites, mySlots = RouterSlot.entries.filter { slots[it] == m.key },
-                            onPick = { editKey = null; app.setRouterEnabled(false); app.selectModel(m); app.setModelMenu(false); query = "" },
+                            hint = if (usable) null else cloneHint(m),
+                            onPick = {
+                                if (cloneMode == null) { editKey = null; app.setRouterEnabled(false); app.selectModel(m); app.setModelMenu(false); query = "" }
+                                else if (usable) { editKey = null; app.setCloneModel(m); app.setModelMenu(false); query = "" }
+                            },
                             onEdit = { editKey = if (editKey == m.key) null else m.key },
                             onFavorite = { app.toggleFavorite(m.key) }, onSlot = { s -> app.toggleRouterSlot(s, m.key) })
                     }
@@ -698,7 +711,7 @@ fun slotTip(s: RouterSlot): String = when (s) { RouterSlot.GENERAL -> "1 = Allta
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ModelMenuRow(m: LlmModel, selected: Boolean, isDown: Boolean, editing: Boolean, favorite: Boolean, mySlots: List<RouterSlot>,
-                         onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
+                         hint: String? = null, onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
     val b = LocalBauhaus.current
     val base = androidx.compose.ui.platform.LocalViewConfiguration.current
     val slow = remember(base) { object : androidx.compose.ui.platform.ViewConfiguration by base { override val longPressTimeoutMillis = MODEL_LONG_PRESS_MS } }
@@ -708,10 +721,12 @@ private fun ModelMenuRow(m: LlmModel, selected: Boolean, isDown: Boolean, editin
             .onClick(matcher = androidx.compose.foundation.PointerMatcher.mouse(androidx.compose.ui.input.pointer.PointerButton.Secondary), onClick = onEdit)
             .combinedClickable(onClick = onPick, onLongClick = onEdit)
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key }) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key; if (hint != null) disabled() }) {
                 Text(if (isDown) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     color = if (isDown) b.muted else Color.Unspecified, softWrap = true, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp))
                 ModelInfoRow(m)
+                // ausgegraut (Klon-Modus): dezenter Grund statt Auswahl
+                hint?.let { Text(it, fontSize = 11.sp, color = b.muted) }
             }
             if (editing) {
                 Row(Modifier.padding(start = 6.dp).semantics { contentDescription = MODEL_BOOKMARKS + m.key },
@@ -807,7 +822,6 @@ const val SCHEDULE_BUTTON = "Zeitplan öffnen"
 /** Kennungen der Kopfleiste (Tests, Barrierefreiheit). */
 const val TOP_BAR = "Kopfleiste"
 const val MODEL_FIELD = "Modell-Auswahl"
-const val MENU_SCROLL_MARGIN_PX = 60
 const val MODEL_ITEM = "Modell-Eintrag "
 const val TOP_BAR_ACCENT = "Kopfleisten-Akzentlinie"
 val TOP_BAR_LINE = 2.dp

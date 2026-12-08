@@ -1,5 +1,6 @@
 package app.claudia.llm
 
+import app.claudia.agent.Attachments
 import app.claudia.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,8 +46,13 @@ class FallbackChat(
 
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply {
         val first = sticky[model.key] ?: model
+        // Bildanhänge nie an ein Modell ohne Vision: je Anfrage höchstens ein Hinweis im Verlauf
+        var imagesNoted = false
+        fun forTarget(target: LlmModel): List<JSONObject> = forModel(target, messages).also { out ->
+            if (out !== messages && !imagesNoted) { imagesNoted = true; note(tr("Bildanhänge entfernt – {0} kann keine Bilder verarbeiten.", target.id)) }
+        }
         try {
-            return inner.complete(first, messages, tools)
+            return inner.complete(first, forTarget(first), tools)
         } catch (e: LlmException) {
             val wide = includeLocal()
             noteFailure(first, e)
@@ -71,7 +77,7 @@ class FallbackChat(
                     else -> tr("Fehler bei {0} – versuche {1}", failed.id, c.id)
                 })
                 try {
-                    val r = inner.complete(c, messages, tools)
+                    val r = inner.complete(c, forTarget(c), tools)
                     sticky[model.key] = c
                     note(tr("Weiter mit {0} (statt {1}).", c.id, model.id))
                     return r
@@ -82,7 +88,7 @@ class FallbackChat(
                 note(tr("Alle kostenlosen Modelle im Rate-Limit – warte {0} s und versuche {1} erneut.", s, m.id))
                 sleep(s * 1000)
                 try {
-                    val r = inner.complete(m, messages, tools)
+                    val r = inner.complete(m, forTarget(m), tools)
                     if (m.key != model.key) { sticky[model.key] = m; note(tr("Weiter mit {0} (statt {1}).", m.id, model.id)) }
                     return r
                 } catch (x: LlmException) { last = x }
@@ -94,6 +100,30 @@ class FallbackChat(
 
     companion object {
         private val PREFERRED = listOf(Regex("^openrouter/free"), Regex("^google/gemma.*:free$"), Regex("^nvidia/nemotron.*:free$"), Regex("^qwen/.*:free$"))
+
+        /**
+         * Nachrichten für das Ausweichmodell [target]: Bild-Teile (`image_url`) gehen nur an Modelle mit Vision. Sonst
+         * bleibt der Text, die Bilder werden durch den Hinweis aus [Attachments.noVisionNote] ersetzt.
+         */
+        fun forModel(target: LlmModel, messages: List<JSONObject>): List<JSONObject> {
+            if (target.vision || messages.none(::hasImages)) return messages
+            return messages.map { m ->
+                if (!hasImages(m)) return@map m
+                val parts = m.opt("content") as JSONArray
+                val texts = mutableListOf<String>()
+                var images = 0
+                for (i in 0 until parts.length()) {
+                    val p = parts.optJSONObject(i) ?: continue
+                    if (p.optString("type") == "image_url") images++ else p.optString("text").takeIf { it.isNotEmpty() }?.let { texts += it }
+                }
+                JSONObject(m.toString()).put("content", (texts + Attachments.noVisionNote(List(images) { "Bild ${it + 1}" }, target.id)).joinToString("\n\n"))
+            }
+        }
+
+        /** Enthält die Nachricht Bild-Teile (`image_url`)? */
+        private fun hasImages(m: JSONObject): Boolean = (m.opt("content") as? JSONArray)?.let { parts ->
+            (0 until parts.length()).any { parts.optJSONObject(it)?.optString("type") == "image_url" }
+        } == true
 
         private val RETRY = Regex("""(?i)retry (?:in|after) (\d+(?:\.\d+)?) ?s|"retry_after"\s*:\s*(\d+)""")
 

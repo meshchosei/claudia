@@ -8,7 +8,6 @@ import app.claudia.llm.ChatReply
 import app.claudia.llm.LlmDiscovery
 import app.claudia.llm.LlmModel
 import app.claudia.llm.Provider
-import app.claudia.ui.cloneModelGroups
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -95,24 +94,4 @@ class DelegationDisciplineTest {
         assertFalse(sys.contains("AUSFÜHRUNGSMODUS"))
     }
 
-    @Test fun cloneModelGroupsKeepEveryModelGroupedAndSorted() {
-        fun m(id: String, provider: String, local: Boolean? = null) = JSONObject().put("id", id).put("key", "$provider:$id").put("provider", provider)
-            .apply { if (local != null) put("local", local) }
-        val models = (1..60).map { m("modell-%02d".format(61 - it), "OpenRouter", false) } + (1..40).map { m("z-$it", "Groq", false) } +
-            listOf(m("Qwen", "Ollama (lokal)", true), m("alpha", "Ollama (lokal)", true), m("beta", "LM Studio")) +       // LM Studio ohne local-Feld (älterer Klon)
-            (1..30).map { m("x$it", "Kilo Code", false) } + listOf(m("eigen", "Eigener Endpunkt", false))
-        val g = cloneModelGroups(models)
-        // nichts geht verloren, nichts doppelt
-        assertEquals(models.size, g.sumOf { it.second.size })
-        assertEquals(models.map { it.optString("key") }.toSet(), g.flatMap { it.second }.map { it.optString("key") }.toSet())
-        // lokale Anbieter zuerst, dann Anbieter A–Z
-        assertEquals(listOf("LM Studio", "Ollama (lokal)", "Eigener Endpunkt", "Groq", "Kilo Code", "OpenRouter"), g.map { it.first })
-        // innerhalb jeder Gruppe A–Z (ohne Groß-/Kleinschreibung)
-        g.forEach { (_, l) -> val ids = l.map { it.optString("id") }; assertEquals(ids.sortedWith(String.CASE_INSENSITIVE_ORDER), ids) }
-        assertEquals(listOf("alpha", "Qwen"), g.first { it.first == "Ollama (lokal)" }.second.map { it.optString("id") })
-        // Filter nach Modell oder Anbieter
-        assertEquals(listOf("Groq"), cloneModelGroups(models, "groq").map { it.first })
-        assertEquals(listOf("modell-07"), cloneModelGroups(models, "MODELL-07").flatMap { it.second }.map { it.optString("id") })
-        assertTrue(cloneModelGroups(models, "gibtsnicht").isEmpty())
-    }
 }

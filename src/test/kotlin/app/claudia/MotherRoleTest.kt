@@ -47,7 +47,6 @@ import app.claudia.ui.HANDOVER_PICK
 import app.claudia.ui.HANDOVER_TRANSFER
 import app.claudia.ui.HandoverDialog
 import app.claudia.ui.MODEL_ACTIVE
-import app.claudia.ui.MODEL_PICK
 import app.claudia.ui.KEY_STATUS_ROW
 import app.claudia.ui.KEY_EDITOR
 import app.claudia.ui.KEY_FIELD
@@ -299,48 +298,6 @@ class MotherRoleTest {
         assertEquals(before, c.model.value!!.id)
     }
 
-    /** Viele Modelle (echter Klon nach „Klon-Modelle neu laden“): das Menü klappt trotzdem direkt unter dem Knopf auf. */
-    @OptIn(ExperimentalTestApi::class)
-    @Test fun modelMenuOpensRightBelowItsButtonEvenWithManyModels() = runDesktopComposeUiTest(width = 1360, height = 860) {
-        val many = HttpResult(200, """{"models":[""" + (1..120).joinToString(",") { """{"name":"modell-%03d:7b"}""".format(it) } + "]}")
-        val clone = securedCloneWithModels(many)
-        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
-        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
-        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
-        runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
-        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
-        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
-        waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
-        val field = onNodeWithContentDescription(MODEL_PICK).fetchSemanticsNode().boundsInWindow
-        assertEquals("kompakte 40-dp-Zeile", 40f, field.bottom - field.top, 1f)
-        onNodeWithText("120 Modelle", useUnmergedTree = true).assertExists()
-        onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
-        val active = clone.model.value!!
-        val item = onNodeWithContentDescription("$MODEL_PICK: ${active.key}").fetchSemanticsNode().boundsInWindow
-        // Menü direkt unter der Zeile, bündig, aktives Modell im Blick – nicht oben links im Fenster
-        assertTrue("Zeile $field, aktiv $item", item.top >= field.bottom - 1 && item.bottom <= 860)
-        assertTrue("Zeile $field, aktiv $item", kotlin.math.abs(item.left - field.left) <= 2)
-        // wie oben: Suchfeld, Gruppenkopf mit Anzahl, begrenzte Höhe mit sichtbarem Scrollbalken – nichts abgeschnitten
-        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).assertExists()
-        onNodeWithText("Ollama (lokal)  ·  120", substring = true, useUnmergedTree = true).assertExists()
-        onNodeWithContentDescription(app.claudia.ui.CLONE_MODEL_SCROLLBAR).assertExists()
-        val box = onNodeWithContentDescription(app.claudia.ui.MODEL_MENU_BOX).fetchSemanticsNode().boundsInWindow
-        assertTrue("Menü passt ins Fenster: $box", box.bottom <= 860 && box.bottom - box.top <= 420)
-        // nur sichtbare Zeilen werden aufgebaut
-        assertTrue(onAllNodes(androidx.compose.ui.test.hasContentDescription("$MODEL_PICK: ", substring = true)).fetchSemanticsNodes().size < 30)
-        // Filter grenzt ein
-        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).performTextInput("modell-11"); waitForIdle()
-        onNodeWithText("Ollama (lokal)  ·  10", substring = true, useUnmergedTree = true).assertExists()   // 110–119
-        onNodeWithContentDescription(app.claudia.ui.MODEL_FILTER).performTextClearance(); waitForIdle()
-        // anderes Modell (ganz unten) anklicken → sofort auf dem Klon aktiv
-        val other = clone.models.value.maxBy { it.id.lowercase() }
-        onNodeWithContentDescription(app.claudia.ui.CLONE_MODEL_MENU)
-            .performScrollToNode(androidx.compose.ui.test.hasContentDescription("$MODEL_PICK: ${other.key}"))
-        onNodeWithContentDescription("$MODEL_PICK: ${other.key}").performClick(); waitForIdle()
-        waitUntil(10_000) { clone.model.value?.key == other.key }
-    }
-
     /** Anbieter & Keys: nur die aufklappbare Liste – Zeile anklicken → 40-dp-Key-Feld mit Speichern/Löschen direkt darunter. */
     @OptIn(ExperimentalTestApi::class)
     @Test fun providerListExpandsKeyFieldUnderTheRow() = runDesktopComposeUiTest(width = 1360, height = 1000) {
@@ -525,28 +482,6 @@ class MotherRoleTest {
         waitUntil(20_000) { runCatching { onNodeWithText("✓ Keys übertragen: OpenRouter, Groq", substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
         // Keys erscheinen nie im Klartext in der Oberfläche
         onNodeWithText("gsk_", substring = true, useUnmergedTree = true).assertDoesNotExist()
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test fun controlTabShowsActiveModelAndSwitchesIt() = runDesktopComposeUiTest(width = 1360, height = 860) {
-        val clone = securedCloneWithModels()
-        val ctrl = gui(lock = MotherLock(File(tmp.newFolder(), "m.lock")))
-        ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
-        ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
-        runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
-        ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
-        onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
-        val active = clone.model.value!!
-        waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
-        onNodeWithText(active.id).assertExists()
-        val target = clone.models.value.first { it.id != active.id }
-        onNodeWithContentDescription(MODEL_PICK).performClick(); waitForIdle()
-        onNodeWithContentDescription("$MODEL_PICK: ${target.key}").performClick(); waitForIdle()
-        // Klick übernimmt sofort – kein extra „Modell wechseln“
-        onNodeWithText("Modell wechseln").assertDoesNotExist()
-        waitUntil(5000) { clone.model.value?.id == target.id }
-        waitUntil(5000) { runCatching { onNodeWithText("✓ Aktives Modell: ${target.id}").assertExists(); true }.getOrDefault(false) }
     }
 
     // ------------------------------------------------------------------ ältere Klon-Builds

@@ -53,6 +53,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -2177,6 +2179,63 @@ class Claudia(
     val admin: StateFlow<AdminTarget?> = _admin
     fun openAdmin(e: app.claudia.peer.CloneEntry) { _admin.value = AdminTarget(e.name, e.url) }
     fun closeAdmin() { _admin.value = null }
+
+    /**
+     * LLM des Klons im Admin-Overlay: aktives Modell ([active]), Ergebnis des Antwort-Checks ([check]: `ok`, `ms` bzw.
+     * `error`) und alle Modelle des Klons. Solange das Overlay zu einem verbundenen Klon offen ist, steuert die
+     * Hauptauswahl oben dieses Modell ([setCloneModel]); ohne Overlay bzw. Verbindung ist der Wert null.
+     */
+    data class CloneLlm(val peerId: String, val active: JSONObject? = null, val models: List<JSONObject> = emptyList(),
+        val check: JSONObject? = null, val loaded: Boolean = false, val error: String? = null)
+    private val _cloneLlm = MutableStateFlow<CloneLlm?>(null)
+    val cloneLlm: StateFlow<CloneLlm?> = _cloneLlm
+
+    init {
+        // Klon-LLM laden, sobald das Overlay offen und der Klon verbunden ist – und neu, wenn der Klon wechselt
+        scope.launch {
+            combine(_admin, peers.peers) { a, ps -> a?.let { t -> ps.firstOrNull { it.url == t.url }?.id } }
+                .distinctUntilChanged()
+                .collect { id ->
+                    // beim Wechsel sofort leer (kein Befehl landet am alten Klon), dann laden
+                    _cloneLlm.value = id?.let { CloneLlm(it) }
+                    if (id != null) loadCloneLlm(id)
+                }
+        }
+    }
+
+    /** Klon-LLM neu laden (z. B. nach Schlüsseländerungen auf dem Klon). */
+    fun reloadCloneLlm() { _cloneLlm.value?.let { c -> scope.launch { loadCloneLlm(c.peerId) } } }
+
+    /**
+     * Aktives Modell und Modelle des Klons holen; den Antwort-Check ([CloneLlm.check]) gibt es neu nur, wenn sich das
+     * aktive Modell geändert hat. [error] ist eine Fehlermeldung aus einem vorigen Schritt (z. B. fehlgeschlagener Wechsel).
+     */
+    private suspend fun loadCloneLlm(peerId: String, error: String? = null) {
+        val prev = _cloneLlm.value?.takeIf { it.peerId == peerId }
+        val r = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.GET_MODELS) }
+        val d = r.getOrNull()
+        val active = d?.optJSONObject("active")
+        val models = d?.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+        val keep = prev?.check?.takeIf { active != null && prev.active?.optString("key") == active.optString("key") }
+        _cloneLlm.value = CloneLlm(peerId, active, models, keep, loaded = true,
+            error = error ?: r.exceptionOrNull()?.let { "✕ " + (it.message ?: "") })
+        if (active == null || keep != null) return
+        val key = active.optString("key")
+        val check = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.PING_MODEL, timeoutMs = 60_000) }
+            .getOrElse { JSONObject().put("ok", false).put("error", if (outdated(it)) tr(OUTDATED_CLONE) else (it.message ?: "")) }
+        _cloneLlm.value = _cloneLlm.value?.takeIf { it.peerId == peerId && it.active?.optString("key") == key }?.copy(check = check)
+    }
+
+    /** Hauptauswahl im Klon-Modus: [m] als aktives Modell des Klons setzen (`clone_set_model`), danach neu laden. */
+    fun setCloneModel(m: LlmModel) {
+        val peerId = _cloneLlm.value?.peerId ?: return
+        scope.launch {
+            val failed = runCatching { cloneCall(peerId, app.claudia.peer.CloneAdmin.SET_MODEL, JSONObject().put("model", m.key).put("id", m.id)
+                .put("provider", m.provider.name).put("provider_label", m.provider.label)) }.exceptionOrNull()
+            if (failed == null) history.add(HistoryEvent.Kind.SYSTEM, tr("Klon {0}: Modell gewählt: {1}", peerId, m.id))
+            loadCloneLlm(peerId, failed?.let { "✕ " + (it.message ?: "") })
+        }
+    }
     /**
      * Anbieter-Keys dieser Mutter für die Übernahme auf einen Klon: Hugging Face, OpenRouter, Groq, Mistral (Konfiguration,
      * sonst Umgebungsvariable) und eigene Endpunkte (mit URL und Modell). Nur für [pushKeysToClone] – nie angezeigt.
@@ -2382,6 +2441,9 @@ class Claudia(
             JSONObject().put("active", m?.let { modelJson(it) } ?: JSONObject.NULL).put("models", JSONArray(_models.value.map { modelJson(it) }))
                 .put("discovering", _discovering.value)
         },
+        ServedTool(app.claudia.peer.CloneAdmin.PING_MODEL, "Prüft, ob das aktive Modell dieses Klons antwortet: ein winziger Prompt direkt an das Modell, ohne Ausweichen. " +
+            "Liefert ok, Antwortzeit (ms) oder den kurzen Fehler.",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { pingActiveModel() },
         ServedTool(app.claudia.peer.CloneAdmin.SET_MODEL, "Schaltet das aktive Modell dieses Klons live um (model = key oder id aus clone_get_models).",
             JSONObject().put("type", "object").put("properties", JSONObject().put("model", JSONObject().put("type", "string")))
                 .put("required", JSONArray(listOf("model"))), readOnly = false) { a ->
@@ -2410,6 +2472,27 @@ class Claudia(
 
     private fun modelJson(m: LlmModel): JSONObject = JSONObject().put("key", m.key).put("id", m.id).put("provider", m.provider.label)
         .put("vision", m.vision).put("cli", m.cli).put("local", m.local)
+        // Fähigkeiten wie im Modell-Menü (Tools, Coding, Reasoning, Vision, Kontext) – für die Textanzeige im Klon-Admin
+        .put("badges", JSONArray(m.badges))
+
+    /** Antwort-Check des aktiven Modells (`clone_ping_model`): winziger Prompt ohne Ausweichen; Fehler als Text statt Abbruch. */
+    private fun pingActiveModel(): JSONObject {
+        val m = current().model.value ?: return JSONObject().put("ok", false).put("error", tr("kein Modell aktiv"))
+        val timeoutMs = 30_000L
+        val start = System.currentTimeMillis()
+        return try {
+            val reply = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(timeoutMs + 2_000) {
+                    rawLlm.ask(m, listOf(JSONObject().put("role", "user").put("content", "Antworte nur mit OK.")), timeoutMs)
+                }
+            }
+            JSONObject().put("ok", true).put("model", m.id).put("ms", System.currentTimeMillis() - start)
+                .put("reply", reply.content.orEmpty().trim().take(40))
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("model", m.id).put("ms", System.currentTimeMillis() - start)
+                .put("error", (e.message ?: e.javaClass.simpleName).take(160))
+        }
+    }
 
     private fun baseTools(): List<ServedTool> = listOf(
         ServedTool("get_claudia_status", "Aktueller Zustand von CLAUDiA: aktives Modell, Arbeitsordner, Git-Stand der Repositories, verbundene MCP-Server, ob CLAUDiA gerade arbeitet.",
