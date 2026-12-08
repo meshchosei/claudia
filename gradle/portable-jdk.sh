@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # CLAUDiA: portables JDK für die Pakete (claudia.jdk). Eclipse Temurin ist gegen eine alte glibc gebaut, die gebündelte
 # Laufzeit startet damit auch auf Linux Mint 20/21, Ubuntu 20.04/22.04 und Debian 11+. Wird von ./build-release.sh
-# eingebunden (POSIX sh). Version, Adresse und Prüfsumme gehören zusammen und werden gemeinsam geändert.
+# und ./build-secure-clone.sh eingebunden (POSIX sh). Version, Adresse und Prüfsumme gehören zusammen und werden gemeinsam geändert.
 CLAUDIA_PORTABLE_JDK_VERSION="21.0.13.1+2"
 CLAUDIA_PORTABLE_JDK_URL="${CLAUDIA_PORTABLE_JDK_URL:-https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz}"
 CLAUDIA_PORTABLE_JDK_SHA256="${CLAUDIA_PORTABLE_JDK_SHA256:-bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e}"

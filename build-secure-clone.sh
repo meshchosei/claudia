@@ -21,6 +21,9 @@ Aufruf: ./build-secure-clone.sh --name <name> [--expires never|1h|24h|7d|30d|<n>
   --online    Gradle darf Abhängigkeiten laden (Standard: --offline)
   --dry-run   nur prüfen und den Plan zeigen, nichts bauen
 
+Java-Laufzeit (amd64): selbst gesetztes claudia.jdk (CLAUDIA_JDK oder gradle.properties), sonst portables Temurin 21 aus
+~/.cache/claudia-build/ (einmaliger Download, auch ohne --online). Verlangt sie mehr als glibc 2.31, bricht der Bau ab.
+
 Schlüssel: Umgebungsvariable CLONE_SECRET (32–128 Zeichen A–Z a–z 0–9 _ -), sonst neu erzeugt (64 Hex = 256 Bit).
 EOF
 }
@@ -83,6 +86,21 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 
+# Laufzeit im Paket (nur amd64, arm64 nutzt System-Java): selbst gesetztes claudia.jdk, sonst portables Temurin 21 aus
+# dem Cache – wie in ./build-release.sh. glibcStrict: zu neue glibc bricht den Bau ab.
+JDK_ARGS=()
+if [ "$ARCH" = amd64 ]; then
+  . "$SRC/gradle/portable-jdk.sh"
+  if PACKAGING_JDK="$(cd "$SRC" && claudia_jdk_configured)"; then
+    echo "Paket-JDK (claudia.jdk selbst gesetzt): $PACKAGING_JDK"
+    JDK_ARGS=(-Pclaudia.glibcStrict=true)
+  else
+    PACKAGING_JDK="$(claudia_portable_jdk)"
+    JDK_ARGS=("-Pclaudia.jdk=$PACKAGING_JDK" -Pclaudia.glibcStrict=true)
+    echo "Paket-JDK (portabel): $PACKAGING_JDK"
+  fi
+fi
+
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/claudia-clone.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 echo "Arbeitskopie: ${WORK}"
@@ -90,7 +108,7 @@ tar -C "$SRC" --exclude=./build --exclude=./.gradle --exclude=./.git --exclude=.
 
 echo "Baue ${PKG} (${ARCH}$( [ "$EXPIRES_AT" = 0 ] && echo ", unbegrenzt" || echo ", Ablauf $(date -d "@$(( EXPIRES_AT / 1000 ))" '+%Y-%m-%d %H:%M')" )) …"
 # Schlüssel über die Umgebung (nicht in der Prozessliste); Gradle liest ORG_GRADLE_PROJECT_* als Project-Property
-( cd "$WORK" && ORG_GRADLE_PROJECT_cloneSecret="$SECRET" ./gradlew $OFFLINE -q --console=plain \
+( cd "$WORK" && ORG_GRADLE_PROJECT_cloneSecret="$SECRET" ./gradlew $OFFLINE -q --console=plain "${JDK_ARGS[@]}" \
     -PcloneName="$NAME" -PcloneExpiresAt="$EXPIRES_AT" -PcloneStealth=true -PcloneArch="$ARCH" -PclonePort="$PORT" $TASKS )
 
 mkdir -p "$OUT"

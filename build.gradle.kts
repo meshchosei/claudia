@@ -13,14 +13,14 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.28"
+val appVersion = "0.9.29"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
  * (Linux Mint 20 / Ubuntu 20.04 / Debian 11, glibc 2.31) ein portables JDK angeben, das gegen eine alte glibc gebaut ist
  * (z. B. Eclipse Temurin 21, glibc 2.17): `claudia.jdk=/pfad/zum/jdk` in ~/.gradle/gradle.properties oder `-Pclaudia.jdk=…`
- * bzw. Umgebungsvariable CLAUDIA_JDK. build-release.sh setzt ohne eigene Angabe selbst ein portables JDK ein
- * (gradle/portable-jdk.sh).
+ * bzw. Umgebungsvariable CLAUDIA_JDK. build-release.sh und build-secure-clone.sh setzen ohne eigene Angabe selbst ein
+ * portables JDK ein (gradle/portable-jdk.sh).
  */
 val packagingJdk: String? = (findProperty("claudia.jdk") as String? ?: System.getenv("CLAUDIA_JDK"))?.takeIf { it.isNotBlank() }
 
@@ -35,7 +35,7 @@ val debDepends = "libc6 (>= 2.31), libx11-6, libxext6, libxrender1, libxtst6, li
 val cloneDepends = "libc6 (>= 2.31)"
 /** Höchste glibc-Version, die die gebündelten Bibliotheken verlangen dürfen (Mint 20 / Ubuntu 20.04: 2.31). */
 val maxGlibc = "2.31"
-/** `-Pclaudia.glibcStrict=true` (build-release.sh): zu hoher glibc-Bedarf ist ein Fehler statt einer Warnung. */
+/** `-Pclaudia.glibcStrict=true` (build-release.sh, build-secure-clone.sh): zu hoher glibc-Bedarf ist ein Fehler statt einer Warnung. */
 val glibcStrict: Boolean = (findProperty("claudia.glibcStrict") as String?) == "true"
 
 /** glibc-Bedarf der gebündelten Programme und Bibliotheken unter [root] gegen [maxGlibc] prüfen. */
@@ -363,6 +363,9 @@ val cloneDist by tasks.registering(Tar::class) {
     group = "distribution"
     description = "Abgesicherter Headless-Klon als .tar.gz (braucht -PcloneName und cloneSecret)"
     doFirst { if (cloneName == null || cloneSecret.isEmpty()) throw GradleException("cloneDist braucht -PcloneName=<name> und cloneSecret") }
+    inputs.property("glibcStrict", glibcStrict)
+    // gebündelte Laufzeit des Klon-Archivs prüfen (arm64 hat keine)
+    if (cloneArch == "amd64") doFirst { checkGlibc(layout.buildDirectory.dir("clone-runtime").get().asFile) }
     archiveFileName.set("$pkgName.tar.gz")
     destinationDirectory.set(layout.buildDirectory.dir("clone"))
     compression = Compression.GZIP

@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.28 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.29 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -724,6 +724,11 @@ Optionen von `build-secure-clone.sh`: `--name`, `--expires never|1h|24h|7d|30d|<
 Schlüssel erzeugt und einmal ausgegeben. Gebaut wird in einer temporären Arbeitskopie; der Schlüssel geht nur über die
 Umgebung und landet nie im `build/`-Ordner.
 
+Die Laufzeit im amd64-Klon stammt aus dem portablen Temurin 21 unter `~/.cache/claudia-build/` (fehlt es, wird es
+einmalig geladen, auch ohne `--online`; `curl` nötig). Ein selbst gesetztes `claudia.jdk` (`CLAUDIA_JDK` oder
+`gradle.properties`) geht vor. Verlangt die Laufzeit mehr als glibc 2.31, bricht der Bau ab (`objdump` aus `binutils`
+nötig). arm64-Klone nutzen das Java des Servers.
+
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
 (außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 0.9`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
@@ -798,12 +803,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.28_amd64.deb` bzw. `claudia-headless_0.9.28_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.29_amd64.deb` bzw. `claudia-headless_0.9.29_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.28_amd64.deb
+sudo dpkg -i claudia-headless_0.9.29_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -895,12 +900,12 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.28_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.29_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
-Für ältere Zielsysteme stammt die gebündelte Laufzeit aus einem portablen JDK: `./build-release.sh` lädt ohne eigene Angabe
-einmalig Eclipse Temurin 21, prüft die SHA-256-Summe und legt es unter `~/.cache/claudia-build/` ab (`curl` nötig, anderer
-Ort: `CLAUDIA_BUILD_CACHE`). Bei direkten Gradle-Aufrufen (auch `build-secure-clone.sh`) selbst setzen:
+Für ältere Zielsysteme stammt die gebündelte Laufzeit aus einem portablen JDK: `./build-release.sh` und
+`./build-secure-clone.sh` laden ohne eigene Angabe einmalig Eclipse Temurin 21, prüft die SHA-256-Summe und legt es unter `~/.cache/claudia-build/` ab (`curl` nötig, anderer
+Ort: `CLAUDIA_BUILD_CACHE`). Bei direkten Gradle-Aufrufen selbst setzen:
 `claudia.jdk=/pfad/zum/jdk` in `~/.gradle/gradle.properties` (oder `-Pclaudia.jdk=…` / `CLAUDIA_JDK`). Gradle-Properties für Klone: `cloneName`,
 `cloneSecret`, `cloneExpiresAt`, `cloneStealth`, `cloneArch`, `clonePort` (Task `cloneDist`).
