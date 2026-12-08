@@ -51,7 +51,7 @@ class Release0912Test {
 
     @Test fun versionAndStep() {
         assertEquals(48f, CHAT_STEP.value, 0f)
-        assertEquals("0.9.25", AppVersion.NAME)
+        assertEquals("0.9.26", AppVersion.NAME)
     }
 
     /** Das Menü reicht den Text-Manager nach außen (für Strg+C). */

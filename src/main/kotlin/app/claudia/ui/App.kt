@@ -54,7 +54,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -734,16 +734,20 @@ private fun filterKey(e: androidx.compose.ui.input.key.KeyEvent, toggle: () -> U
     return true
 }
 
-/** Quadratischer Bauhaus-Icon-Schalter (so hoch wie die Werkzeug-Knöpfe): blau gefüllt = an, Rahmen = aus; Bedeutung im Tooltip. */
+/** Farbe des Filter-Symbols: eingeschaltet Vordergrundfarbe, ausgeschaltet ausgegraut. */
+fun filterTint(b: Bauhaus, on: Boolean): Color = if (on) b.ink else b.muted.copy(alpha = FILTER_OFF_ALPHA)
+const val FILTER_OFF_ALPHA = 0.5f
+
+/** Rahmenloser Augen-Schalter (so groß wie die Werkzeug-Knöpfe) ohne Farbfläche; der Zustand steckt nur in [filterTint]. */
 @Composable
 private fun FilterToggle(tooltip: String, on: Boolean, desc: String, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     Box(Modifier.padding(end = 8.dp)) {
         Tip(tooltip) {
-            Box(Modifier.size(ICON_BUTTON_SIZE).background(if (on) b.blue else Color.Transparent, Square).border(1.dp, if (on) b.blue else b.line, Square)
+            Box(Modifier.size(ICON_BUTTON_SIZE)
                 .semantics { contentDescription = desc; selected = on; role = androidx.compose.ui.semantics.Role.Button }.clickable(onClick = onClick),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.FilterList, contentDescription = null, tint = if (on) Color.White else b.muted, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Visibility, contentDescription = null, tint = filterTint(b, on), modifier = Modifier.size(20.dp))
             }
         }
     }

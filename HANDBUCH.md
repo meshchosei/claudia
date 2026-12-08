@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.25 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.26 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -643,9 +643,9 @@ Instanzen sind **Klone**. Im LAN-Team kündigt jede Instanz ihre Rolle signiert 
   nicht meldet. Ohne offenes Overlay bleibt die Auswahl wie gewohnt die der Mutter.
 - **Filter „Nur wählbare“** (ab 0.9.24): Gibt es im Klon-Modus nicht wählbare Modelle, steht neben dem Suchfeld der
   Modell-Auswahl ein Filter-Schalter. Eingeschaltet verschwinden die gedimmten Einträge ganz; ausgeschaltet stehen
-  sie wieder gedimmt in der Liste. Der Zustand wird gemerkt (`clone_only_usable`). Ab 0.9.25 ist der Schalter ein
-  quadratischer Icon-Knopf (blau gefüllt = an) mit Tooltip „Nur wählbare Modelle anzeigen (Alt+W)“; bei geöffneter
-  Modell-Auswahl schaltet auch **`Alt+W`** um.
+  sie wieder gedimmt in der Liste. Der Zustand wird gemerkt (`clone_only_usable`). Ab 0.9.26 ist der Schalter ein
+  rahmenloses Augen-Symbol ohne Farbfläche (Vordergrundfarbe = an, ausgegraut = aus) mit Tooltip „Nur wählbare Modelle
+  anzeigen (Alt+W)“; bei geöffneter Modell-Auswahl schaltet auch **`Alt+W`** um.
 - **Modell-Auswahl des Klons** (bis 0.9.22, ab 0.9.22 mit fester Höchsthöhe, Bildlaufleiste und Suchfeld): das frühere
   Dropdown im Klon-Admin ist mit 0.9.23 entfallen – die Hauptauswahl übernimmt diese Aufgabe.
 - `delegate_task` wartet standardmäßig **60 s** (`wait_seconds`, höchstens 900); ist der Klon dann nicht fertig, kommt
@@ -795,12 +795,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.25_amd64.deb` bzw. `claudia-headless_0.9.25_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.26_amd64.deb` bzw. `claudia-headless_0.9.26_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.25_amd64.deb
+sudo dpkg -i claudia-headless_0.9.26_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -892,7 +892,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.25_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.26_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

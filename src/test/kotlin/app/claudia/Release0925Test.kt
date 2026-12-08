@@ -1,6 +1,12 @@
 package app.claudia
 
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -52,7 +58,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** v0.9.25: Filter der Modell-Auswahl als quadratischer Icon-Schalter mit Tooltip; Umschalten auch per Alt+W. */
+/** Filter der Modell-Auswahl (seit v0.9.25): Icon-Schalter mit Tooltip, Umschalten auch per Alt+W; seit v0.9.26 ohne Farbfläche. */
 class Release0925Test {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -68,12 +74,29 @@ class Release0925Test {
     private val blocked = listOf(unknown, cli, ollama)
     private val token = "cd".repeat(32)
 
-    @Test fun versionIs0925() {
-        assertEquals("0.9.25", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.25\""))
-        assertEquals("# CLAUDiA v0.9.25", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.25"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.25\""))
+    /** Kein Kasten: Ecken und Rand des Schalters zeigen an wie aus nur den Hintergrund, das Symbol ändert nur die Farbe. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun toggleHasNoColouredBoxOrFrame() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        I18n.lang = Lang.DE
+        openCloneMenu(mother())
+        fun pixels() = onNodeWithContentDescription(CLONE_ONLY_USABLE).captureToImage().toPixelMap()
+        // Klick per Semantik, damit kein Mauszeiger über dem Schalter die Aufnahme verfälscht
+        fun toggle() { onNodeWithContentDescription(CLONE_ONLY_USABLE).performSemanticsAction(SemanticsActions.OnClick); waitForIdle() }
+        val off = pixels()
+        toggle(); onNodeWithContentDescription(CLONE_ONLY_USABLE).assertIsSelected()
+        val on = pixels()
+        val background = off[0, 0]
+        listOf(off, on).forEach { p ->
+            // äußerer Ring (Rahmen-Position) und die Fläche um das 20-dp-Symbol
+            listOf(0, 4).forEach { inset ->
+                for (i in inset until p.width - inset) {
+                    assertEquals(background, p[i, inset]); assertEquals(background, p[i, p.height - 1 - inset])
+                    assertEquals(background, p[inset, i]); assertEquals(background, p[p.width - 1 - inset, i])
+                }
+            }
+        }
+        fun contrast(p: PixelMap) = (0 until p.width).maxOf { x -> (0 until p.height).maxOf { y -> kotlin.math.abs(p[x, y].luminance() - background.luminance()) } }
+        assertTrue("aus ist blasser als an", contrast(off) > 0f && contrast(off) < contrast(on))
     }
 
     private fun cloneWith(models: List<LlmModel>): Claudia {
