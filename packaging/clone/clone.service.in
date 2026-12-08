@@ -13,7 +13,9 @@ Type=simple
 User=claudia-clone
 Group=claudia-clone
 ExecStart=/opt/@PKG@/bin/@PKG@ --port @PORT@
-Environment=HOME=/var/lib/@PKG@
+# Java nimmt user.home aus /etc/passwd, nicht aus HOME – darum zusätzlich als Systemeigenschaft
+Environment="HOME=/var/lib/@PKG@"
+Environment="JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/@PKG@"
 StateDirectory=@PKG@
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/@PKG@

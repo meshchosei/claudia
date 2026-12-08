@@ -2,7 +2,7 @@
 # Installiert @PKG@ als systemd-Dienst und startet ihn sofort (enable --now; nur vorbereiten: --no-start).
 # Aufruf: sudo ./install-service.sh [--port <n>] [--local-port <n>] [--tunnel-target <nutzer@host>] [--ssh-port <n>]
 #                                   [--wait <sekunden>] [--no-start] [--clean-old]
-# Legt den Systemnutzer claudia-clone an, kopiert das entpackte Paket nach /opt/@PKG@ (nur root und claudia-clone
+# Legt den Systemnutzer claudia-clone an (Home: /var/lib/@PKG@, mit .config/claudia), kopiert das entpackte Paket nach /opt/@PKG@ (nur root und claudia-clone
 # dürfen lesen – das Paket enthält den Schlüssel) und schreibt /etc/systemd/system/@PKG@.service.
 # Vorher werden ALLE anderen Klon-Dienste (claudia-clone-*.service, z. B. v01, v02 …) mit „systemctl disable --now“
 # abgelöst und von Hand gestartete Klon-Prozesse beendet (1 Klon pro Zielrechner, Port @PORT@ wird frei).
@@ -206,9 +206,23 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="$ROOT/opt/$PKG"
+# Java liest user.home unter Linux aus /etc/passwd (nicht aus $HOME): das Home des Dienst-Nutzers muss beschreibbar sein.
+CLONE_HOME="/var/lib/$PKG"
+STATE="$ROOT$CLONE_HOME"
+# root legt gleich Ordner in einem Verzeichnis an, das dem Dienst-Nutzer gehört – untergeschobenen Links nie folgen
+for d in "$STATE" "$STATE/.config" "$STATE/.config/claudia"; do
+  [ ! -L "$d" ] || { echo "FEHLER: ${d#"$ROOT"} ist ein symbolischer Link – bitte prüfen und entfernen" >&2; exit 1; }
+done
 if ! getent passwd claudia-clone >/dev/null 2>&1; then
-  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin claudia-clone
+  mkdir -p "$(dirname "$STATE")"
+  useradd --system --user-group --home-dir "$CLONE_HOME" --create-home --shell /usr/sbin/nologin claudia-clone
+elif [ "$(getent passwd claudia-clone | cut -d: -f6)" != "$CLONE_HOME" ]; then
+  # schlägt fehl, solange ein anderer Klon läuft (--no-start); der Dienst setzt user.home dann über seine Unit
+  usermod -d "$CLONE_HOME" claudia-clone || echo "Hinweis: Home von claudia-clone nicht geändert – die Unit setzt user.home selbst"
 fi
+mkdir -p "$STATE/.config/claudia"
+chown -h claudia-clone:claudia-clone "$STATE" "$STATE/.config" "$STATE/.config/claudia"
+chmod 700 "$STATE" "$STATE/.config" "$STATE/.config/claudia"
 if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST"; mkdir -p "$DEST"; cp -a "$HERE/." "$DEST/"
 fi

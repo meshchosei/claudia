@@ -30,7 +30,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** v0.9.31: uninstall-service.sh, `--clean-old` (Installation und Direkt-Upload), Tunnel-Ende beim Löschen eines Klons. */
+/** v0.9.31: user.home des Klon-Dienstes, uninstall-service.sh, `--clean-old` (Installation und Direkt-Upload), Tunnel-Ende beim Löschen eines Klons. */
 class Release0931Test {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -63,7 +63,8 @@ class Release0931Test {
      * Führt [script] von claudia-clone-v03 als „root“ mit Platzhalter-Befehlen aus. In der Wurzel liegen der eigene Klon,
      * ein alter (v01) und ein als .deb installierter – jeweils Unit, /opt und /var/lib – sowie fremde Dateien.
      */
-    private fun run(script: String, vararg args: String, state: String = "active"): Run {
+    private fun run(script: String, vararg args: String, state: String = "active", passwdHome: String? = "/nonexistent",
+                    usermodExit: Int = 0, prepare: (File) -> Unit = {}): Run {
         val sh = listOf("/bin/sh", "/usr/bin/sh").firstOrNull { File(it).canExecute() }
         assumeTrue(sh != null)
         val base = tmp.newFolder()
@@ -85,7 +86,12 @@ class Release0931Test {
         fake("ss", """echo "LISTEN 0 50 127.0.0.1:47920 *:* users:((\"java\",pid=4242,fd=9))"""")
         fake("id", """case "${'$'}1" in -u) echo 0 ;; *) echo root ;; esac""")
         fake("hostname", "echo srv01")
-        listOf("journalctl", "getent", "useradd", "chown", "sleep").forEach { fake(it, "exit 0") }
+        listOf("journalctl", "sleep").forEach { fake(it, "exit 0") }
+        // Benutzerverwaltung: nur protokollieren; passwdHome = null heißt „claudia-clone gibt es noch nicht“
+        fake("getent", if (passwdHome == null) "exit 2" else "echo 'claudia-clone:x:999:999::$passwdHome:/usr/sbin/nologin'")
+        fake("useradd", """echo "useradd ${'$'}*" >> "${'$'}FAKE_LOG"""")
+        fake("usermod", """echo "usermod ${'$'}*" >> "${'$'}FAKE_LOG"; exit $usermodExit""")
+        fake("chown", """echo "chown ${'$'}*" >> "${'$'}FAKE_LOG"""")
         fake("pgrep", "exit 1")
         val root = File(base, "root")
         for (n in listOf(own, old, deb)) {
@@ -95,6 +101,7 @@ class Release0931Test {
         }
         File(root, "opt/claudia-headless").mkdirs()
         File(root, unit("claudia-headless")).writeText("[Unit]\n")
+        prepare(root)
         val log = File(base, "systemctl.log").apply { writeText("") }
         val pb = ProcessBuilder(listOf(sh!!, file.path) + args).redirectErrorStream(true)
         pb.environment().apply {
@@ -105,6 +112,61 @@ class Release0931Test {
         val out = p.inputStream.bufferedReader().readText()
         assertTrue("$script hängt", p.waitFor(30, TimeUnit.SECONDS))
         return Run(p.exitValue(), out, log.readLines(), root)
+    }
+
+    // ------------------------------------------------------------------ user.home des Dienstes
+
+    private val cloneHome = "/var/lib/$own"
+
+    @Test fun installCreatesTheServiceUserWithTheDataDirectoryAsHome() {
+        val r = run("install-service.sh", passwdHome = null)
+        assertEquals(r.out, 0, r.code)
+        assertTrue(r.calls.toString(), "useradd --system --user-group --home-dir $cloneHome --create-home --shell /usr/sbin/nologin claudia-clone" in r.calls)
+        assertFalse(r.calls.any { it.startsWith("usermod") })
+        val dirs = listOf("", "/.config", "/.config/claudia").map { File(r.root, "var/lib/$own$it") }
+        assertTrue(dirs.all { it.isDirectory })
+        assertTrue(r.calls.toString(), "chown -h claudia-clone:claudia-clone " + dirs.joinToString(" ") { it.path } in r.calls)
+        val unit = File(r.root, unit(own)).readLines()
+        assertTrue("Environment=\"HOME=$cloneHome\"" in unit)
+        assertTrue("Environment=\"JAVA_TOOL_OPTIONS=-Duser.home=$cloneHome\"" in unit)
+    }
+
+    @Test fun installMovesTheHomeOfAnExistingServiceUser() {
+        val r = run("install-service.sh")
+        assertEquals(r.out, 0, r.code)
+        val move = r.calls.indexOf("usermod -d $cloneHome claudia-clone")
+        assertTrue(r.calls.toString(), move > r.calls.indexOf("disable --now $old.service"))   // erst alte Dienste stoppen
+        assertTrue(r.calls.toString(), move < r.calls.indexOf("enable --now $own"))
+        assertFalse(r.calls.any { it.startsWith("useradd") })
+        assertFalse(run("install-service.sh", passwdHome = cloneHome).calls.any { it.startsWith("usermod") })
+        // usermod scheitert (Nutzer in Benutzung): Installation läuft weiter
+        val busy = run("install-service.sh", usermodExit = 8)
+        assertEquals(busy.out, 0, busy.code); assertTrue(busy.out, busy.out.contains("Home von claudia-clone nicht geändert"))
+    }
+
+    @Test fun installRefusesToFollowALinkInTheDataDirectory() {
+        val foreign = tmp.newFolder()
+        val r = run("install-service.sh", prepare = { java.nio.file.Files.createSymbolicLink(File(it, "var/lib/$own/.config").toPath(), foreign.toPath()) })
+        assertEquals(r.out, 1, r.code)
+        assertTrue(foreign.list()!!.isEmpty())
+        assertFalse(r.calls.any { it.startsWith("chown") })
+    }
+
+    @Test fun javaTakesUserHomeFromJavaToolOptions() {
+        val home = tmp.newFolder()
+        val pb = ProcessBuilder(File(System.getProperty("java.home"), "bin/java").path, "-XshowSettings:properties", "-version").redirectErrorStream(true)
+        pb.environment()["JAVA_TOOL_OPTIONS"] = "-Duser.home=${home.path}"
+        val p = pb.start()
+        val out = p.inputStream.bufferedReader().readText()
+        assertTrue(p.waitFor(30, TimeUnit.SECONDS))
+        assertTrue(out, out.lines().any { it.trim() == "user.home = ${home.path}" })
+    }
+
+    @Test fun debPostinstGivesTheServiceUserARealHome() {
+        val gradle = File("build.gradle.kts").readText()
+        assertTrue(gradle.contains("--home-dir /var/lib/\$pkgName --create-home"))
+        assertTrue(gradle.contains("usermod -d /var/lib/\$pkgName claudia-clone"))
+        assertFalse(gradle.contains("/nonexistent"))
     }
 
     private fun assertUntouched(r: Run, name: String) {

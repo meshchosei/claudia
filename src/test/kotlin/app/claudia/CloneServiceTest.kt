@@ -190,7 +190,7 @@ class CloneServiceTest {
         assertFalse(unit.contains("@"))
         val lines = unit.lines().map { it.trim() }
         listOf("[Unit]", "[Service]", "[Install]", "Type=simple", "User=claudia-clone", "ExecStart=/opt/claudia-clone-probe/bin/claudia-clone-probe --port 47993",
-            "StateDirectory=claudia-clone-probe", "Environment=HOME=/var/lib/claudia-clone-probe", "Restart=on-failure", "NoNewPrivileges=yes", "WantedBy=multi-user.target", "StartLimitIntervalSec=300", "StartLimitBurst=5")
+            "StateDirectory=claudia-clone-probe", "Environment=\"HOME=/var/lib/claudia-clone-probe\"", "Environment=\"JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/claudia-clone-probe\"", "Restart=on-failure", "NoNewPrivileges=yes", "WantedBy=multi-user.target", "StartLimitIntervalSec=300", "StartLimitBurst=5")
             .forEach { assertTrue(it, it in lines) }
         assertFalse("Type=simple: nicht selbst forken", unit.contains("--daemon"))
         assertFalse("kein Schlüssel in der Unit", Regex("[0-9a-f]{32}").containsMatchIn(unit))

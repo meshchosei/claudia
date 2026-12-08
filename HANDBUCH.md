@@ -784,6 +784,12 @@ ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailur
 - **Server-Klone hinter einem Tunnel:** Weicht der Klon vom Tunnel-Port ab, zeigt der Tunnel ins Leere – dort
   `--strict-port` nutzen oder den Port per „Bearbeiten“ anpassen.
 
+**Home des Dienst-Benutzers (ab 0.9.31).** Java liest `user.home` unter Linux aus `/etc/passwd`, nicht aus `HOME`.
+Stand dort `/nonexistent`, scheiterte z. B. `schedule_task` an `schedules.json.tmp`. `install-service.sh` legt
+`claudia-clone` deshalb mit `/var/lib/claudia-clone-<name>` als Home an (bzw. stellt es per `usermod -d` um), erstellt
+darin `.config/claudia`, und die Unit setzt `HOME` und `JAVA_TOOL_OPTIONS=-Duser.home=…`. Die Meldung
+`Picked up JAVA_TOOL_OPTIONS` im Journal ist normal. Klone von früher neu bauen und erneut installieren.
+
 **Entfernen und Aufräumen (ab 0.9.31).** Nach der Installation liegt das Skript auf dem Server unter
 `/opt/claudia-clone-<name>/` (die hochgeladene Kopie wird beim Direkt-Upload gelöscht).
 

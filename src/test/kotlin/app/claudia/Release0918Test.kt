@@ -81,7 +81,7 @@ class Release0918Test {
         fake("id", """case "${'$'}1" in -u) echo 0 ;; *) echo root ;; esac""")
         fake("hostname", """case "${'$'}1" in -f) echo srv01 ;; -I) echo "203.0.113.7 10.0.0.1" ;; *) echo srv01 ;; esac""")
         fake("journalctl", "echo 'java.lang.Error: kaputt'")
-        fake("pgrep", "exit 1"); fake("getent", "exit 0"); fake("useradd", "exit 0"); fake("chown", "exit 0"); fake("sleep", "exit 0")
+        fake("pgrep", "exit 1"); fake("getent", "exit 0"); fake("useradd", "exit 0"); fake("usermod", "exit 0"); fake("chown", "exit 0"); fake("sleep", "exit 0")
         val root = File(base, "root").apply { mkdirs() }
         val log = File(base, "systemctl.log").apply { writeText("") }
         val pb = ProcessBuilder(listOf(sh!!, script.path) + args).redirectErrorStream(true)

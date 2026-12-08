@@ -256,7 +256,7 @@ val finishDeb by tasks.registering {
         """.trimIndent()
         // Klon: Systemnutzer claudia-clone, Paket nur für root/claudia-clone lesbar (enthält den Schlüssel), Unit bekannt machen – nicht starten
         val cloneSetup = if (cloneName == null) "" else """
-            if ! getent passwd claudia-clone >/dev/null 2>&1; then useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin claudia-clone; fi
+            if ! getent passwd claudia-clone >/dev/null 2>&1; then useradd --system --user-group --home-dir /var/lib/$pkgName --create-home --shell /usr/sbin/nologin claudia-clone; else usermod -d /var/lib/$pkgName claudia-clone || true; fi
             chown -R root:claudia-clone /opt/$pkgName && chmod -R u=rwX,g=rX,o= /opt/$pkgName
             if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
         """.trimIndent() + "\n"
