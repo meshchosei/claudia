@@ -448,6 +448,14 @@ class Claudia(
         setRouterEnabled(true)
         resolveModel(first)?.let(::selectModel)
     }
+    /** Filter „Nur wählbare“ der Modell-Auswahl im Klon-Modus (`clone_only_usable` in `config.properties`). */
+    private val _cloneOnlyUsable = MutableStateFlow(config["clone_only_usable"] == "on")
+    val cloneOnlyUsable: StateFlow<Boolean> = _cloneOnlyUsable
+    fun toggleCloneOnlyUsable() {
+        val on = !_cloneOnlyUsable.value
+        _cloneOnlyUsable.value = on
+        config["clone_only_usable"] = if (on) "on" else null
+    }
     /** Favoriten-Sterne (`favorite_models` in `config.properties`, Komma-getrennte Modell-Schlüssel). */
     private val _favorites = MutableStateFlow(config["favorite_models"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet())
     val favorites: StateFlow<Set<String>> = _favorites

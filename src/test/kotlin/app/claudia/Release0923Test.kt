@@ -31,10 +31,7 @@ import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.MODEL_ACTIVE
 import app.claudia.ui.MODEL_FIELD
 import app.claudia.ui.MODEL_ITEM
-import app.claudia.ui.NOT_ON_CLONE
-import app.claudia.ui.NOT_ON_CLONE_LOCAL
 import app.claudia.ui.SWITCH_VIA_MAIN
-import app.claudia.ui.cloneHint
 import app.claudia.ui.cloneUsable
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -65,11 +62,11 @@ class Release0923Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0923() {
-        assertEquals("0.9.23", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.23\""))
-        assertEquals("# CLAUDiA v0.9.23", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.23"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.23\""))
+        assertEquals("0.9.24", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.24\""))
+        assertEquals("# CLAUDiA v0.9.24", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.24"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.24\""))
     }
 
     // ------------------------------------------------------------------ Klon-Modell: nur was der Klon meldet
@@ -87,8 +84,6 @@ class Release0923Test {
         assertFalse(cloneUsable(seeing, reported))                                  // vom Klon nicht gemeldet
         assertFalse(cloneUsable(ollama, reported))                                  // lokal
         assertFalse(cloneUsable(cli, listOf(JSONObject().put("key", cli.key).put("id", cli.id).put("provider", "Probe CLI"))))  // CLI
-        assertEquals(NOT_ON_CLONE, cloneHint(seeing))
-        assertEquals(NOT_ON_CLONE_LOCAL, cloneHint(ollama))
     }
 
     /** Klon mit genau diesen Modellen; sein Antwort-Check bekommt eine Antwort. */
@@ -171,12 +166,10 @@ class Release0923Test {
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + blind.id, substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         waitUntil(5000) { runCatching { onNodeWithContentDescription(MODEL_ITEM + seeing.key).assertExists(); true }.getOrDefault(false) }
-        // nicht auf dem Klon lauffähig: ausgegraut mit Grund
+        // nicht auf dem Klon lauffähig: ausgegraut
         onNodeWithContentDescription(MODEL_ITEM + unknown.key).assertIsNotEnabled()
-        assertTrue(onAllNodes(hasText(NOT_ON_CLONE), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         onNodeWithContentDescription(MODEL_ITEM + cli.key).assertIsNotEnabled()
         onNodeWithContentDescription(MODEL_ITEM + ollama.key).assertIsNotEnabled()
-        assertTrue(onAllNodes(hasText(NOT_ON_CLONE_LOCAL), useUnmergedTree = true).fetchSemanticsNodes().size == 2)
         onNodeWithContentDescription(MODEL_ITEM + seeing.key).assertIsEnabled()
         // wählbar: ein Klick setzt es sofort auf dem Klon – die Mutter bleibt, wie sie war
         onNodeWithContentDescription(MODEL_ITEM + seeing.key).performClick(); waitForIdle()

@@ -34,11 +34,11 @@ class Release0916Test {
     private val sshOpts = listOf("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10")
 
     @Test fun versionIs0916() {
-        assertEquals("0.9.23", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.23\""))
-        assertEquals("# CLAUDiA v0.9.23", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.23"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.23\""))
+        assertEquals("0.9.24", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.24\""))
+        assertEquals("# CLAUDiA v0.9.24", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.24"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.24\""))
     }
 
     // ------------------------------------------------------------------ SSH-Ziel, Port, Schlüssel

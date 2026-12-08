@@ -688,9 +688,6 @@ const val MODEL_ACTIVE = "Aktives Klon-Modell"
 const val CLONE_MODEL_CHECK = "Antwort-Check des Klon-Modells"
 /** Hinweis unter der Textanzeige: gewählt wird das Modell in der Hauptauswahl oben. */
 const val SWITCH_VIA_MAIN = "Das Modell wird über die Hauptauswahl oben ausgewählt."
-/** Hinweise an ausgegrauten Einträgen. */
-const val NOT_ON_CLONE_LOCAL = "nur auf diesem Rechner – vom Klon nicht gemeldet"
-const val NOT_ON_CLONE = "vom Klon nicht gemeldet"
 
 /**
  * Lässt sich [m] auf dem Klon nutzen? Nur was der Klon selbst meldet (gleicher Schlüssel oder gleiche ID beim gleichnamigen
@@ -700,9 +697,6 @@ fun cloneUsable(m: LlmModel, reported: List<JSONObject>): Boolean {
     if (m.local || m.cli) return false
     return reported.any { it.optString("key") == m.key || (it.optString("provider").equals(m.provider.label, true) && it.optString("id") == m.id) }
 }
-
-/** Kurzer Grund, warum ein Modell auf dem Klon nicht wählbar ist. */
-fun cloneHint(m: LlmModel): String = tr(if (m.local || m.cli) NOT_ON_CLONE_LOCAL else NOT_ON_CLONE)
 
 /**
  * Aktives LLM des Klons als ruhige Textanzeige: Modell, Anbieter, Fähigkeiten (Vision, Tools, Kontext …) und der automatische

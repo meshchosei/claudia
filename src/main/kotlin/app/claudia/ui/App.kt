@@ -568,6 +568,8 @@ private fun TopBar(app: Claudia) {
     val clone by app.cloneLlm.collectAsState()
     val cloneMode = clone?.takeIf { admin != null }
     val cloneKey = cloneMode?.active?.optString("key")
+    val onlyUsablePref by app.cloneOnlyUsable.collectAsState()
+    val onlyUsable = cloneMode != null && onlyUsablePref
     // Modell, auf dem das Menü beim Öffnen steht (aktiv: des Klons im Klon-Modus, sonst das des Tabs)
     val focusKey = if (cloneMode != null) cloneKey else model?.key
     val cloneText = cloneMode?.let { c ->
@@ -605,9 +607,12 @@ private fun TopBar(app: Claudia) {
               // Eigene Scroll-Spalte mit begrenzter Höhe und sichtbarer Leiste (36+ Modelle per Mausrad oder Leiste);
               // beim Öffnen steht das aktive Modell im Blick (wie im Klon-Menü: Zeilennummer in der Liste ermitteln)
               // Im Klon-Modus ohne Stufen-Gruppe (die gehört zum Tab); Favoriten bleiben
-              val groups = ModelGroups(filterModels(models, query), down, excluded, first = focusKey, slots = if (cloneMode != null) emptyMap() else slots, favorites = favorites)
+              // „Nur wählbare“ (Klon-Modus): was der Klon nicht nutzen kann, fällt ganz aus der Liste
+              val blocked = cloneMode?.let { c -> models.filterNot { cloneUsable(it, c.models) }.mapTo(HashSet()) { it.key } }.orEmpty()
+              val listed = filterModels(models, query).let { l -> if (onlyUsable) l.filterNot { it.key in blocked } else l }
+              val groups = ModelGroups(listed, down, excluded, first = focusKey, slots = if (cloneMode != null) emptyMap() else slots, favorites = favorites)
               val lazyMenuState = androidx.compose.foundation.lazy.rememberLazyListState()
-              LaunchedEffect(Unit) {
+              LaunchedEffect(onlyUsable, cloneMode?.loaded) {
                   // je Gruppe eine Überschrift davor – dieselbe Zählung wie die Zeilen unten
                   val flat = groups.flatMap { (_, l) -> listOf<String?>(null) + l.map { it.key } }
                   val at = focusKey?.let { flat.indexOf(it) } ?: -1
@@ -630,24 +635,32 @@ private fun TopBar(app: Claudia) {
                     }
                     items(list.size, key = { idx -> "$title-${list[idx].key}" }) { idx ->
                         val m = list[idx]
-                        // Klon-Modus: nur was der Klon meldet ist wählbar, der Rest steht ausgegraut mit Hinweis darunter
-                        val usable = cloneMode == null || cloneUsable(m, cloneMode.models)
+                        // Klon-Modus: nur was der Klon meldet ist wählbar, der Rest steht ausgegraut und nicht klickbar da
+                        val usable = m.key !in blocked
                         ModelMenuRow(m, selected = if (cloneMode != null) m.key == cloneKey else m.key == model?.key && !routerOn, isDown = m.key in down, editing = editKey == m.key,
                             favorite = m.key in favorites, mySlots = RouterSlot.entries.filter { slots[it] == m.key },
-                            hint = if (usable) null else cloneHint(m),
+                            enabled = usable,
                             onPick = {
-                                if (cloneMode == null) { editKey = null; app.setRouterEnabled(false); app.selectModel(m); app.setModelMenu(false); query = "" }
-                                else if (usable) { editKey = null; app.setCloneModel(m); app.setModelMenu(false); query = "" }
+                                editKey = null
+                                if (cloneMode == null) { app.setRouterEnabled(false); app.selectModel(m) } else app.setCloneModel(m)
+                                app.setModelMenu(false); query = ""
                             },
                             onEdit = { editKey = if (editKey == m.key) null else m.key },
                             onFavorite = { app.toggleFavorite(m.key) }, onSlot = { s -> app.toggleRouterSlot(s, m.key) })
                     }
                 }
                 if (models.isEmpty()) item(key = "empty") { DropdownMenuItem(text = { Text(tr("Keine Modelle erkannt")) }, onClick = { app.setModelMenu(false) }) }
-                else if (groups.isEmpty()) item(key = "none") { Text(tr("Kein Modell passt zu „{0}“", query), fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
+                else if (groups.isEmpty()) item(key = "none") { Text(when {
+                    onlyUsable && cloneMode?.loaded == false -> tr("Lade …")
+                    onlyUsable && query.isBlank() -> tr("Kein wählbares Modell")
+                    else -> tr("Kein Modell passt zu „{0}“", query)
+                },fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
               }
-              // unten: kompaktes Suchfeld
-              ModelSearchField(query, { query = it }, MODEL_SEARCH)
+              // unten: kompaktes Suchfeld, daneben im Klon-Modus der Filter „Nur wählbare“
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                  ModelSearchField(query, { query = it }, MODEL_SEARCH, Modifier.weight(1f))
+                  if (blocked.isNotEmpty()) FilterToggle(tr("Nur wählbare"), onlyUsable, CLONE_ONLY_USABLE) { app.toggleCloneOnlyUsable() }
+              }
             }
         }
         // ↻ gehört zur LLM-Auswahl: direkt rechts daneben
@@ -700,6 +713,23 @@ fun ModelMenuViewport(state: androidx.compose.foundation.lazy.LazyListState, des
     }
 }
 
+/** Deckkraft nicht wählbarer Einträge (Klon-Modus). */
+const val MODEL_DISABLED_ALPHA = 0.35f
+const val CLONE_ONLY_USABLE = "Filter: Nur wählbare"
+
+/** Kompakter quadratischer Bauhaus-Umschalter in Höhe des Suchfelds; gefülltes Quadrat = an. */
+@Composable
+private fun FilterToggle(label: String, on: Boolean, desc: String, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    Row(Modifier.padding(end = 8.dp).height(MODEL_SEARCH_HEIGHT).border(if (on) 2.dp else 1.dp, if (on) b.blue else b.line, Square)
+        .semantics { contentDescription = desc; selected = on }.clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(if (on) b.blue else Color.Transparent).border(1.dp, if (on) b.blue else b.muted, Square))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+    }
+}
+
 /** Kurzer Tooltip-Text je Router-Stufe an den Badges `[1]`/`[2]`/`[3]`. */
 fun slotTip(s: RouterSlot): String = when (s) { RouterSlot.GENERAL -> "1 = Alltag"; RouterSlot.CODING -> "2 = Coding"; RouterSlot.ESCALATION -> "3 = Eskalation" }
 
@@ -711,7 +741,7 @@ fun slotTip(s: RouterSlot): String = when (s) { RouterSlot.GENERAL -> "1 = Allta
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ModelMenuRow(m: LlmModel, selected: Boolean, isDown: Boolean, editing: Boolean, favorite: Boolean, mySlots: List<RouterSlot>,
-                         hint: String? = null, onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
+                         enabled: Boolean = true, onPick: () -> Unit, onEdit: () -> Unit, onFavorite: () -> Unit, onSlot: (RouterSlot) -> Unit) {
     val b = LocalBauhaus.current
     val base = androidx.compose.ui.platform.LocalViewConfiguration.current
     val slow = remember(base) { object : androidx.compose.ui.platform.ViewConfiguration by base { override val longPressTimeoutMillis = MODEL_LONG_PRESS_MS } }
@@ -719,14 +749,15 @@ private fun ModelMenuRow(m: LlmModel, selected: Boolean, isDown: Boolean, editin
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .background(if (editing) b.blue.copy(alpha = 0.06f) else Color.Transparent)
             .onClick(matcher = androidx.compose.foundation.PointerMatcher.mouse(androidx.compose.ui.input.pointer.PointerButton.Secondary), onClick = onEdit)
-            .combinedClickable(onClick = onPick, onLongClick = onEdit)
+            // nicht wählbar: kein Klick und keine Hervorhebung; die Lesezeichen bleiben per langem Druck erreichbar
+            .then(if (enabled) Modifier.combinedClickable(onClick = onPick, onLongClick = onEdit)
+                  else Modifier.combinedClickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = {}, onLongClick = onEdit))
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 4.dp).semantics { contentDescription = MODEL_ITEM + m.key; if (hint != null) disabled() }) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp).alpha(if (enabled) 1f else MODEL_DISABLED_ALPHA)
+                .semantics { contentDescription = MODEL_ITEM + m.key; if (!enabled) disabled() }) {
                 Text(if (isDown) "★ ${m.id}" else m.id, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     color = if (isDown) b.muted else Color.Unspecified, softWrap = true, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp))
                 ModelInfoRow(m)
-                // ausgegraut (Klon-Modus): dezenter Grund statt Auswahl
-                hint?.let { Text(it, fontSize = 11.sp, color = b.muted) }
             }
             if (editing) {
                 Row(Modifier.padding(start = 6.dp).semantics { contentDescription = MODEL_BOOKMARKS + m.key },
