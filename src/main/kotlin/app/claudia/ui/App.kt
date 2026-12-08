@@ -584,7 +584,6 @@ private fun TopBar(app: Claudia) {
     var query by remember { mutableStateOf("") }
     // Tastatur-Navigation im Menü: markierte Zeile (Gruppe + Modell); die Auswertung setzt der Menü-Inhalt
     var marked by remember { mutableStateOf<String?>(null) }
-    var searchFocused by remember { mutableStateOf(false) }
     val menuKeys = remember { ModelMenuKeys() }
     LaunchedEffect(open) { if (!open) { query = ""; editKey = null; marked = null } }
     // Ruhige Kopfleiste (neutral wie meshchōsei): Theme-Fläche, Farbe nur im Signet und in der feinen Akzentlinie darunter
@@ -645,8 +644,6 @@ private fun TopBar(app: Claudia) {
                   if (e.type != KeyEventType.KeyDown || e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return@handle false
                   if (e.key == Key.Escape) { app.setModelMenu(false); return@handle true }
                   if (e.key == Key.Enter || e.key == Key.NumPadEnter) return@handle current()?.let { pick(it.model); true } ?: false
-                  // Pos1/Ende bewegen im Suchtext den Cursor, solange noch nicht in der Liste navigiert wird
-                  if ((e.key == Key.MoveHome || e.key == Key.MoveEnd) && searchFocused && query.isNotEmpty() && marked == null) return@handle false
                   // Ausgangspunkt: Markierung, sonst das aktive Modell
                   val start = current()?.id ?: rows.firstOrNull { it.model.key == focusKey }?.id
                   val from = rows.indexOfFirst { it.id == start }
@@ -701,7 +698,7 @@ private fun TopBar(app: Claudia) {
               }
               // unten: kompaktes Suchfeld, daneben im Klon-Modus der Filter-Schalter (Alt+W)
               Row(verticalAlignment = Alignment.CenterVertically) {
-                  ModelSearchField(query, { if (it != query) marked = null; query = it }, MODEL_SEARCH, Modifier.weight(1f)) { searchFocused = it }
+                  ModelSearchField(query, { if (it != query) marked = null; query = it }, MODEL_SEARCH, Modifier.weight(1f))
                   if (blocked.isNotEmpty()) FilterToggle(tr(CLONE_ONLY_USABLE_TIP), onlyUsable, CLONE_ONLY_USABLE) { app.toggleCloneOnlyUsable() }
               }
             }
@@ -929,7 +926,7 @@ fun filterModels(models: List<LlmModel>, query: String): List<LlmModel> = models
  * Fokussiert sich beim Öffnen, damit man gleich tippen kann.
  */
 @Composable
-fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, modifier: Modifier = Modifier, onFocus: (Boolean) -> Unit = {}) {
+fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus() } }
@@ -940,7 +937,7 @@ fun ModelSearchField(query: String, onChange: (String) -> Unit, desc: String, mo
             androidx.compose.foundation.text.BasicTextField(query, onChange, singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = desc })
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = desc })
             if (query.isEmpty()) Text(tr(MODEL_SEARCH_HINT), fontSize = 13.sp, color = b.muted)
         }
         if (query.isNotEmpty()) Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.clickable { onChange("") }

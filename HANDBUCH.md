@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.26 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.27 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -207,7 +207,7 @@ Fest und nicht belegbar:
 |---|---|
 | `F2` | Einstellungen öffnen bzw. schließen |
 | `Alt+M` | Modell-Auswahl öffnen bzw. schließen |
-| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | in der offenen Modell-Auswahl: wählbares Modell markieren (einzeln, seitenweise, erstes/letztes); bei getipptem Suchtext bewegen `Pos1` / `Ende` den Cursor, bis du mit den Pfeilen navigierst |
+| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | in der offenen Modell-Auswahl: wählbares Modell markieren (einzeln, seitenweise, erstes/letztes); `Pos1` / `Ende` springen auch bei getipptem Suchtext in der Liste |
 | `Enter` / `Esc` | in der offenen Modell-Auswahl: markiertes Modell übernehmen (bei Suchtext ohne Markierung den ersten Treffer) / schließen |
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
@@ -798,12 +798,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.26_amd64.deb` bzw. `claudia-headless_0.9.26_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.27_amd64.deb` bzw. `claudia-headless_0.9.27_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.26_amd64.deb
+sudo dpkg -i claudia-headless_0.9.27_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -895,7 +895,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.26_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.27_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
