@@ -104,6 +104,24 @@ class AgentLoop(
 
     fun reset() { conversation.clear(); taskGrants.clear() }
 
+    /**
+     * Kürzt das Gespräch so, dass die letzten [userMessages] Nutzer-Nachrichten samt allem danach wegfallen (Nachricht bearbeiten
+     * & neu senden). Gezählt wird von hinten, damit bereits geleerte Gespräche ("Neu") die Zuordnung nicht stören.
+     * Liefert die neue Länge.
+     */
+    fun truncateLastUserMessages(userMessages: Int): Int {
+        if (userMessages <= 0) return conversation.size
+        var left = userMessages
+        var cut = conversation.size
+        for (i in conversation.indices.reversed()) {
+            if (conversation[i].optString("role") == "user" && --left == 0) { cut = i; break }
+        }
+        if (left > 0) cut = 0          // mehr Nachrichten als im Gespräch (z. B. nach "Neu"): alles ab dem Anfang
+        while (conversation.size > cut) conversation.removeAt(conversation.size - 1)
+        taskGrants.clear()
+        return conversation.size
+    }
+
     suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList()): String {
         history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
         taskGrants.clear(); blockedCalls.clear(); signals.reset()

@@ -1133,6 +1133,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     val b = LocalBauhaus.current
     val events by app.events.collectAsState()
     val busy by app.busy.collectAsState()
+    val editing by app.editingSeq.collectAsState()
     val tab = remember { app.activeTab.value }
     var input by remember { mutableStateOf(tab.draft) }
     LaunchedEffect(input) { tab.draft = input }
@@ -1184,6 +1185,8 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
     }
     val rightClicked = remember { mutableStateOf<HistoryEvent?>(null) }
     val onRightClick = remember { { e: HistoryEvent -> rightClicked.value = e } }
+    // ✎ an einer eigenen Nachricht: Text ins Eingabefeld, Bearbeitungsmodus (Banner) – erst das Senden ersetzt den Verlauf
+    val onEdit = remember(app) { { e: HistoryEvent -> app.beginEdit(e.seq)?.let { input = it; runCatching { inputFocus.requestFocus() } }; Unit } }
     fun scrollKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || !started || e.isAltPressed) return false
         // Strg+C im Verlauf: markierten Text in die Zwischenablage (im Eingabefeld kopiert das Feld selbst)
@@ -1278,7 +1281,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
                             else selMemory.leftPress()
                             runCatching { chatFocus.requestFocus() }
                         } } }
-                }) { ChatMessages(items, list, onCopied, onRightClick) }
+                }) { ChatMessages(items, list, onCopied, onRightClick, if (busy) null else onEdit) }
             }
             }
             // gut sichtbarer, greifbarer Scrollbalken rechts an der Nachrichtenliste
@@ -1290,6 +1293,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
         if (attached.isNotEmpty() || attachErrors.isNotEmpty()) AttachmentChips(attached, attachErrors, onRemove = { app.detach(it) })
         SlashSuggestions(app, input) { input = it }
+        if (editing != null) EditBanner(onCancel = { app.cancelEdit() })
         ActivityTicker(app)
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
             // Büroklammer: Dateien/Bilder anhängen
@@ -1334,11 +1338,12 @@ data class ChatItems(val list: List<HistoryEvent>)
  * Parametern: Tastendrücke im Eingabefeld, Ticker, Kopier-Häkchen & Co. setzen die (lange) Liste nicht neu zusammen.
  */
 @Composable
-private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.ScrollState, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit) {
+private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.ScrollState, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit,
+                         onEdit: ((HistoryEvent) -> Unit)? = null) {
     SelectionContainer {
         Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
             .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied, onRightClick) } }
+            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied, onRightClick, onEdit) } }
         }
     }
 }
@@ -1406,6 +1411,9 @@ fun openLink(url: String) {
 }
 const val CLEAR_CHAT = "Verlauf löschen"
 const val COPY_ONE = "Nachricht kopieren"
+const val EDIT_ONE = "Nachricht bearbeiten & ab hier neu senden"
+const val EDIT_BANNER = "Bearbeite Nachricht – beim Senden werden nachfolgende Antworten ersetzt"
+const val EDIT_CANCEL = "Abbrechen"
 const val COPIED = "Kopiert"
 
 /** Bezeichnung einer Nachricht (Kopf der Karte und Kopiertext). */
@@ -1429,7 +1437,7 @@ fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n")
 }
 
 @Composable
-private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit) {
+private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit, onEdit: ((HistoryEvent) -> Unit)? = null) {
     val b = LocalBauhaus.current
     // Systemmeldungen und Hinweise als ruhige, einzeilige Zeile statt als Karte
     if (e.kind == HistoryEvent.Kind.SYSTEM || e.kind == HistoryEvent.Kind.REVIEW) {
@@ -1460,6 +1468,13 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (Hist
                 Text(label + "  " + SimpleDateFormat("HH:mm:ss").format(Date(e.timeMs)), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = b.muted, letterSpacing = 0.8.sp)
                 Spacer(Modifier.weight(1f))
                 if (mine.on) Text(tr(COPIED), fontSize = 10.sp, color = b.green, fontWeight = FontWeight.Bold)
+                // ✎ nur an eigenen Nachrichten: bearbeiten & den Verlauf ab hier neu starten
+                if (e.kind == HistoryEvent.Kind.PROMPT && onEdit != null) androidx.compose.foundation.text.selection.DisableSelection {
+                    Tip(tr(EDIT_ONE)) {
+                        Text("✎", fontSize = 14.sp, color = b.muted, modifier = Modifier.clickable { onEdit(e) }.padding(horizontal = 5.dp)
+                            .semantics { contentDescription = EDIT_ONE + " " + e.seq })
+                    }
+                }
                 // Kopieren-Icon je Nachricht: wechselt 1,5 s auf ein Häkchen
                 androidx.compose.foundation.text.selection.DisableSelection {
                     SmallIcon(if (mine.on) Icons.Filled.Check else Icons.Filled.ContentCopy,
@@ -1474,6 +1489,21 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (Hist
                     modifier = Modifier.padding(top = 2.dp).clickable { expanded = !expanded }.semantics { contentDescription = EXPAND_OUTPUT + e.seq })
             }
         }
+    }
+}
+
+/** Hinweis über dem Eingabefeld, solange eine frühere Nachricht bearbeitet wird; „Abbrechen“ lässt den Verlauf unberührt. */
+@Composable
+private fun EditBanner(onCancel: () -> Unit) {
+    val b = LocalBauhaus.current
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).height(IntrinsicSize.Min).semantics { contentDescription = EDIT_BANNER },
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(6.dp).fillMaxHeight().background(b.yellow))
+        Text("✎ " + tr(EDIT_BANNER), fontSize = 12.sp, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 6.dp))
+        TextButton(onClick = onCancel, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.semantics { contentDescription = EDIT_CANCEL }) {
+            Text(tr(EDIT_CANCEL), fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(4.dp))
     }
 }
 

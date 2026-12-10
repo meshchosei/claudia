@@ -36,5 +36,14 @@ class History(private val max: Int = 1000, private val now: () -> Long = System:
     }
 
     fun clear() { _events.value = emptyList() }
+
+    /** Entfernt alle Einträge ab Nummer [seq] (inklusive); liefert, wie viele Nutzer-Nachrichten ([HistoryEvent.Kind.PROMPT]) dabei wegfielen. */
+    @Synchronized
+    fun truncateFrom(seq: Long): Int {
+        val drop = _events.value.filter { it.seq >= seq }
+        if (drop.isEmpty()) return 0
+        _events.update { list -> list.filter { it.seq < seq } }
+        return drop.count { it.kind == HistoryEvent.Kind.PROMPT }
+    }
     fun last(n: Int, kinds: Set<HistoryEvent.Kind>? = null): List<HistoryEvent> = _events.value.filter { kinds == null || it.kind in kinds }.takeLast(n)
 }

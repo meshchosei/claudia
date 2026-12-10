@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 0.9.31 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 0.9.32 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -141,6 +141,15 @@ alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
+
+**Eigene Nachricht bearbeiten (neu in 0.9.32).** An jeder eigenen Nachricht (`DU`) steht ein dezentes **✎** (Tooltip „Nachricht bearbeiten
+& ab hier neu senden“; nur sichtbar, solange der Tab nicht arbeitet). Ein Klick übernimmt den Text ins Eingabefeld; darüber erscheint der Hinweis
+„Bearbeite Nachricht – beim Senden werden nachfolgende Antworten ersetzt“ mit **Abbrechen** (der Verlauf bleibt dann unverändert). Erst beim Senden
+entfernt CLAUDiA diese Nachricht und alles danach aus dem Tab – sichtbaren Verlauf **und** den Gesprächskontext des Modells – und sendet den
+korrigierten Text als neuen, sauberen Stand. So braucht eine Korrektur keine Tokens für Irrwege und der Verlauf enthält keine widersprüchlichen
+Korrektur-Schleifen (wie „Edit & Retry“ im Web). Das Claude-CLI-Backend ist in CLAUDiA zustandslos (es bekommt den Kontext bei jedem Aufruf aus dem
+Gespräch des Tabs), trägt also nach dem Kürzen ebenfalls nichts Altes mehr mit. Bereits ausgeführte Werkzeug-Aktionen (Dateien, Befehle) werden
+dadurch **nicht** rückgängig gemacht. Das Sitzungsarchiv und der MCP-Verlauf früherer Gespräche bleiben unberührt.
 
 **Eingabe:** startet einzeilig und wächst mit mehrzeiligem Text nach oben; `Strg+Enter` sendet, `Esc` bricht eine laufende
 Antwort ab. Während einer Antwort zeigt eine kompakte Zeile über der Eingabe den aktuellen Schritt (`▸ Denke nach … (Schritt
@@ -845,12 +854,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_0.9.31_amd64.deb` bzw. `claudia-headless_0.9.31_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_0.9.32_amd64.deb` bzw. `claudia-headless_0.9.32_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_0.9.31_amd64.deb
+sudo dpkg -i claudia-headless_0.9.32_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -942,7 +951,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_0.9.31_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_0.9.32_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

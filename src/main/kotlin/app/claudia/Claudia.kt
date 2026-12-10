@@ -1862,6 +1862,9 @@ class Claudia(
      */
     fun sendWithAttachments(prompt: String): Boolean {
         val tab = _active.value
+        val editing = tab.editingSeq.value
+        // Beim Bearbeiten erst prüfen, dass der Lauf überhaupt starten kann – sonst ginge der Verlauf verloren
+        if (editing != null && (tab.busy.value || tab.model.value == null || prompt.isBlank() && tab.attachments.value.isEmpty())) return false
         val a = tab.attachments.value
         val text = when (val r = slash.parse(prompt)) {
             app.claudia.agent.SlashCommands.Result.Help -> { showSlashHelp(); return true }
@@ -1874,7 +1877,40 @@ class Claudia(
             }
             app.claudia.agent.SlashCommands.Result.None -> prompt
         }
+        if (editing != null) truncateFrom(tab, editing)
         return send(text, attachments = a, session = tab).also { if (it) tab.attachments.value = emptyList() }
+    }
+
+    // ------------------------------------------------------------------ Eigene Nachricht bearbeiten & neu senden
+
+    /**
+     * „Nachricht bearbeiten & ab hier neu senden“: merkt die Nachricht [seq] des angezeigten Tabs vor und liefert ihren Text fürs
+     * Eingabefeld (null = nicht möglich: Tab beschäftigt oder keine eigene Nachricht). Verändert den Verlauf noch nicht.
+     */
+    fun beginEdit(seq: Long): String? {
+        val tab = _active.value
+        if (tab.busy.value) return null
+        val e = tab.history.events.value.firstOrNull { it.seq == seq && it.kind == HistoryEvent.Kind.PROMPT && it.seq >= tab.chatFrom.value } ?: return null
+        tab.editingSeq.value = seq
+        return e.text.lineSequence().filterNot { it.startsWith("📎 ") }.joinToString("\n").trim()
+    }
+
+    /** Bearbeitungsmodus beenden; der Verlauf bleibt unverändert. */
+    fun cancelEdit() { _active.value.editingSeq.value = null }
+
+    /**
+     * Verlauf ab Nachricht [seq] entfernen (diese und alle folgenden) und den Gesprächskontext des Tabs entsprechend kürzen.
+     * Beim Claude-CLI-Backend gibt es keine eigene Sitzung: es bekommt den Kontext bei jedem Aufruf aus diesem Gespräch – mit
+     * dem Kürzen trägt es also auch keinen alten Ballast mehr mit.
+     */
+    fun truncateFrom(tab: ChatSession, seq: Long) {
+        val dropped = tab.history.truncateFrom(seq)
+        tab.agent.truncateLastUserMessages(dropped)
+        tab.archivedCount = tab.archivedCount.coerceAtMost(tab.agent.conversation.size)
+        tab.routedModel.value = null
+        tab.editingSeq.value = null
+        if (tab.history.events.value.none { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= tab.chatFrom.value }) tab.autoTitle = true
+        saveTabs()
     }
 
     // ------------------------------------------------------------------ Teilaufträge von Schwester-Instanzen
@@ -1991,6 +2027,8 @@ class Claudia(
 
     /** Erste Verlaufsnummer des aktuellen Gesprächs: „Neu“ leert die Anzeige, der Verlauf (MCP) bleibt erhalten. */
     val chatFrom: StateFlow<Long> = ActiveFlow(_active) { it.chatFrom }
+    /** Nachricht des angezeigten Tabs, die gerade bearbeitet wird (null = keine). */
+    val editingSeq: StateFlow<Long?> = ActiveFlow(_active) { it.editingSeq }
 
     /** Laufende Sitzung des angezeigten Tabs ins Archiv (search_history); danach nicht doppelt. */
     @Synchronized fun archiveSession(): File? = archiveTab(_active.value, clear = true)

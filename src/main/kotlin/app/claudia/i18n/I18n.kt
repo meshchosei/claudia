@@ -209,6 +209,8 @@ object I18n {
         "Nachricht kopieren" to "Copy message",
         "Kopiert" to "Copied",
         "DU" to "YOU",
+        "Nachricht bearbeiten & ab hier neu senden" to "Edit message & resend from here",
+        "Bearbeite Nachricht – beim Senden werden nachfolgende Antworten ersetzt" to "Editing message – sending replaces all following replies",
         "WERKZEUG · {0}" to "TOOL · {0}",
         "ERGEBNIS · {0}" to "RESULT · {0}",
         "DATEI GEÄNDERT" to "FILE CHANGED",

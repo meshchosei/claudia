@@ -50,6 +50,9 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     /** Noch nicht gesendeter Text im Eingabefeld (bleibt beim Tab-Wechsel erhalten). */
     @Volatile var draft: String = ""
 
+    /** Nummer der Nachricht, die gerade bearbeitet wird (null = Normalbetrieb); beim Senden werden sie und alle folgenden ersetzt. */
+    val editingSeq = MutableStateFlow<Long?>(null)
+
     lateinit var agent: AgentLoop
     @Volatile var job: Job? = null
     val runGen = AtomicLong()
