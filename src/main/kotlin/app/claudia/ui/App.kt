@@ -168,19 +168,28 @@ class Flash(private val ms: Long = 1500) {
 @Composable
 fun rememberFlash(): Flash = remember { Flash() }.also { it.Effect() }
 
-/** Kleiner Tooltip über einem Icon. */
+/** Vertikaler Abstand der Tooltip-Blase zum Mauszeiger: größer als jedes kleine Bedienelement (z. B. Palettenbalken, 14 dp), damit die Blase nie auf dem Element liegt. */
+val TIP_OFFSET = 28.dp
+
+/**
+ * Kleiner Tooltip über einem Icon. Die Blase nimmt keinen Fokus und liegt nie auf dem Element: standardmäßig mit [TIP_OFFSET]
+ * unter dem Zeiger, mit [above] (für Elemente am unteren Fensterrand, z. B. Palettenbalken) vollständig oberhalb des Elements –
+ * sonst würde das Fenster die Blase nach oben schieben und sie läge über dem Balken.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun Tip(text: String, content: @Composable () -> Unit) = androidx.compose.foundation.TooltipArea(tooltip = {
+fun Tip(text: String, above: Boolean = false, content: @Composable () -> Unit) = androidx.compose.foundation.TooltipArea(tooltip = {
     Surface(shape = Square, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
         Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
     }
-}, delayMillis = 400, content = content)
+}, delayMillis = 400, tooltipPlacement = if (above) androidx.compose.foundation.TooltipPlacement.ComponentRect(
+    anchor = Alignment.TopCenter, alignment = Alignment.TopCenter, offset = androidx.compose.ui.unit.DpOffset(0.dp, (-4).dp))
+else androidx.compose.foundation.TooltipPlacement.CursorPoint(offset = androidx.compose.ui.unit.DpOffset(0.dp, TIP_OFFSET)), content = content)
 
 /** Kleines klickbares Icon (ohne Rahmen) mit Tooltip und Beschreibung für Tests/Screenreader. */
 @Composable
 fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, enabled: Boolean = true, size: androidx.compose.ui.unit.Dp = 16.dp,
-              alpha: Float = 1f, selected: Boolean? = null, id: String = label, onClick: () -> Unit) = Tip(label) {
+              alpha: Float = 1f, selected: Boolean? = null, id: String = label, above: Boolean = false, onClick: () -> Unit) = Tip(label, above) {
     Box(Modifier.semantics { contentDescription = id; if (selected != null) this.selected = selected }
         .clickable(enabled = enabled, onClick = onClick).padding(4.dp)) {
         Icon(icon, contentDescription = null, tint = tint.copy(alpha = if (enabled) alpha else 0.3f), modifier = Modifier.size(size))
@@ -1298,7 +1307,7 @@ private fun ChatPane(app: Claudia, modifier: Modifier) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
             // Büroklammer: Dateien/Bilder anhängen
             Box(Modifier.height(FIELD_HEIGHT), contentAlignment = Alignment.Center) {
-                SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, enabled = !busy, size = 20.dp) { addFiles(FilePickers.attach()) }
+                SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, enabled = !busy, size = 20.dp, above = true) { addFiles(FilePickers.attach()) }
             }
             Spacer(Modifier.width(4.dp))
             // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
@@ -1624,13 +1633,13 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
             THEME_OPTIONS.forEach { (k, l, icon) ->
                 val sel = theme == k
                 SmallIcon(icon, tr("Design: {0}", tr(l)), MaterialTheme.colorScheme.onBackground, size = 14.dp,
-                    alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel) { onTheme(k) }
+                    alpha = if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA, selected = sel, above = true) { onTheme(k) }
             }
             // Sprache: zwei kleine Flaggen rechts daneben, etwas abgesetzt
             Spacer(Modifier.width(LANG_GAP))
             Lang.values().forEach { l ->
                 val sel = l == lang
-                Tip(l.label) {
+                Tip(l.label, above = true) {
                     Box(Modifier.semantics { contentDescription = "Sprache: ${l.label}"; selected = sel }.clickable { onLang(l) }.padding(4.dp)) {
                         Flag(l, Modifier.size(width = 18.dp, height = 12.dp).alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA))
                     }
@@ -1643,7 +1652,7 @@ private fun SideFooter(theme: String, onTheme: (String) -> Unit, palette: Palett
                 val sel = p == palette
                 val shown = p.applyTo(if (dark) BauhausDark else BauhausLight, dark)
                 // Je Palette drei Farbstreifen; aktive voll deckend, inaktive abgeblasst, ohne Rahmen
-                Tip(tr("Palette {0}", p.label)) {
+                Tip(tr("Palette {0}", p.label), above = true) {
                     Row(Modifier.semantics { contentDescription = "Palette ${p.label}"; selected = sel }
                         .clickable { onPalette(p) }.padding(vertical = 3.dp).size(width = 36.dp, height = 8.dp)
                         .alpha(if (sel) ACTIVE_ALPHA else INACTIVE_ALPHA)) {

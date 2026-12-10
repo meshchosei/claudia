@@ -50,13 +50,13 @@ class Release0932Test {
     private fun Claudia.prompts() = history.events.value.filter { it.kind == HistoryEvent.Kind.PROMPT }
 
     @Test fun versionIs0932() {
-        assertEquals("0.9.32", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.32\""))
-        assertEquals("# CLAUDiA v0.9.32", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.32"))
+        assertEquals("0.9.33", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
+        assertEquals("# CLAUDiA v0.9.33", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.33"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"0.9.32\""))
-        assertTrue(page.contains("claudia_0.9.32_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"0.9.33\""))
+        assertTrue(page.contains("claudia_0.9.33_amd64.deb"))
     }
 
     @Test fun editReplacesHistoryFromThatMessage() {

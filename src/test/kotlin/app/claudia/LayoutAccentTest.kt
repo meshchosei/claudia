@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
@@ -150,6 +151,7 @@ class LayoutAccentTest {
         assertTrue("Gespräch ${talk.left}..$colLeft", talk.left < 40.dp && colLeft - talk.left > 900.dp)
         // Klick auf Balken → onPalette, Klick auf „Dunkel“ → Design
         onNodeWithContentDescription("Palette Nordic").performClick()
+        onAllNodes(androidx.compose.ui.test.isRoot())[0].performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(5f, 5f)) }; waitForIdle()   // Zeiger weg → Tooltip der Palette verschwindet
         onNodeWithContentDescription("Design: Dunkel").performClick()
         waitForIdle()
         assertEquals(Palette.NORDIC, palette)

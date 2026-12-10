@@ -62,11 +62,11 @@ class Release0923Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0923() {
-        assertEquals("0.9.32", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.32\""))
-        assertEquals("# CLAUDiA v0.9.32", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.32"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.32\""))
+        assertEquals("0.9.33", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
+        assertEquals("# CLAUDiA v0.9.33", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.33"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.33\""))
     }
 
     // ------------------------------------------------------------------ Klon-Modell: nur was der Klon meldet

@@ -30,7 +30,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** v0.9.32: user.home des Klon-Dienstes, uninstall-service.sh, `--clean-old` (Installation und Direkt-Upload), Tunnel-Ende beim Löschen eines Klons. */
+/** v0.9.33: user.home des Klon-Dienstes, uninstall-service.sh, `--clean-old` (Installation und Direkt-Upload), Tunnel-Ende beim Löschen eines Klons. */
 class Release0931Test {
     @get:Rule val tmp = TemporaryFolder()
     private val apps = mutableListOf<Claudia>()
@@ -38,13 +38,13 @@ class Release0931Test {
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } }; processes.forEach { it.destroyForcibly() } }
 
     @Test fun versionIs0931() {
-        assertEquals("0.9.32", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.32\""))
-        assertEquals("# CLAUDiA v0.9.32", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.32"))
+        assertEquals("0.9.33", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
+        assertEquals("# CLAUDiA v0.9.33", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.33"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"0.9.32\""))
-        assertTrue(page.contains("claudia_0.9.32_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"0.9.33\""))
+        assertTrue(page.contains("claudia_0.9.33_amd64.deb"))
     }
 
     // ------------------------------------------------------------------ Skripte in einer Test-Wurzel
