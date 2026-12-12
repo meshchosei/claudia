@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 1.0.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 1.1.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -55,7 +55,7 @@ exit
 - Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
 - Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
 - Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
-- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.0.0`, Banner, Disclaimer): CLAUDiA kann
+- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.1.0`, Banner, Disclaimer): CLAUDiA kann
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → **Disclaimer**.
@@ -98,7 +98,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.0.0`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.1.0`.
 
 ## 4. Die Oberfläche
 
@@ -141,6 +141,11 @@ alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
+
+**Neu in 1.1.0 – Tastenkürzel und Tooltips.**
+`Strg+Umschalt+1` / `2` / `3` / `4` schalten das Fenster-Layout (Einzelansicht, 2 bzw. 3 Tabs nebeneinander, `2×2`-Raster),
+`Strg+Umschalt+B` klappt die rechte Seitenleiste ein und aus. Alle Layout-Symbole, `◧`, `📁`, die Tab- und Kachel-Knöpfe und
+die Menüpunkte zeigen ihr Kürzel im Tooltip; die vollständige Liste steht in den Einstellungen (Kapitel 5).
 
 **Neu in 1.0.0 – Meilenstein.**
 Multi-Tab-Fenstermodus `1 / 2 / 3 / 2×2` mit Seitenleiste wie in Chrome: Die vier Layout-Symbole stehen in ihrer Kopfzeile
@@ -292,8 +297,20 @@ Verbesserungsvorschlag lässt sich übernehmen.
 
 ## 5. Tastenkürzel
 
-Kürzel wirken still im ganzen Fenster – sie stehen nicht auf Knöpfen und Menüs. Die wichtigsten Aktionen sind frei
-belegbar unter **Einstellungen → Oberfläche & Darstellung → Tastenkürzel** (gespeichert in `~/.config/claudia/shortcuts.json`):
+Kürzel wirken im ganzen Fenster. Sie stehen nicht auf den Knöpfen, sondern in deren **Tooltips**: Beim Überfahren zeigt jedes
+Layout-Symbol (`1`, `2`, `3`, `2×2`), der Seitenleisten-Schalter `◧`, das Ordner-Symbol `📁`, jeder Tab- und Kachel-Knopf
+(`+` neuer Tab, `↺` benannte Tabs wiederherstellen, `✎` umbenennen, `⚙` Tab-Preferences, `×` schließen), Senden/Stopp, jeder
+Menüpunkt der Kopfleiste und jede Kategorie der Einstellungen eine Sprechblase mit Beschreibung und Kürzel – etwa
+*„2 Tabs nebeneinander (Strg+Umschalt+2)“*, *„Seitenleiste einklappen (Strg+Umschalt+B)“* oder *„Neuer Chat-Tab
+(Strg+Umschalt+T)“*. Die Blase liegt nie auf dem Element und nimmt keine Klicks an. Die Kürzel darin folgen der eigenen Belegung.
+
+Die **vollständige Liste** steht unter **Einstellungen → Oberfläche & Darstellung → Alle Tastenkürzel**, gegliedert nach
+*Belegbar*, *Fenster & Ansicht*, *Chat-Tabs*, *Eingabe & Senden*, *Gesprächsverlauf*, *Modell-Auswahl* und *Editor &
+Formulare*; dieselbe Liste zeigt die Hilfe (`F1`) im Abschnitt „Tastenkürzel“.
+
+### Belegbare Kürzel
+
+Frei belegbar unter **Einstellungen → Oberfläche & Darstellung → Tastenkürzel** (gespeichert in `~/.config/claudia/shortcuts.json`):
 
 | Aktion | Linux / Windows | macOS |
 |---|---|---|
@@ -307,9 +324,18 @@ belegbar unter **Einstellungen → Oberfläche & Darstellung → Tastenkürzel**
 | Eingabefeld fokussieren | `Strg+Umschalt+I` | `⌘+Umschalt+I` |
 | Zeitplan öffnen | `Strg+T` | `⌘+T` |
 | „Über“-Dialog öffnen bzw. schließen | `Strg+I` | `⌘+I` |
+| Einzelansicht (1 Tab) | `Strg+Umschalt+1` | `⌘+Alt+1` |
+| 2 Tabs nebeneinander | `Strg+Umschalt+2` | `⌘+Alt+2` |
+| 3 Tabs nebeneinander | `Strg+Umschalt+3` | `⌘+Alt+3` |
+| 4 Tabs im 2×2-Raster | `Strg+Umschalt+4` | `⌘+Alt+4` |
+| Rechte Seitenleiste ein-/ausklappen | `Strg+Umschalt+B` | `⌘+Umschalt+B` |
 
-Ältere eigene Belegungen bleiben erhalten: Ist `Strg+I` dort schon vergeben (früher „Eingabefeld fokussieren“), bleibt
-„Über“ unbelegt, bis du es selbst belegst oder die Vorgabe zurücksetzt.
+Unter macOS gehören `⌘+Umschalt+3` und `⌘+Umschalt+4` dem System (Bildschirmfotos); deshalb nutzt die macOS-Vorgabe für die
+Layouts `⌘+Alt`.
+
+Ältere eigene Belegungen bleiben erhalten: Neue Aktionen bekommen ihre Vorgabe nur, wenn diese Kombination dort noch frei ist
+(ist z. B. `Strg+I` schon „Eingabefeld fokussieren“, bleibt „Über“ unbelegt, bis du es selbst belegst oder die Vorgabe
+zurücksetzt).
 
 Oben im Kürzel-Bereich schaltet ein Klick zwischen **Linux / Windows (Ctrl)**, **macOS (Meta/Cmd)** und **Individuell**;
 **Auf Standard zurücksetzen** stellt die Vorgabe des Betriebssystems wieder her. Eigene Kombination: auf das Tastenfeld der
@@ -317,32 +343,66 @@ Aktion klicken („Taste drücken …“) und die neue Kombination drücken – 
 `Alt` sind nur F-Tasten und `Esc` erlaubt. Ist eine Kombination doppelt belegt, steht darunter rot **„Doppelt belegt mit: …“**
 (es gilt die obere Aktion der Liste).
 
-Fest und nicht belegbar:
+### Feste Kürzel
+
+**Fenster & Ansicht**
 
 | Taste | Wirkung |
 |---|---|
 | `F2` | Einstellungen öffnen bzw. schließen |
+| `F11` / `Strg+Umschalt+M` | Multi-Tab-Arbeitsmodus ein/aus (Vollbild, Seitenleiste eingeklappt, Tabs nebeneinander) |
 | `Alt+M` | Modell-Auswahl öffnen bzw. schließen |
-| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | in der offenen Modell-Auswahl: wählbares Modell markieren (einzeln, seitenweise, erstes/letztes); `Pos1` / `Ende` springen auch bei getipptem Suchtext in der Liste |
-| `Enter` / `Esc` | in der offenen Modell-Auswahl: markiertes Modell übernehmen (bei Suchtext ohne Markierung den ersten Treffer) / schließen |
 | `Strg+O` | Arbeitsordner wechseln |
 | `Strg+R` | Modelle neu laden |
-| `Esc` | zuerst das oberste Overlay schließen (Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |
-| `Strg+Enter` | Nachricht senden |
+| `Esc` | zuerst das oberste Overlay schließen (Modell-Auswahl → Editor → Admin → Hilfe → Einstellungen), erst dann die Antwort abbrechen |
+
+**Chat-Tabs**
+
+| Taste | Wirkung |
+|---|---|
 | `Strg+Umschalt+T` | neuer Chat-Tab |
 | `Strg+W` | Chat-Tab schließen (ab zwei Tabs) |
 | `Strg+Tab` / `Strg+Bild↓` | nächster Chat-Tab |
 | `Strg+Umschalt+Tab` / `Strg+Bild↑` | vorheriger Chat-Tab |
-| `F11` / `Strg+Umschalt+M` | Multi-Tab-Arbeitsmodus ein/aus (Vollbild, Seitenleiste eingeklappt, Tabs nebeneinander) |
+| `Alt+←` / `Alt+→` | Tab-Leiste: vorheriger / nächster Tab (mit Fokus auf der Leiste auch ohne `Alt`) |
+| `Enter` / `Esc` | beim Umbenennen eines Tabs (Doppelklick auf den Tab): übernehmen / abbrechen |
+
+**Eingabe & Senden**
+
+| Taste | Wirkung |
+|---|---|
+| `Strg+Enter` | Nachricht senden (auch mit der Enter-Taste des Ziffernblocks) |
+| `Enter` / `Umschalt+Enter` | Zeilenumbruch im Eingabefeld – `Enter` allein sendet nie |
+| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
+
+**Gesprächsverlauf**
+
+| Taste | Wirkung |
+|---|---|
 | `Bild↑` / `Bild↓` | Gespräch seitenweise scrollen |
 | `Pos1` / `Ende` | an den Anfang / das Ende des Gesprächs (Fokus im Verlauf oder leeres Eingabefeld, sonst mit `Strg`) |
 | `↑` / `↓` | Gespräch zeilenweise scrollen (Fokus im Verlauf – ein Klick hinein genügt – oder leeres Eingabefeld) |
+| `Strg+C` | markierten Text im Verlauf kopieren |
 
 Während einer Antwort scrollt das Gespräch automatisch mit. Wer nach oben scrollt, um etwas nachzulesen, wird nicht
 zurückgerissen; sobald die Ansicht wieder ganz unten steht (Maus, `Bild↓`, `Ende`), scrollt sie wieder mit.
-| `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
+
+**Modell-Auswahl** (geöffnet)
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | wählbares Modell markieren (einzeln, seitenweise, erstes/letztes); `Pos1` / `Ende` springen auch bei getipptem Suchtext in der Liste |
+| `Enter` / `Esc` | markiertes Modell übernehmen (bei Suchtext ohne Markierung den ersten Treffer) / schließen |
+| `Alt+W` | im Klon-Modus: nur wählbare Modelle anzeigen |
+
+**Editor & Formulare**
+
+| Taste | Wirkung |
+|---|---|
 | `Strg+S` | Editor: speichern |
 | `Strg+Z` / `Strg+Y` | Editor: rückgängig / wiederholen (auch `Strg+Umschalt+Z`) |
+| `Esc` | Editor, Formular oder Overlay schließen |
+| `Enter` | einzeilige Felder (Modell-ID, Warnlimit …): übernehmen |
 
 **Gespräch:** rechts an der Nachrichtenliste ein greifbarer Scrollbalken; Text lässt sich mit der Maus über mehrere
 Nachrichten hinweg markieren und kopieren; **Rechtsklick → Kopieren** schreibt die Markierung direkt in die System-Zwischenablage
@@ -865,7 +925,7 @@ einmalig geladen, auch ohne `--online`; `curl` nötig). Ein selbst gesetztes `cl
 nötig). arm64-Klone nutzen das Java des Servers.
 
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
-(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.0.0`. Nach Ablauf antwortet er mit
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.1.0`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
@@ -962,12 +1022,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_1.0.0_amd64.deb` bzw. `claudia-headless_1.0.0_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_1.1.0_amd64.deb` bzw. `claudia-headless_1.1.0_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_1.0.0_amd64.deb
+sudo dpkg -i claudia-headless_1.1.0_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -996,9 +1056,9 @@ sudo systemctl enable --now claudia-headless
 - **Setup exportieren/importieren** („Klone → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Über** (Knopf oben rechts): `v1.0.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
+- **Über** (Knopf oben rechts): `v1.1.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md`), Repository https://github.com/meshchosei/claudia,
-  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.0.0 ist aktuell“, neuere Version mit
+  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.1.0 ist aktuell“, neuere Version mit
   Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**. Die Fenster **Drittanbieter-Lizenzen** und
   **Datenschutz** haben rechts neben dem Text dieselbe schlanke Bildlaufleiste wie Chat, Einstellungen und Handbuch
   (zum Ziehen; beim Überfahren in der Akzentfarbe).
@@ -1059,7 +1119,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_1.0.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_1.1.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

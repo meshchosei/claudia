@@ -16,7 +16,13 @@ enum class ShortcutAction(val label: String, val linux: String, val mac: String)
     COPY_CHAT("Gesamten Chat kopieren", "Ctrl+Shift+C", "Meta+Shift+C"),
     FOCUS_INPUT("Eingabefeld fokussieren", "Ctrl+Shift+I", "Meta+Shift+I"),
     SCHEDULE("Zeitplan öffnen", "Ctrl+T", "Meta+T"),
-    ABOUT("Über-Dialog öffnen", "Ctrl+I", "Meta+I");
+    ABOUT("Über-Dialog öffnen", "Ctrl+I", "Meta+I"),
+    // v1.1.0: Fenster-Layout und Seitenleiste. macOS: Cmd+Umschalt+3/4 gehören dort den Bildschirmfotos → Cmd+Alt+Ziffer
+    LAYOUT_ONE("Einzelansicht (1 Tab)", "Ctrl+Shift+1", "Meta+Alt+1"),
+    LAYOUT_TWO("2 Tabs nebeneinander", "Ctrl+Shift+2", "Meta+Alt+2"),
+    LAYOUT_THREE("3 Tabs nebeneinander", "Ctrl+Shift+3", "Meta+Alt+3"),
+    LAYOUT_GRID("4 Tabs im 2×2-Raster", "Ctrl+Shift+4", "Meta+Alt+4"),
+    TOGGLE_SIDEBAR("Seitenleiste ein-/ausklappen", "Ctrl+Shift+B", "Meta+Shift+B");
 
     fun default(p: ShortcutPreset): String = if (p == ShortcutPreset.MAC) mac else linux
 }
@@ -45,7 +51,8 @@ data class KeyCombo(val key: String, val ctrl: Boolean = false, val meta: Boolea
             "super" to "Meta", "win" to "Meta", "," to "Comma", "." to "Period", "/" to "Slash", "-" to "Minus", "=" to "Equals",
             "return" to "Enter", "space" to "Space", "pgup" to "PageUp", "pgdn" to "PageDown", "up" to "Up", "down" to "Down")
         private val KEY_DISPLAY = mapOf("Comma" to ",", "Period" to ".", "Slash" to "/", "Minus" to "-", "Equals" to "=", "Up" to "↑", "Down" to "↓",
-            "Left" to "←", "Right" to "→", "Space" to "Leertaste", "Enter" to "Enter")
+            "Left" to "←", "Right" to "→", "Space" to "Leertaste", "Enter" to "Enter",
+            "PageUp" to "Bild↑", "PageDown" to "Bild↓", "Home" to "Pos1", "End" to "Ende")
         /** Tasten, die ohne Modifikator belegt werden dürfen (sonst würde normales Tippen ausgelöst). */
         private val PLAIN_OK = Regex("""F([1-9]|1[0-2])|Esc|Pause|Insert""")
 
@@ -88,7 +95,7 @@ data class KeyCombo(val key: String, val ctrl: Boolean = false, val meta: Boolea
 
 /**
  * Zentrale Tastenkürzel-Verwaltung: Plattform-Vorgabe (Linux/Windows oder macOS) oder individuelle Belegung, gespeichert in
- * `shortcuts.json` im Konfigurationsordner. Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen und Menüs.
+ * `shortcuts.json` im Konfigurationsordner. Kürzel stehen nicht auf Knöpfen, sondern in deren Tooltips.
  */
 class ShortcutManager(private val file: File, private val osDefault: ShortcutPreset = ShortcutPreset.forOs()) {
     data class State(val preset: ShortcutPreset, val bindings: Map<ShortcutAction, KeyCombo>)

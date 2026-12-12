@@ -62,11 +62,11 @@ class Release0921Test {
     }
 
     @Test fun versionIs0921() {
-        assertEquals("1.0.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.0.0\""))
-        assertEquals("# CLAUDiA v1.0.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.0.0"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.0.0\""))
+        assertEquals("1.1.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.0\""))
+        assertEquals("# CLAUDiA v1.1.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.1.0\""))
     }
 
     @Test fun headerFollowsStageOneElseFirstFilledStage() {

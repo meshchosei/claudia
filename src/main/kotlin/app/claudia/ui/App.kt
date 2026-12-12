@@ -359,18 +359,25 @@ const val TAB_NEW = "Neuer Chat-Tab"
 const val TAB_CLOSE = "Tab schließen: "
 const val TAB_STATUS = "Tab-Status: "
 const val TAB_RENAME = "Tab umbenennen"
+const val TAB_RENAME_TIP = "Tab umbenennen (Doppelklick auf den Tab; Enter übernimmt, Esc bricht ab)"
+const val TAB_PREFS_TIP = "Tab-Preferences (Einstellungen dieses benannten Tabs)"
+const val NEWLINE_TIP = "Zeilenumbruch: Enter oder Umschalt+Enter"
 val TAB_HEIGHT = 40.dp
 
 /** Tab-Kürzel: Strg+Umschalt+T neu, Strg+W schließen, Strg+Tab / Strg+Bild↓ weiter, Strg+Umschalt+Tab / Strg+Bild↑ zurück. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean {
-    if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed || e.isAltPressed || app.shortcutRecording) return false
+fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean =
+    e.type == KeyEventType.KeyDown && tabKey(app, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed)
+
+/** Dieselbe Auswertung ohne Ereignis-Objekt (auch für Tests). */
+fun tabKey(app: Claudia, key: Key, ctrl: Boolean, alt: Boolean = false, shift: Boolean = false): Boolean {
+    if (!ctrl || alt || app.shortcutRecording) return false
     return when {
-        e.key == Key.T && e.isShiftPressed -> { app.newTab(); app.requestInputFocus(); true }
-        e.key == Key.W && !e.isShiftPressed -> app.sessions.value.size > 1 && app.requestCloseTab(app.activeTab.value.id)
-        e.key == Key.Tab -> { app.cycleTab(if (e.isShiftPressed) -1 else 1); true }
-        e.key == Key.PageDown -> { app.cycleTab(1); true }
-        e.key == Key.PageUp -> { app.cycleTab(-1); true }
+        key == Key.T && shift -> { app.newTab(); app.requestInputFocus(); true }
+        key == Key.W && !shift -> app.sessions.value.size > 1 && app.requestCloseTab(app.activeTab.value.id)
+        key == Key.Tab -> { app.cycleTab(if (shift) -1 else 1); true }
+        key == Key.PageDown && !shift -> { app.cycleTab(1); true }
+        key == Key.PageUp && !shift -> { app.cycleTab(-1); true }
         else -> false
     }
 }
@@ -478,7 +485,7 @@ private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
         val tabLimitReached = tabs.size >= MAX_TABS
         SmallIcon(
             Icons.Filled.Add,
-            if (tabLimitReached) tr("Maximal {0} Chat-Tabs offen", MAX_TABS) else tr("Neuer Chat-Tab") + " (Ctrl+Shift+T)",
+            if (tabLimitReached) tr("Maximal {0} Chat-Tabs offen", MAX_TABS) else withKeys(tr("Neuer Chat-Tab"), ShortcutOverview.NEW_TAB),
             b.muted,
             enabled = !tabLimitReached,
             id = TAB_NEW
@@ -524,15 +531,15 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
             }, badge = { TabTokenBadge(s, title) { app.selectTab(s.id); popover = true } })
             if (!badgeFits && !renaming) Box(Modifier.size(0.dp).semantics { contentDescription = TAB_TOKEN_HIDDEN + title })
             if (!renaming) {
-                SmallIcon(Icons.Filled.Edit, tr("Tab umbenennen"), b.muted, size = 12.dp, id = TAB_EDIT + title) { app.selectTab(s.id); renaming = true }
-                if (named) SmallIcon(Icons.Filled.Settings, tr("Tab-Preferences"), b.muted, size = 12.dp, id = TAB_PREFS + title) {
+                SmallIcon(Icons.Filled.Edit, tr(TAB_RENAME_TIP), b.muted, size = 12.dp, id = TAB_EDIT + title) { app.selectTab(s.id); renaming = true }
+                if (named) SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), b.muted, size = 12.dp, id = TAB_PREFS + title) {
                     app.selectTab(s.id); app.openTabPrefs(s.id)
                 }
             }
             if (closable) {
                 Spacer(Modifier.width(2.dp))
                 // arbeitet der Tab noch, fragt der Schließen-Dialog nach (v0.9.37: so lassen / im Hintergrund / beenden / löschen)
-                SmallIcon(Icons.Filled.Close, tr("Tab schließen") + " (Ctrl+W)", if (busy) b.red else b.muted, size = 11.dp, id = TAB_CLOSE + title) {
+                SmallIcon(Icons.Filled.Close, withKeys(tr("Tab schließen"), ShortcutOverview.CLOSE_TAB), if (busy) b.red else b.muted, size = 11.dp, id = TAB_CLOSE + title) {
                     app.requestCloseTab(s.id)
                 }
             }
@@ -730,7 +737,7 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
         }
         // ↻ gehört zur LLM-Auswahl: direkt rechts daneben
         Spacer(Modifier.width(6.dp))
-        IconButtonQuiet("↻", tr("Modelle neu laden") + " (" + tr(Shortcut.RELOAD_MODELS.keys) + ")", REFRESH_MODELS, enabled = !discovering) {
+        IconButtonQuiet("↻", withKeys(tr("Modelle neu laden"), ShortcutOverview.RELOAD_MODELS), REFRESH_MODELS, enabled = !discovering) {
             scope.launch { app.discoverModels() }
         }
         Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
@@ -738,7 +745,7 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
         val schedules by app.schedules.list.collectAsState()
         val active = schedules.count { it.enabled }
         val keys by app.shortcuts.state.collectAsState()
-        fun hint(label: String, a: ShortcutAction): String = keys.bindings[a]?.let { tr("{0} ({1})", label, it.display()) } ?: label
+        fun hint(label: String, a: ShortcutAction): String = withKeys(label, keys.bindings[a])
         val settingsOpen by app.settings.collectAsState()
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.semantics { contentDescription = TOP_MENU }) {
@@ -1289,12 +1296,14 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             if (header != null) header() else ChatTabsInline(app, Modifier.weight(1f))
             if (copied.on) Text("✓ " + tr(COPIED), color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
             // „Gesamten Chat kopieren“: dezentes Icon (Tooltip) direkt neben dem Chat-Leeren-Icon
-            SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, tr(COPY_ALL), fg, enabled = shown.isNotEmpty()) { copyAll() }
-            SmallIcon(Icons.Filled.DeleteSweep, tr("{0} · Neuer Chat ({1})", tr(CLEAR_CHAT), Shortcut.NEW_CHAT.keys), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { focusTab(); app.newChat() }
+            val keys by app.shortcuts.state.collectAsState()
+            SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, withKeys(tr(COPY_ALL), keys.bindings[ShortcutAction.COPY_CHAT]), fg,
+                enabled = shown.isNotEmpty(), id = tr(COPY_ALL)) { copyAll() }
+            SmallIcon(Icons.Filled.DeleteSweep, tr(CLEAR_CHAT) + " · " + withKeys(tr("Neuer Chat"), keys.bindings[ShortcutAction.NEW_CHAT]), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { focusTab(); app.newChat() }
             if (tile > 0) {
                 val open by app.sessions.collectAsState()
                 Box(Modifier.semantics { contentDescription = PANE_TITLEBAR + tile + if (highlight) " aktiv" else "" })
-                SmallIcon(Icons.Filled.Close, if (open.size > 1) tr("Tab schließen") + " (Ctrl+W)" else tr("Der letzte Tab bleibt offen"), fg,
+                SmallIcon(Icons.Filled.Close, if (open.size > 1) withKeys(tr("Tab schließen"), ShortcutOverview.CLOSE_TAB) else tr("Der letzte Tab bleibt offen"), fg,
                     enabled = open.size > 1, id = PANE_CLOSE + tile) { app.requestCloseTab(tab.id) }
             }
           }
@@ -1369,17 +1378,19 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
                 // startet einzeilig (40 dp) und wächst bei mehrzeiligem Text bis 180 dp nach oben mit
                 CompactField(input, { input = it }, modifier = Modifier.fillMaxWidth().heightIn(min = FIELD_HEIGHT, max = 180.dp).focusRequester(inputFocus)
                     .onFocusChanged { inputFocused = it.isFocused; if (it.isFocused) focusTab() }.semantics { contentDescription = CHAT_INPUT }
-                    .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && it.isCtrlPressed) { send(); true } else false },
+                    .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter) && it.isCtrlPressed) { send(); true } else false },
                     textStyle = LocalTextStyle.current.copy(fontSize = 14.sp), shape = Square, colors = fieldColors())
                 if (input.isEmpty()) InputPlaceholder(narrow, fieldWidth, Modifier.align(Alignment.CenterStart))
             }
             Spacer(Modifier.width(if (narrow) 6.dp else 10.dp))
+            val sendTip = withKeys(tr("Senden"), ShortcutOverview.SEND) + " · " + tr(NEWLINE_TIP)
+            val stopTip = withKeys(tr("Stopp"), app.shortcuts.state.collectAsState().value.bindings[ShortcutAction.CANCEL])
             if (narrow) {
-                if (busy) IconAction(Icons.Filled.Stop, tr("Stopp"), STOP_ICON, b.red) { app.stop(session = tab) }
-                else IconAction(Icons.AutoMirrored.Filled.Send, tr("Senden") + " (Ctrl+Enter)", SEND_ICON, b.blue,
+                if (busy) IconAction(Icons.Filled.Stop, stopTip, STOP_ICON, b.red) { app.stop(session = tab) }
+                else IconAction(Icons.AutoMirrored.Filled.Send, sendTip, SEND_ICON, b.blue,
                     enabled = input.isNotBlank() || attached.isNotEmpty()) { send() }
-            } else if (busy) CalmButton(tr("Stopp"), b.red, Modifier.height(FIELD_HEIGHT), strong = true) { app.stop(session = tab) }
-            else CalmButton(tr("Senden"), b.blue, Modifier.height(FIELD_HEIGHT), strong = true, enabled = input.isNotBlank() || attached.isNotEmpty()) { send() }
+            } else if (busy) Tip(stopTip) { CalmButton(tr("Stopp"), b.red, Modifier.height(FIELD_HEIGHT), strong = true) { app.stop(session = tab) } }
+            else Tip(sendTip) { CalmButton(tr("Senden"), b.blue, Modifier.height(FIELD_HEIGHT), strong = true, enabled = input.isNotBlank() || attached.isNotEmpty()) { send() } }
         }
     }
 }
@@ -1826,7 +1837,7 @@ internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
     // nur der gewählte Arbeitsordner – keine Auflistung von Git-Repositories der Festplatte
     Card(WORKSPACE_CARD, LocalBauhaus.current.blue, initiallyOpen = true) {
         Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = WORKSPACE_PATH })
-        Tip(tr("Ordner wechseln …") + " (" + tr(Shortcut.OPEN_FOLDER.keys) + ")") {
+        Tip(withKeys(tr("Ordner wechseln …"), ShortcutOverview.OPEN_FOLDER)) {
             TextButton(onClick = { pickFolder()?.let { app.setWorkspace(it) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Ordner wechseln …"), fontSize = 12.sp) }
         }
     }

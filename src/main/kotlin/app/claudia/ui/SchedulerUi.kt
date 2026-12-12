@@ -62,7 +62,7 @@ const val SHORTCUT_KEY = "Kürzel aufzeichnen: "
 const val SHORTCUT_CONFLICT = "Doppelbelegung: "
 const val SHORTCUT_ERROR = "Kürzel-Fehler"
 const val SCHED_HINT = "Automationen laufen einmal pro Tag – zur festen Uhrzeit oder irgendwann im Zeitbereich, sobald CLAUDiA frei ist. Auch headless auf Klonen. Aufgaben auf der Mutter können auch bei jedem Ergebnis eines Klons anlaufen. Ergebnisse erscheinen im Verlauf mit [Zeitplan · Name]."
-const val SHORTCUT_HINT = "Kürzel wirken still im Hintergrund – sie stehen nicht auf Knöpfen. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Alt+M Modell-Auswahl, Strg+O Ordner, Strg+R Modelle neu laden."
+const val SHORTCUT_HINT = "Kürzel stehen nicht auf den Knöpfen, sondern in deren Tooltips. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Fest: F2 Einstellungen, Alt+M Modell-Auswahl, Strg+O Ordner, Strg+R Modelle neu laden."
 
 /** 2. Befehle & Zeitplan: geplante Aufgaben und eigene /befehle im Überblick. */
 @Composable
@@ -275,6 +275,32 @@ fun InterfacePage(app: Claudia) {
         }
         error?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = SHORTCUT_ERROR }) }
     }
+    ShortcutOverviewBlock(st.bindings)
+}
+
+const val SHORTCUT_OVERVIEW = "Tastenkürzel-Übersicht"
+const val SHORTCUT_OVERVIEW_GROUP = "Kürzel-Gruppe: "
+const val SHORTCUT_OVERVIEW_ITEM = "Kürzel-Eintrag: "
+
+/** v1.1.0: alle Tastenkürzel der Oberfläche, gegliedert – belegbare mit aktueller Belegung, dazu alle festen ([ShortcutOverview]). */
+@Composable
+fun ShortcutOverviewBlock(bindings: Map<ShortcutAction, app.claudia.KeyCombo>) {
+    val b = LocalBauhaus.current
+    SectionBlock("ALLE TASTENKÜRZEL", b.blue) {
+        Column(Modifier.fillMaxWidth().semantics { contentDescription = SHORTCUT_OVERVIEW }) {
+            ShortcutOverview.groups(bindings).forEach { g ->
+                Text(tr(g.title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = b.muted,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp).semantics { contentDescription = SHORTCUT_OVERVIEW_GROUP + g.title })
+                g.items.forEach { i ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).semantics(mergeDescendants = true) { contentDescription = SHORTCUT_OVERVIEW_ITEM + i.label },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr(i.label), fontSize = 12.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                        Text(i.keys(), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Tasten-Feld: zeigt die Kombination; Klick → „Taste drücken …“ und die nächste Kombination wird übernommen. */
@@ -300,5 +326,6 @@ private fun KeyRecorder(app: Claudia, combo: KeyCombo?, active: Boolean, onStart
 
 /** Kombination in der Sprache der Oberfläche (Strg/Umschalt bzw. Ctrl/Shift). */
 fun localDisplay(c: KeyCombo): String = c.display().let {
-    if (app.claudia.i18n.I18n.lang == app.claudia.i18n.Lang.EN) it.replace("Strg", "Ctrl").replace("Umschalt", "Shift").replace("Leertaste", "Space") else it
+    if (app.claudia.i18n.I18n.lang == app.claudia.i18n.Lang.EN) it.replace("Strg", "Ctrl").replace("Umschalt", "Shift").replace("Leertaste", "Space")
+        .replace("Bild↑", "PgUp").replace("Bild↓", "PgDn").replace("Pos1", "Home").replace("Ende", "End") else it
 }

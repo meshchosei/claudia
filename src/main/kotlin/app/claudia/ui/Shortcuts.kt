@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import app.claudia.PaneLayout
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -25,26 +26,6 @@ import app.claudia.KeyCombo
 import app.claudia.ShortcutAction
 import kotlinx.coroutines.launch
 import java.io.File
-
-/**
- * Einheitliches Tastatur-Bedienkonzept: ein Kürzel je Hauptaktion, im Fenster (Main.kt) und in der Oberfläche registriert
- * und dezent im zugehörigen Knopf angezeigt ([Kbd]). Reihenfolge = Anzeige in Hilfe und Handbuch.
- */
-enum class Shortcut(val keys: String, val action: String) {
-    HELP("F1", "Hilfe / Handbuch öffnen bzw. schließen"),
-    SETTINGS("F2", "Einstellungen öffnen bzw. schließen"),
-    NEW_CHAT("Strg+N", "Neuer Chat (Gespräch leeren, alte Sitzung ins Archiv)"),
-    OPEN_FOLDER("Strg+O", "Arbeitsordner wechseln"),
-    RELOAD_MODELS("Strg+R", "Modelle neu laden"),
-    MODEL_MENU("Alt+M", "Modell-Auswahl öffnen bzw. schließen"),
-    MODEL_NAV("↑ / ↓ / Bild↑ / Bild↓ / Pos1 / Ende / Enter", "In der Modell-Auswahl: Modell markieren und übernehmen"),
-    ESCAPE("Esc", "Geöffnetes Overlay schließen (Editor, Admin, Hilfe, Einstellungen) – sonst laufende Generierung abbrechen"),
-    SEND("Strg+Enter", "Nachricht senden"),
-    NEW_TAB("Strg+Umschalt+T", "Neuer Chat-Tab (eigenes Gespräch, Modell und Arbeitsordner)"),
-    CLOSE_TAB("Strg+W", "Chat-Tab schließen (ab zwei Tabs)"),
-    NEXT_TAB("Strg+Tab / Strg+Bild↓", "Nächster Chat-Tab (mit Umschalt bzw. Strg+Bild↑: vorheriger)"),
-    WORK_MODE("F11 / Strg+Umschalt+M", "Multi-Tab-Arbeitsmodus ein/aus (Vollbild, Seitenleiste eingeklappt, Tabs nebeneinander)"),
-}
 
 /**
  * Globale Kürzel auswerten; true = verbraucht. [pickFolder] = Ordnerwahl (null = Strg+O nicht verfügbar).
@@ -96,10 +77,26 @@ fun perform(app: Claudia, a: ShortcutAction): Boolean = when (a) {
     ShortcutAction.FOCUS_INPUT -> { app.closeHelp(); app.closeSettings(); app.requestInputFocus(); true }
     ShortcutAction.SCHEDULE -> { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS); true }
     ShortcutAction.ABOUT -> { if (app.about.value) app.closeAbout() else app.openAbout(); true }
+    ShortcutAction.LAYOUT_ONE -> { app.stage.setLayout(PaneLayout.ONE); true }
+    ShortcutAction.LAYOUT_TWO -> { app.stage.setLayout(PaneLayout.TWO); true }
+    ShortcutAction.LAYOUT_THREE -> { app.stage.setLayout(PaneLayout.THREE); true }
+    ShortcutAction.LAYOUT_GRID -> { app.stage.setLayout(PaneLayout.GRID); true }
+    ShortcutAction.TOGGLE_SIDEBAR -> { app.stage.toggleSide(); true }
+}
+
+/** Belegbare Aktion zu einem Layout (Tooltips der Layout-Symbole). */
+fun layoutAction(l: PaneLayout): ShortcutAction = when (l) {
+    PaneLayout.ONE -> ShortcutAction.LAYOUT_ONE
+    PaneLayout.TWO -> ShortcutAction.LAYOUT_TWO
+    PaneLayout.THREE -> ShortcutAction.LAYOUT_THREE
+    PaneLayout.GRID -> ShortcutAction.LAYOUT_GRID
 }
 
 /** Compose-Taste → feste Schreibweise des [KeyCombo] (null = nicht belegbar, z. B. reine Modifikatoren). */
 fun keyName(k: Key): String? = KEY_NAMES[k]
+
+/** Alle belegbaren Tasten (für die Vollständigkeitsprüfung der Tastenkürzel-Übersicht). */
+val namedKeys: Set<Key> get() = KEY_NAMES.keys
 
 private val KEY_NAMES: Map<Key, String> = buildMap {
     listOf(Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M, Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S,

@@ -38,7 +38,6 @@ import app.claudia.ui.MODEL_ITEM
 import app.claudia.ui.MODEL_MARKED
 import app.claudia.ui.MODEL_SEARCH
 import app.claudia.ui.ModelGroups
-import app.claudia.ui.Shortcut
 import app.claudia.ui.filterModels
 import app.claudia.ui.handleShortcut
 import kotlinx.coroutines.runBlocking
@@ -125,7 +124,7 @@ class Release0927Test {
         assertTrue("`Alt+M`" in File("HANDBUCH.md").readText())
         I18n.lang = Lang.EN
         assertEquals("Model picker (Alt+M)", tr(MODEL_FIELD_TIP))
-        Shortcut.entries.filter { it.name.startsWith("MODEL_") }.forEach { assertNotEquals(it.action, tr(it.action)) }
+        app.claudia.ui.ShortcutOverview.FIXED.first { it.title == "MODELL-AUSWAHL" }.items.forEach { assertNotEquals(it.label, tr(it.label)) }
     }
 
     @Test fun arrowsPageHomeEndAndEnterNavigate() = runDesktopComposeUiTest(width = 1360, height = 860) {

@@ -11,12 +11,12 @@ object Help {
     data class Entry(val key: String, val text: String)
     data class Section(val title: String, val entries: List<Entry> = emptyList(), val block: String? = null)
 
-    /** Tastenkürzel der Oberfläche. */
-    val SHORTCUTS = app.claudia.ui.Shortcut.entries.map { Entry(it.keys, it.action) } + listOf(
-        Entry("/", "am Anfang der Eingabe: eigener Befehl, z. B. /review – /help listet alle"),
-        Entry("Strg+S", "Editor: speichern"),
-        Entry("Strg+Z / Strg+Y", "Editor: rückgängig / wiederholen (auch Strg+Umschalt+Z)"),
-    )
+    /** Tastenkürzel der Oberfläche mit [bindings] (Vorgabe: Belegung des Betriebssystems) – dieselbe Liste wie in den Einstellungen. */
+    fun shortcuts(bindings: Map<ShortcutAction, KeyCombo> = ShortcutAction.entries.associateWith { KeyCombo.parse(it.default(ShortcutPreset.forOs()))!! }): List<Entry> =
+        app.claudia.ui.ShortcutOverview.groups(bindings).flatMap { g -> g.items.map { Entry(it.keys(), tr(it.label)) } }
+
+    /** Tastenkürzel mit der Vorgabe-Belegung. */
+    val SHORTCUTS: List<Entry> get() = shortcuts()
 
     /** Wichtige Dateien und Orte. */
     val PLACES = listOf(
@@ -55,7 +55,7 @@ object Help {
     fun sections(app: Claudia): List<Section> = listOf(
         Section(tr("Eigene /befehle"), app.slash.list().map { Entry("/${it.name}" + if (it.project) " [${tr("Projekt")}]" else "", it.summary) } +
             Entry("/help", tr("alle /befehle im Gespräch auflisten"))),
-        Section(tr("Tastenkürzel"), SHORTCUTS),
+        Section(tr("Tastenkürzel"), shortcuts(app.shortcuts.state.value.bindings)),
         Section(tr("Werkzeuge der Schwester"), app.tools.all.map { Entry(it.name, firstSentence(it.description)) }),
         Section(tr("MCP-Werkzeuge dieser Instanz (eingehend)"), app.servedTools().map { Entry(it.name, firstSentence(it.description)) }),
         Section(tr("Kommandozeile"), block = Banner.options().trim()),

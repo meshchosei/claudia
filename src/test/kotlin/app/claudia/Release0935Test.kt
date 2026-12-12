@@ -29,7 +29,6 @@ import app.claudia.ui.PANE_PREFIX
 import app.claudia.ui.SIDE_CARDS
 import app.claudia.ui.SIDE_TOGGLE
 import app.claudia.ui.STAGE
-import app.claudia.ui.Shortcut
 import app.claudia.ui.TAB_BAR
 import app.claudia.ui.handleShortcut
 import app.claudia.ui.workModePlacement
@@ -58,11 +57,11 @@ class Release0935Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0935() {
-        assertEquals("1.0.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.0.0\""))
-        assertEquals("# CLAUDiA v1.0.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.0.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.0.0_amd64.deb"))
+        assertEquals("1.1.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.0\""))
+        assertEquals("# CLAUDiA v1.1.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_1.1.0_amd64.deb"))
         assertTrue(File("src/main/kotlin/app/claudia/ui/MultiPaneStage.kt").isFile)
     }
 
@@ -140,7 +139,7 @@ class Release0935Test {
         assertTrue(handleShortcut(c, Key.F11)); assertFalse(c.stage.workMode.value)
         assertTrue(handleShortcut(c, Key.M, ctrl = true, shift = true)); assertTrue(c.stage.workMode.value)
         assertTrue(handleShortcut(c, Key.M, ctrl = true, shift = true)); assertFalse(c.stage.workMode.value)
-        assertTrue(Shortcut.entries.any { it.keys == "F11 / Strg+Umschalt+M" })
+        assertTrue(Help.SHORTCUTS.any { it.key == "F11 / Strg+Umschalt+M" })
         assertTrue("`F11` / `Strg+Umschalt+M`" in File("HANDBUCH.md").readText())
     }
 

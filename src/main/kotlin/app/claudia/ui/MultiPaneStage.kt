@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import app.claudia.ShortcutAction
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -199,10 +200,10 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
                     onClick = { open = false; newTabIn(app, pane, shown) }, modifier = Modifier.semantics { contentDescription = PANE_NEW_TAB + (pane + 1) })
             }
         }
-        SmallIcon(Icons.Filled.Edit, tr("Tab umbenennen"), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_EDIT + title) {
+        SmallIcon(Icons.Filled.Edit, tr(TAB_RENAME_TIP), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_EDIT + title) {
             app.selectTab(tab.id); renaming = true
         }
-        if (named) SmallIcon(Icons.Filled.Settings, tr("Tab-Preferences"), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_PREFS + title) {
+        if (named) SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_PREFS + title) {
             app.selectTab(tab.id); app.openTabPrefs(tab.id)
         }
         // Token-Zähler der Kachel; Klick öffnet Reset und Warnlimit
@@ -264,11 +265,12 @@ private fun EmptyPane(app: Claudia, pane: Int, shown: List<String?>) {
 @Composable
 fun StageControls(app: Claudia, vertical: Boolean = false) {
     val layout by app.stage.layout.collectAsState()
+    val keys by app.shortcuts.state.collectAsState()
     val ink = MaterialTheme.colorScheme.onSurface
     val chips: @Composable () -> Unit = {
         PaneLayout.entries.forEach { l ->
             val on = l == layout
-            StageChip(on, tr(layoutName(l)), LAYOUT_PREFIX + l.label, { app.stage.setLayout(l) }) { layoutGlyph(l, if (on) ink else ink.copy(alpha = 0.55f)) }
+            StageChip(on, withKeys(tr(layoutName(l)), keys.bindings[layoutAction(l)]), LAYOUT_PREFIX + l.label, { app.stage.setLayout(l) }) { layoutGlyph(l, if (on) ink else ink.copy(alpha = 0.55f)) }
         }
     }
     val tag = Modifier.semantics { contentDescription = STAGE_CONTROLS }
@@ -280,8 +282,9 @@ fun StageControls(app: Claudia, vertical: Boolean = false) {
 @Composable
 fun SideToggle(app: Claudia) {
     val side by app.stage.sideOpen.collectAsState()
+    val keys by app.shortcuts.state.collectAsState()
     val ink = MaterialTheme.colorScheme.onSurface
-    StageChip(false, tr(if (side) "Seitenleiste einklappen" else "Seitenleiste ausklappen"), SIDE_TOGGLE, { app.stage.toggleSide() }) { sidebarGlyph(side, ink) }
+    StageChip(false, withKeys(tr(if (side) "Seitenleiste einklappen" else "Seitenleiste ausklappen"), keys.bindings[ShortcutAction.TOGGLE_SIDEBAR]), SIDE_TOGGLE, { app.stage.toggleSide() }) { sidebarGlyph(side, ink) }
 }
 
 /** Eingeklappte Seitenleiste: schmale Symbol-Spalte am rechten Rand – Aufklappen, Arbeitsordner, Layouts 1 · 2 · 3 · 2×2. */
@@ -377,7 +380,7 @@ private fun FolderQuickButton(app: Claudia, pickFolder: () -> File?) {
     val ink = MaterialTheme.colorScheme.onSurface
     var open by remember { mutableStateOf(false) }
     Box {
-        StageChip(open, tr("Arbeitsordner wechseln") + ": " + ws.path, FOLDER_BUTTON, { open = true }) {
+        StageChip(open, withKeys(tr("Arbeitsordner wechseln"), ShortcutOverview.OPEN_FOLDER) + ": " + ws.path, FOLDER_BUTTON, { open = true }) {
             folderGlyph(ink)
         }
         DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = 340.dp, max = 440.dp)) {

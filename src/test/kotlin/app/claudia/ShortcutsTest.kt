@@ -15,7 +15,6 @@ import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.HELP_LAYER
 import app.claudia.ui.SETTINGS_LAYER
-import app.claudia.ui.Shortcut
 import app.claudia.ui.handleShortcut as uiShortcut
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -112,7 +111,8 @@ class ShortcutsTest {
         onNodeWithText("?", useUnmergedTree = true).assertExists(); onNodeWithText("↻", useUnmergedTree = true).assertExists()
         // Hilfe-Abschnitt und Handbuch nennen alle Kürzel
         val keys = Help.SHORTCUTS.map { it.key }
-        Shortcut.entries.forEach { assertTrue(it.keys, it.keys in keys) }
+        listOf("F1", "F2", "Strg+N", "Strg+O", "Strg+R", "Alt+M", "Strg+Enter", "Esc", "Strg+Umschalt+T", "Strg+W", "Strg+Tab / Strg+Bild↓",
+            "F11 / Strg+Umschalt+M").forEach { assertTrue(it, it in keys) }
         val hb = Help.handbook()!!
         listOf("`F1`", "`F2`", "`Strg+N`", "`Strg+O`", "`Strg+R`", "`Esc`").forEach { assertTrue("Handbuch ohne $it", it in hb) }
         // F1 und F2 auch über die echte Tastatur im Fenster

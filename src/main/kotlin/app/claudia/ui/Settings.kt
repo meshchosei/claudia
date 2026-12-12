@@ -1,5 +1,6 @@
 package app.claudia.ui
 
+import app.claudia.KeyCombo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -100,6 +101,8 @@ fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
 fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, subtitle: String, selected: Boolean,
             desc: String, iconDesc: String? = null, onClick: () -> Unit) {
     val b = LocalBauhaus.current
+    // Tooltip mit vollem Untertitel (in der Leiste oft gekürzt); klickdurchlässig wie alle Blasen ([Tip])
+    Tip("$title – $subtitle") {
     Row(Modifier.fillMaxWidth().background(if (selected) b.accent.copy(alpha = NAV_ACTIVE_ALPHA) else Color.Transparent)
         .semantics { contentDescription = desc; this.selected = selected }.clickable(onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +114,7 @@ fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, 
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
     }
 }
 val NAV_WIDTH = 240.dp
@@ -260,7 +264,9 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                 Text(tr("EINSTELLUNGEN"), style = BarTitleStyle.copy(fontSize = 13.sp), color = b.ink, maxLines = 1)
                 Text(tr(page.title), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            BarButton(tr("Fertig"), bar, Modifier.padding(end = 10.dp).semantics { contentDescription = SETTINGS_DONE }) { app.closeSettings() }
+            Tip(withKeys(tr("Einstellungen schließen"), KeyCombo("Esc"))) {
+                BarButton(tr("Fertig"), bar, Modifier.padding(end = 10.dp).semantics { contentDescription = SETTINGS_DONE }) { app.closeSettings() }
+            }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(b.line))
         Row(Modifier.weight(1f).fillMaxWidth()) {
