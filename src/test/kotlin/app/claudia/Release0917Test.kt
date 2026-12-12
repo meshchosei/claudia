@@ -32,11 +32,11 @@ class Release0917Test {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun versionIs0917() {
-        assertEquals("0.9.33", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
-        assertEquals("# CLAUDiA v0.9.33", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.33"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"0.9.33\""))
+        assertEquals("1.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.0.0\""))
+        assertEquals("# CLAUDiA v1.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.0.0\""))
         assertTrue(File("README.md").readText().contains("cli_live_progress=false"))
     }
 

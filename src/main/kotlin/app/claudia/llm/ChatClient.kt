@@ -8,8 +8,8 @@ import org.json.JSONObject
 /** Ein vom Modell angeforderter Werkzeugaufruf. */
 data class ToolCall(val id: String, val name: String, val arguments: JSONObject)
 
-/** Antwort des Modells: Text und/oder Werkzeugaufrufe. */
-data class ChatReply(val content: String?, val toolCalls: List<ToolCall>, val raw: JSONObject? = null)
+/** Antwort des Modells: Text und/oder Werkzeugaufrufe; [usage] = vom Anbieter gemeldete Tokens (null = keine Angabe → Schätzung). */
+data class ChatReply(val content: String?, val toolCalls: List<ToolCall>, val raw: JSONObject? = null, val usage: TokenUsage? = null)
 
 /** Austauschbar für Tests: ein Schritt „Nachrichten + Werkzeuge → Antwort“. */
 interface ChatBackend {
@@ -91,7 +91,8 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
                     ToolCall(c.optString("id").ifEmpty { "call_$i" }, f.getString("name"), args)
                 }
             }.orEmpty()
-            return ChatReply(msg.optString("content").takeIf { !msg.isNull("content") && it.isNotBlank() }, calls, msg)
+            // Token-Verbrauch (v0.9.36): `usage` (OpenAI-kompatibel/Anthropic) bzw. `usageMetadata` (Gemini) – siehe [Tokens.parse]
+            return ChatReply(msg.optString("content").takeIf { !msg.isNull("content") && it.isNotBlank() }, calls, msg, Tokens.parse(o))
         }
     }
 }

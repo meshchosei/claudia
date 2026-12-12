@@ -246,7 +246,7 @@ class Release093Test {
     }
 
     @Test fun versionIs093() {
-        assertEquals("0.9.33", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
+        assertEquals("1.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.0.0\""))
     }
 }

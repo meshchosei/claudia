@@ -115,7 +115,7 @@ class UpdateAndPackagingTest {
         assertEquals(listOf("libc6 (>= 2.31)", "libx11-6", "libxext6", "libxrender1", "libxtst6", "libxi6", "libfreetype6", "libfontconfig1", "libgl1", "xdg-utils"), depends)
         // keine System-Java-Pakete, keine t64-/Debian-only-Namen
         depends.forEach { d -> assertFalse(d, Regex("""(?i)openjdk|jre|java|t64|libjpeg62-turbo""").containsMatchIn(d)) }
-        assertTrue(gradle.contains("(Depends|Recommends|Pre-Depends)"))                // jpackages Liste wird ersetzt
+        assertTrue(gradle.contains("(Depends|Recommends|Pre-Depends|License)"))                // jpackages Liste wird ersetzt
         // fertiges Paket (falls gebaut): genau diese Depends-Zeile
         val deb = File("build/compose/binaries/main/deb/claudia_${AppVersion.NAME}_amd64.deb")
         val dpkg = listOf("/usr/bin/dpkg-deb", "/bin/dpkg-deb").any { File(it).canExecute() }

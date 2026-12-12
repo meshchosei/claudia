@@ -37,5 +37,9 @@ cp "build/compose/binaries/main/deb/claudia_${VERSION}_amd64.deb" "$OUT/"
 cp "build/headless/claudia-headless_${VERSION}_amd64.deb" "build/headless/claudia-headless_${VERSION}_amd64.tar.gz" "$OUT/"
 cp claudia-starter-config.zip LICENSE THIRD-PARTY-LICENSES.md DATENSCHUTZ.md PRIVACY.md "$OUT/"
 FILES="claudia_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.deb claudia-headless_${VERSION}_amd64.tar.gz claudia-starter-config.zip LICENSE THIRD-PARTY-LICENSES.md DATENSCHUTZ.md PRIVACY.md"
+# Quellcode zum Release (GPL-3.0): genau der eingecheckte Stand (HEAD)
+git diff --quiet HEAD -- || echo "WARNUNG: nicht eingecheckte Änderungen fehlen im Quellarchiv" >&2
+git archive --format=tar.gz --prefix="claudia-${VERSION}/" -o "$OUT/claudia-${VERSION}.tar.gz" HEAD
+FILES="$FILES claudia-${VERSION}.tar.gz"
 (cd "$OUT" && sha256sum $FILES > SHA256SUMS)
 for f in $FILES SHA256SUMS; do echo "RELEASE: $OUT/$f"; done

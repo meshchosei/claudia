@@ -79,7 +79,9 @@ class ClipboardAndSisterTest {
     @Test fun noAgentInVisibleTextsAndPromptForbidsIt() {
         // sichtbare Texte: deutsche Schlüssel und englische Übersetzungen
         val agent = Regex("""(?i)\bagent""")
-        val hits = I18n.EN.entries.filter { (de, en) -> agent.containsMatchIn(de) || agent.containsMatchIn(en) }.map { it.key }
+        // Ausnahme: der System-Check-Abschnitt für fremde CLI-Programme (Claude Code, Codex …) – nicht für CLAUDiA selbst
+        val external = setOf("CLI-Agenten / Harnesses")
+        val hits = I18n.EN.entries.filter { (de, en) -> de !in external && (agent.containsMatchIn(de) || agent.containsMatchIn(en)) }.map { it.key }
         assertTrue("Agent in Texten: $hits", hits.isEmpty())
         assertFalse(agent.containsMatchIn(Banner.DISCLAIMER)); assertFalse(agent.containsMatchIn(Banner.help()))
         val home = tmp.newFolder("home")

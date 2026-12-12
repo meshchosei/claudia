@@ -25,6 +25,8 @@ class ConfigChecker(
     private val env: Map<String, String> = System.getenv(),
     private val home: File = File(System.getProperty("user.home")),
     private val urlTimeoutMs: Long = 6000,
+    /** Zusätzliche Suchordner für CLI-Programme (im Betrieb: [app.claudia.llm.CliPaths.machineDirs]). */
+    private val cliDirs: () -> List<File> = { emptyList() },
 ) {
     enum class Level { OK, INFO, WARN, ERROR }
     /** Ein Befund; [line] 1-basiert (null = ganze Datei). */
@@ -86,8 +88,8 @@ class ConfigChecker(
         if (active.isEmpty()) out += Finding(Level.INFO, "Kein CLI-Backend aktiv.")
         for (b in active) {
             val line = lineOf(text, b.name + " |") ?: lineOf(text, b.name)
-            val bin = CliBackends.find(b.program, env, home)
-            out += if (bin == null) Finding(Level.WARN, "${b.name}: Programm „${b.program}“ nicht gefunden (PATH, ~/.local/bin) – erscheint nicht im Dropdown", line)
+            val bin = CliBackends.find(b.program, env, home, cliDirs())
+            out += if (bin == null) Finding(Level.WARN, "${b.name}: Programm „${b.program}“ nicht gefunden (PATH, ~/.local/bin, npm/nvm/volta/fnm, Login-Shell) – erscheint nicht im Dropdown", line)
                 else Finding(Level.OK, "${b.name}: ${bin.path} · ${b.models.size} Modell(e)", line)
             val cmd = b.command.joinToString(" ")
             if ("{model}" !in cmd) out += Finding(Level.WARN, "${b.name}: kein {model} im Befehl – alle Modelle dieser Zeile rufen dasselbe auf", line)

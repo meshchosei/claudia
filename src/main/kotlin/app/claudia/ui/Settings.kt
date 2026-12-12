@@ -15,6 +15,9 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +67,9 @@ fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graph
     SettingsPage.MCP -> Icons.Filled.Hub to b.yellow
     SettingsPage.CLONES -> Icons.Filled.Dns to b.red
     SettingsPage.SECURITY -> Icons.Filled.Security to b.green
+    SettingsPage.AGENT_ROLES -> Icons.Filled.Person to b.blue
+    SettingsPage.BACKUP -> Icons.Filled.Backup to b.yellow
+    SettingsPage.SYSTEM_DOCTOR -> Icons.Filled.MedicalServices to b.red
 }
 /** Untertitel je Kategorie (zweite Zeile im Menü). */
 fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
@@ -71,8 +77,11 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.COMMANDS -> "Geplante Aufgaben, eigene /befehle"
     SettingsPage.INTERFACE -> "Tastenkürzel"
     SettingsPage.MCP -> "Eingehender Server & externe Server"
-    SettingsPage.CLONES -> "Klone, LAN, Gedächtnis, Setup"
+    SettingsPage.CLONES -> "Klone, LAN, Team-Secret, Setup"
     SettingsPage.SECURITY -> "Freigaben & Regeln"
+    SettingsPage.AGENT_ROLES -> "Profile, Gedächtnis, Sitzungssuche, Vorlagen"
+    SettingsPage.BACKUP -> "Komplett-Backup & Wiederherstellen"
+    SettingsPage.SYSTEM_DOCTOR -> "Backends, MCP, Klone, Rechte"
 }
 
 /** Linke Menü-Spalte (meshchōsei): zweizeilige Einträge, ruhiger Abschluss ohne Zierlinie. */
@@ -183,7 +192,9 @@ fun ClonesStatusCard(app: Claudia) {
     val secure by app.secureClones.list.collectAsState()
     // gezählt werden nur andere Instanzen – nie die Mutter selbst
     val clones = CloneList.of(peers, remotes, secure)
-    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.CLONES) }) {
+    val (monitor, checkClones) = rememberCloneMonitor(app)
+    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.CLONES) },
+        trailing = if (secure.isEmpty()) null else { { CloneCheckButton(checkClones) } }) {
         // Mutter zweizeilig wie die Klon-Einträge darunter
         val role by app.role.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = MOTHER_LINE }) {
@@ -202,8 +213,19 @@ fun ClonesStatusCard(app: Claudia) {
             }
             Text("${p.kindLabel()} · " + tr("verbunden") + (p.model?.let { " · $it" } ?: ""), fontSize = 11.sp, color = b.muted, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
+            // abgesicherter Klon: kompakte Zusatzzeile (Port · geprüft, ggf. nächster Auftrag)
+            CloneMonitorLine(clones.firstOrNull { it.peer?.id == p.id }?.secure?.let { monitor[it.name] }, 14.dp)
         }
-        val offline = clones.count { !it.connected }
+        // eingetragene, (noch) nicht verbundene abgesicherte Klone: Status aus der Prüfung (↻)
+        clones.filter { !it.connected && it.secure != null }.forEach { e ->
+            val r = monitor[e.secure!!.name]
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(when (r?.online) { true -> b.green; false -> b.red; null -> b.muted }); Spacer(Modifier.width(6.dp))
+                Text(e.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            CloneMonitorLine(r, 14.dp)
+        }
+        val offline = clones.count { !it.connected && it.secure == null }   // abgesicherte stehen oben einzeln
         if (offline > 0) Text(tr("{0} eingetragen, nicht verbunden", offline), fontSize = 11.sp, color = b.muted)
         val unpaired = found.count { f -> peers.none { it.id == f.id } }
         if (unpaired > 0) Text(tr("{0} im LAN gefunden, nicht gekoppelt", unpaired), fontSize = 11.sp, color = b.yellow)
@@ -262,8 +284,11 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                             SettingsPage.COMMANDS -> CommandsPage(app)
                             SettingsPage.INTERFACE -> InterfacePage(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
-                            SettingsPage.CLONES -> { InstancesCard(app); MemoryCard(app); SetupSection(app) }
+                            SettingsPage.CLONES -> { InstancesCard(app); SetupSection(app) }
                             SettingsPage.SECURITY -> SecuritySection(app)
+                            SettingsPage.AGENT_ROLES -> { AgentProfilesPanel(app); TabManagerPanel(app); MemoryCard(app); SessionToolsPanel(app) }
+                            SettingsPage.BACKUP -> CompleteBackupPanel(app)
+                            SettingsPage.SYSTEM_DOCTOR -> SystemDoctorPanel(app)
                         }
                     }
                 }

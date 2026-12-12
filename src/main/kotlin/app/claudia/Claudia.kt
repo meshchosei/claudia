@@ -138,7 +138,20 @@ class Claudia(
      * Tab, in dessen Auftrag gerade gearbeitet wird: im Lauf eines Tabs (auch im Hintergrund) dieser Tab, sonst der
      * angezeigte. Werkzeuge, Freigaben, System-Prompt und Hinweise landen so immer im richtigen Tab.
      */
-    fun current(): ChatSession = CURRENT_SESSION.get()?.takeIf { s -> _sessions.value.any { it === s } } ?: _active.value
+    fun current(): ChatSession = CURRENT_SESSION.get()?.takeIf { s -> _sessions.value.any { it === s } || _background.value.any { it === s } } ?: _active.value
+
+    /**
+     * Tabs, deren Fenster geschlossen wurde, deren Auftrag aber im Hintergrund zu Ende läuft (v0.9.37, Schließen-Dialog
+     * „LLM weiterlaufen lassen & Fenster zu“). Ist der Lauf fertig, landet der Tab im benannten Speicher bzw. im Sitzungsarchiv.
+     */
+    private val _background = MutableStateFlow<List<ChatSession>>(emptyList())
+    val backgroundTabs: StateFlow<List<ChatSession>> = _background
+
+    // ---- Token-Tracking & benannte Tabs (v0.9.36)
+    /** Dauerhafter Token-Zähler je LLM-Backend/Modell (`token_stats.json`; abgesicherte Klone nur im Speicher). */
+    val tokenTracker = app.claudia.llm.TokenTracker(if (lock.active) null else File(config.dir, app.claudia.llm.TokenTracker.FILE))
+    /** Geschlossene benannte Tabs (`named_tabs.json`; nur Oberfläche, nie abgesicherte Klone/Headless). */
+    val namedTabs = NamedTabStore(if (gui && !lock.active) File(config.dir, NamedTabStore.FILE) else null)
 
     // ---- Modelle
     private val _models = MutableStateFlow<List<LlmModel>>(emptyList())
@@ -167,7 +180,7 @@ class Claudia(
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
         freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources },
-        openRouterPinned = { config.openRouterPinned }) }
+        openRouterPinned = { config.openRouterPinned }, cliDirs = { app.claudia.llm.CliPaths.machineDirs() }) }
 
     init {
         // frühere OpenRouter-Pins (config.properties) in den Katalog übernehmen – dort gelten Pins jetzt für jeden Anbieter
@@ -406,9 +419,10 @@ class Claudia(
     private val note: (String) -> Unit = { current().history.add(HistoryEvent.Kind.SYSTEM, it) }
     /** Bei 429 auf `:free`-Modellen automatisch auf andere kostenlose Modelle ausweichen. */
     /** Direkter Modell-Zugang ohne Ausweichen (für `query_model`: der Status des gefragten Modells soll ehrlich zurückkommen). */
-    private val rawLlm: ChatBackend = llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
+    // Jede Antwort wird gezählt (v0.9.36) – direkt am Backend, damit bei Ausweichmodellen das antwortende Modell verbucht wird
+    private val rawLlm: ChatBackend = app.claudia.llm.TokenCountingChat(llmOverride ?: app.claudia.llm.RoutingChat(ChatClient(http, { p -> llmKeys[p.name] }, note),
         app.claudia.llm.CliChat({ ws() }, allowTools = { app.claudia.llm.CliBackends.allowedToolsEnabled(config[app.claudia.llm.CliBackends.ALLOWED_TOOLS_KEY]) },
-            liveProgress = { cliLiveProgress }))
+            liveProgress = { cliLiveProgress })), ::recordTokens)
     /** Ausweichen bei 429; auf Headless-Klonen auch über lokale Modelle (Gateway, Ollama) – siehe [FallbackChat]. */
     val fallback = FallbackChat(rawLlm, { _models.value.filter { it.key !in _down.value && it.key !in _excluded.value } }, note, maxAlternatives = 5,
         includeLocal = { !gui }, keyAvailable = { m -> llmKeys.isEmpty() || llmKeys[m.provider.name] != null })
@@ -472,16 +486,19 @@ class Claudia(
         saveTabs()
     }
     private fun attachAgent(s: ChatSession): ChatSession {
-        s.agent = AgentLoop(llm, tools, { gate.confirm(it) }, s.history, ::systemPrompt, steps = { config.maxToolSteps },
+        s.agent = AgentLoop(llm, tools, { roleGate(s, it) }, s.history, ::systemPrompt, steps = { config.maxToolSteps },
             onActivity = { s.activity.value = it; s.lastProgressMs = System.currentTimeMillis() },
             requestTimeoutMs = { if (s.runningDelegated) DELEGATED_REQUEST_TIMEOUT_MS else null },
             // den Router-Zustand des Tabs prüfen, dem dieser Agent gehört – auch wenn gerade ein anderer Tab angezeigt wird
             routed = { slot -> if (s.routerOn.value) routerSlots.get(slot)?.let { resolveModel(it) } else null },
             routerDefault = { if (s.routerOn.value) routerTarget() else null },
-            onStepModel = { m -> s.routedModel.value = m.takeIf { s.routerOn.value } })
+            onStepModel = { m -> s.routedModel.value = m.takeIf { s.routerOn.value } },
+            toolsAllowed = { toolsOn(s) })
         return s
     }
-    init { _sessions.value.forEach(::attachAgent); restoreTabs() }
+    /** Ansicht der Chat-Bühne (Aufteilung, Kacheln, Seitenleiste). Muss vor dem Laden der Tabs stehen. */
+    val stage = WorkStage()
+    init { _sessions.value.forEach(::attachAgent); restoreTabs(); stage.onChange = ::saveTabs }
     /** Ein laufender Teilauftrag ohne Fortschritt so lange gilt als hängend und wird von einem neuen Teilauftrag abgelöst. */
     var SUPERSEDE_AFTER_MS = 60_000L
 
@@ -580,6 +597,117 @@ class Claudia(
 
     /** Geplante Aufgaben (`schedules.json`). */
     val schedules = ScheduleStore(File(config.dir, "schedules.json"))
+    /** Prompt-Vorlagen (`prompt_templates.json`, v0.9.34). */
+    val templates = PromptTemplateStore(File(config.dir, "prompt_templates.json"))
+    private val _agentRole = MutableStateFlow(AgentRole.parse(config[AgentRole.KEY]))
+    /** Aktives Arbeitsprofil (v0.9.34): filtert bestätigungspflichtige Werkzeuge vor der Freigabe-Frage. */
+    val agentRole: StateFlow<AgentRole> = _agentRole
+    fun setAgentRole(r: AgentRole) {
+        _agentRole.value = r
+        config[AgentRole.KEY] = r.name.takeIf { r != AgentRole.DEFAULT }
+        history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsprofil: {0}", tr(r.label)))
+    }
+    /** Bestätigungsanfrage durch das aktive Profil filtern; abgelehnt → Hinweis im Verlauf des Tabs, kein Dialog. */
+    internal suspend fun roleGate(s: ChatSession, req: app.claudia.tools.ConfirmRequest): Boolean {
+        val r = roleOf(s)
+        if (r.permits(req.tool)) return gate.confirm(req)
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Profil „{0}“: {1} abgelehnt", tr(r.label), req.tool))
+        return false
+    }
+
+    // ---- Werkzeuge an/aus und Tab-Preferences (v0.9.38)
+
+    private val _toolsEnabled = MutableStateFlow(config[TOOLS_KEY] != "false")
+    /** Globaler Schalter „Werkzeuge: An / Aus“. */
+    val toolsEnabled: StateFlow<Boolean> = _toolsEnabled
+    fun setToolsEnabled(on: Boolean) { _toolsEnabled.value = on; config[TOOLS_KEY] = if (on) null else "false" }
+
+    /** Arbeitsprofil, das für diesen Tab gilt. */
+    fun roleOf(s: ChatSession): AgentRole = s.prefs.value.role ?: _agentRole.value
+
+    /** Bekommt dieser Tab Werkzeuge? Nein bei „Aus“ (Tab vor global) und immer nein beim „Vorsichtigen Prüfer“. */
+    fun toolsOn(s: ChatSession): Boolean = (s.prefs.value.tools ?: _toolsEnabled.value) && roleOf(s) != AgentRole.CAREFUL_REVIEWER
+
+    /** Modell-Schlüssel, der für diesen Tab ohne eigene Festlegung gilt (vgl. [applyTabPrefs]). */
+    fun globalModelKey(s: ChatSession): String? {
+        val current = s.model.value?.key ?: s.preferredModelKey
+        if (s.prefs.value.model == null) return current
+        return config.lastModel?.takeIf { k -> _models.value.any { it.key == k } } ?: current
+    }
+
+    private val _prefsFor = MutableStateFlow<String?>(null)
+    /** Tab-ID, deren Preferences-Fenster offen ist (null = keins). */
+    val prefsFor: StateFlow<String?> = _prefsFor
+    fun openTabPrefs(id: String) { if (tabById(id)?.named?.value == true) _prefsFor.value = id }
+    fun closeTabPrefs() { _prefsFor.value = null }
+
+    /**
+     * Preferences eines benannten Tabs setzen. Entfällt eine Überschreibung für Modell oder Arbeitsordner, kehrt der Tab
+     * zum globalen Wert zurück. Liefert null bei Erfolg, sonst den Grund.
+     */
+    fun setTabPrefs(id: String, prefs: TabPrefs): String? {
+        val s = tabById(id) ?: return tr("Tab „{0}“ nicht gefunden.", id)
+        if (!s.named.value) return tr("Tab-Preferences gibt es nur für benannte Tabs.")
+        return applyTabPrefs(s, prefs)
+    }
+
+    private fun applyTabPrefs(s: ChatSession, prefs: TabPrefs): String? {
+        val old = s.prefs.value
+        val dir = prefs.workspace?.trim()?.takeIf { it.isNotEmpty() }?.let { p ->
+            File(if (p == "~" || p.startsWith("~/")) System.getProperty("user.home") + p.drop(1) else p)
+        }
+        if (dir != null && (!dir.isAbsolute || !dir.isDirectory)) return tr("Ordner nicht gefunden: {0}", dir.path)
+        val target = dir?.canonicalFile ?: if (old.workspace != null) Workspace.initial(last = config.workspace).canonicalFile else s.workspace.value
+        val moves = target != s.workspace.value
+        if (moves && s.busy.value) return tr("Der Tab arbeitet gerade – den Arbeitsordner erst danach ändern.")
+        s.prefs.value = prefs.copy(workspace = dir?.canonicalPath, systemPrompt = prefs.systemPrompt.trim())
+        if (prefs.model != null) {
+            s.preferredModelKey = prefs.model
+            _models.value.firstOrNull { it.key == prefs.model }?.let { s.model.value = it }
+            s.routerOn.value = false; s.routedModel.value = null
+        } else if (old.model != null) {
+            _models.value.firstOrNull { it.key == config.lastModel }?.let { s.model.value = it; s.preferredModelKey = it.key }
+        }
+        if (moves) {
+            s.workspace.value = target
+            s.agent.reset()
+            s.history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsordner: {0}", target.path))
+            if (s === _active.value) scope.launch { runCatching { refreshWorkspace() } }
+        }
+        saveTabs()
+        return null
+    }
+
+    private val _insertText = MutableStateFlow<Pair<Int, String>>(0 to "")
+    /** Text, den das Eingabefeld übernehmen soll (Zähler, Text) – z. B. aus einer Prompt-Vorlage. */
+    val insertText: StateFlow<Pair<Int, String>> = _insertText
+    fun insertIntoInput(text: String) { _insertText.value = (_insertText.value.first + 1) to text; _settings.value = null; requestInputFocus() }
+    /** Wartenden Einfüge-Text genau einmal abholen (ein neu aufgebautes Eingabefeld übernimmt ihn nicht erneut). */
+    fun consumeInsert(): String? = _insertText.value.second.takeIf { it.isNotEmpty() }?.also { _insertText.value = _insertText.value.first to "" }
+
+    /**
+     * Gesprächskontext des angezeigten Tabs verdichten: alles vor den letzten [keepTurns] Nutzer-Nachrichten wird
+     * vollständig ins Sitzungsarchiv gelegt und durch eine kurze Zusammenfassung ersetzt. Die Anzeige bleibt unverändert.
+     * Liefert die Zahl der ersetzten Nachrichten (0 = nichts zu tun oder Tab beschäftigt).
+     */
+    @Synchronized fun compactChat(keepTurns: Int = 2): Int {
+        val s = _active.value
+        if (s.busy.value) return 0
+        val conv = s.agent.conversation
+        val users = conv.indices.filter { conv[it].optString("role") == "user" }
+        if (users.size <= keepTurns) return 0
+        val cut = users[users.size - keepTurns]
+        archiveTab(s, clear = false)
+        val summary = app.claudia.agent.ContextWindow.summarize(conv.subList(0, cut))
+        val rest = conv.subList(cut, conv.size).toList()
+        conv.clear()
+        if (summary != null) conv += JSONObject().put("role", "system").put("content", app.claudia.agent.ContextWindow.SUMMARY_HEAD + "\n" + summary)
+        conv += rest
+        s.archivedCount = conv.size
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Verlauf verdichtet: {0} Nachrichten zusammengefasst (Volltext im Sitzungsarchiv)", cut))
+        saveTabs()
+        return cut
+    }
     /** Uhr (Tests stellen sie). */
     @Volatile var clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() }
     /** Prüftakt des Zeitplaners. */
@@ -890,6 +1018,8 @@ class Claudia(
     fun shutdown() {
         // alle Tabs ins Archiv (nur der neue Teil); die Tabs selbst bleiben über den Neustart erhalten (tabs.json)
         _sessions.value.forEach { archiveTab(it, clear = !persistTabs) }; saveTabs()
+        // Hintergrund-Tabs (v0.9.37): bisheriger Stand in named_tabs.json bzw. ins Archiv, dann Lauf beenden
+        _background.value.forEach { s -> finalizeBackground(s); s.job?.cancel() }
         _sessions.value.forEach { it.job?.cancel() }; peerJob?.cancel(); lanJob?.cancel(); schedulerJob?.cancel(); cloneTaskJob?.cancel(); outboxJob?.cancel(); peerNotes.cancel()
         runCatching { motherLock?.release() }
         lan.stop(); runCatching { instances.unregister() }; server.stop()
@@ -954,7 +1084,8 @@ class Claudia(
             val default = LlmDiscovery.pickDefault(ms.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
             // jeder Tab behält sein Modell, solange es verfügbar ist (auch das nach einem Neustart gewünschte)
             _sessions.value.forEach { s ->
-                s.model.value = s.model.value?.takeIf { m -> ms.any { it.key == m.key } }
+                s.model.value = s.prefs.value.model?.let { k -> ms.firstOrNull { it.key == k } }
+                    ?: s.model.value?.takeIf { m -> ms.any { it.key == m.key } }
                     ?: s.preferredModelKey?.let { k -> ms.firstOrNull { it.key == k } } ?: default
             }
             // Wichtige Lage auch im Gespräch melden – nur bei Änderung, nicht bei jeder Suche erneut
@@ -972,7 +1103,9 @@ class Claudia(
     /** Modell für den angezeigten Tab wählen (andere Tabs behalten ihres); zugleich Standard für neue Tabs und Neustarts. */
     fun selectModel(m: LlmModel) {
         val s = _active.value
-        s.model.value = m; s.preferredModelKey = m.key; config.lastModel = m.key; fallback.reset(); cliNotice(m); saveTabs()
+        s.model.value = m; s.preferredModelKey = m.key
+        if (s.prefs.value.model != null) s.prefs.value = s.prefs.value.copy(model = m.key) else config.lastModel = m.key
+        fallback.reset(); cliNotice(m); saveTabs()
     }
 
     /** Beim Wechsel auf ein CLI-Modell einmal klar sagen, dass Werkzeuge dann vom CLI-Programm ausgeführt werden. */
@@ -1076,7 +1209,8 @@ class Claudia(
     /** Kategorien des Einstellungs-Overlays (linke Navigation). */
     enum class SettingsPage(val title: String) {
         MODELS("Modelle & Katalog"), COMMANDS("Befehle & Zeitplan"), MCP("MCP & Vernetzung"), INTERFACE("Oberfläche & Darstellung"),
-        CLONES("Klone & Gedächtnis"), SECURITY("Sicherheit")
+        CLONES("Klone"), SECURITY("Sicherheit"),
+        AGENT_ROLES("Profile & Sitzungen"), BACKUP("Backup & Restore"), SYSTEM_DOCTOR("System-Check")
     }
 
     private val _settings = MutableStateFlow<SettingsPage?>(null)
@@ -1194,7 +1328,7 @@ class Claudia(
 
     fun closeConfig() { _editing.value = null }
 
-    private val checker = configChecker ?: ConfigChecker(http)
+    private val checker = configChecker ?: ConfigChecker(http, cliDirs = { app.claudia.llm.CliPaths.machineDirs() })
 
     /** „Prüfen“: lokale Prüfung des Editor-Texts, dann Einschätzung des aktuell gewählten Modells (Keys geschwärzt). */
     suspend fun checkConfig(text: String): ConfigChecker.Result {
@@ -1396,7 +1530,9 @@ class Claudia(
     fun setWorkspace(dir: File) {
         val s = _active.value
         s.workspace.value = dir.canonicalFile
-        config.workspace = dir.canonicalPath
+        // hat der Tab einen eigenen Ordner (Tab-Preferences), bleibt die Wahl bei ihm
+        if (s.prefs.value.workspace != null) s.prefs.value = s.prefs.value.copy(workspace = dir.canonicalPath)
+        else config.workspace = dir.canonicalPath
         s.agent.reset()
         s.history.add(HistoryEvent.Kind.SYSTEM, tr("Arbeitsordner: {0}", dir.canonicalPath))
         saveTabs()
@@ -1460,8 +1596,12 @@ class Claudia(
     fun newTab(): ChatSession {
         if (_sessions.value.size >= MAX_TABS) return _active.value
         val from = _active.value
-        val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", from.workspace.value, from.model.value))
-        s.preferredModelKey = from.model.value?.key ?: from.preferredModelKey
+        // Tab-Preferences gelten nur für ihren Tab: ein neuer Tab übernimmt dann die globalen Werte
+        val dir = if (from.prefs.value.workspace != null) Workspace.initial(last = config.workspace) else from.workspace.value
+        val global = if (from.prefs.value.model != null) _models.value.firstOrNull { it.key == config.lastModel } else null
+        val model = global ?: from.model.value
+        val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", dir, model))
+        s.preferredModelKey = model?.key ?: from.preferredModelKey
         s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neuer Chat-Tab · Arbeitsordner: {0}", s.workspace.value.path))
         val list = _sessions.value
         val at = list.indexOf(from).let { if (it < 0) list.size else it + 1 }
@@ -1488,30 +1628,269 @@ class Claudia(
         selectTab(list[(i + step).mod(list.size)].id)
     }
 
-    /** Tab umbenennen (Doppelklick); leer = Titel wieder automatisch. */
-    fun renameTab(id: String, title: String) {
-        val s = _sessions.value.firstOrNull { it.id == id } ?: return
+    /**
+     * Tab benennen (Doppelklick oder Tab-Popover, v0.9.36): ein eigener Name macht den Tab zum „benannten Tab“, der beim
+     * Schließen erhalten bleibt ([namedTabs]). Namen sind einmalig (ohne Groß-/Kleinschreibung) über offene benannte Tabs
+     * und geschlossene benannte Tabs. Leer = Titel wieder automatisch, Tab nicht mehr benannt.
+     * Liefert null bei Erfolg, sonst den Grund (Name vergeben).
+     */
+    fun renameTab(id: String, title: String): String? {
+        val s = tabById(id) ?: return null
         val t = title.replace(Regex("\\s+"), " ").trim().take(60)
-        if (t.isEmpty()) { s.autoTitle = s.history.events.value.none { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }; if (s.autoTitle) s.title.value = "Chat" }
-        else { s.title.value = t; s.autoTitle = false }
+        if (t.isEmpty()) {
+            if (!s.prefs.value.isEmpty) applyTabPrefs(s, TabPrefs())?.let { return it }
+            s.named.value = false
+            s.autoTitle = s.history.events.value.none { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }; if (s.autoTitle) s.title.value = "Chat"
+        } else {
+            tabNameConflict(t, s)?.let { return it }
+            s.title.value = t; s.autoTitle = false; s.named.value = true
+        }
+        saveTabs()
+        return null
+    }
+
+    /** Ist [name] schon vergeben (anderer offener benannter Tab oder geschlossener benannter Tab)? Dann der Hinweis, sonst null. */
+    fun tabNameConflict(name: String, self: ChatSession? = null): String? = when {
+        (_sessions.value + _background.value).any { it !== self && it.named.value && NamedTabStore.same(it.title.value, name) } ->
+            tr("Name „{0}“ ist schon an einen offenen Tab vergeben.", name.trim())
+        namedTabs.find(name) != null -> tr("„{0}“ ist als geschlossener benannter Tab gespeichert – dort wiederherstellen oder löschen.", name.trim())
+        else -> null
+    }
+
+    /**
+     * Antwort verbuchen (v0.9.36): beim Modell ([tokenTracker], dauerhaft) und beim Tab, für den gerade gearbeitet wird
+     * ([current]). Erreicht eine Antwort ein Warnlimit, steht genau einmal ein deutlicher Hinweis im Verlauf des Tabs.
+     */
+    internal fun recordTokens(m: LlmModel, u: app.claudia.llm.TokenUsage) {
+        val modelHit = tokenTracker.record(m, u)
+        val s = current()
+        val before = s.tokens.value.total
+        s.tokens.value = s.tokens.value + u
+        val tabHit = app.claudia.llm.Tokens.crossed(before, s.tokens.value.total, s.tokenLimit.value)
+        if (modelHit) tokenTracker.of(m.key).let { t ->
+            s.history.add(HistoryEvent.Kind.ERROR, tr("⚠ Token-Warnlimit für {0} erreicht: {1} von {2} Tokens. Zähler und Limit: LLM-Auswahl → Zähler am Modell.",
+                m.id, app.claudia.llm.Tokens.compact(t.count.total), app.claudia.llm.Tokens.compact(t.limit ?: 0)))
+        }
+        if (tabHit) s.history.add(HistoryEvent.Kind.ERROR, tr("⚠ Token-Warnlimit dieses Tabs erreicht: {0} von {1} Tokens. Zähler und Limit: Klick auf den Zähler im Tab.",
+            app.claudia.llm.Tokens.compact(s.tokens.value.total), app.claudia.llm.Tokens.compact(s.tokenLimit.value ?: 0)))
         saveTabs()
     }
+
+    /** Token-Zähler eines Tabs auf 0 (das Limit bleibt). */
+    fun resetTabTokens(id: String) {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return
+        s.tokens.value = app.claudia.llm.TokenCount.ZERO
+        saveTabs()
+    }
+
+    /** Warnlimit eines Tabs (null/≤ 0 = keins). */
+    fun setTabTokenLimit(id: String, limit: Long?) {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return
+        s.tokenLimit.value = limit?.takeIf { it > 0 }
+        saveTabs()
+    }
+
+    /** Token-Zähler eines Modells (LLM-Auswahl) auf 0. */
+    fun resetModelTokens(modelKey: String) = tokenTracker.reset(modelKey)
+    /** Warnlimit eines Modells (LLM-Auswahl). */
+    fun setModelTokenLimit(modelKey: String, limit: Long?) =
+        tokenTracker.setLimit(modelKey, limit, _models.value.firstOrNull { it.key == modelKey }?.provider?.label.orEmpty())
+
+    /**
+     * Geschlossenen benannten Tab wieder öffnen (Verlauf, Ordner, Modell, Arbeitsprofil, Token-Stand und -Limit); er wird
+     * angezeigt und verschwindet aus der Liste. null = unbekannt oder schon [MAX_TABS] Tabs offen.
+     */
+    fun restoreNamedTab(name: String): ChatSession? {
+        if (_sessions.value.size >= MAX_TABS) return null
+        if ((_sessions.value + _background.value).any { it.named.value && NamedTabStore.same(it.title.value, name) }) return null
+        val e = namedTabs.remove(name) ?: return null
+        val s = runCatching { restoreTab(JSONObject(e.state.toString()).put("id", tabCounter.incrementAndGet().toString())) }.getOrElse {
+            namedTabs.put(e.state, e.closedAt); return null
+        }
+        s.named.value = true; s.autoTitle = false
+        s.model.value = s.preferredModelKey?.let { k -> _models.value.firstOrNull { it.key == k } } ?: _active.value.model.value
+        val list = _sessions.value
+        val at = list.indexOf(_active.value).let { if (it < 0) list.size else it + 1 }
+        _sessions.value = list.take(at) + s + list.drop(at)
+        selectTab(s.id)
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Benannter Tab „{0}“ wiederhergestellt.", s.title.value))
+        // zugewiesenes Arbeitsprofil des Tabs wieder einstellen (das Profil gilt für alle Tabs)
+        // Tabs mit eigenem Profil in den Preferences lassen das globale Profil in Ruhe
+        if (s.prefs.value.role == null) e.state.optString("role").takeIf { it.isNotBlank() }?.let(AgentRole::parse)?.takeIf { it != _agentRole.value }?.let(::setAgentRole)
+        saveTabs()
+        return s
+    }
+
+    /** Geschlossenen benannten Tab endgültig löschen. */
+    fun deleteNamedTab(name: String): Boolean = namedTabs.remove(name) != null
 
     /**
      * Tab schließen (ab 2 Tabs): ein laufender Auftrag darin wird abgebrochen, das Gespräch landet im Sitzungsarchiv.
      * false = letzter Tab (bleibt offen).
      */
-    fun closeTab(id: String): Boolean {
+    fun closeTab(id: String): Boolean = closeTab(id, forget = false)
+
+    /**
+     * [forget] = „Beenden & Tab endgültig löschen“ (v0.9.37): Lauf abbrechen, Tab schließen und nichts aufbewahren – kein
+     * Eintrag in `named_tabs.json` (ein vorhandener wird entfernt), der noch nicht archivierte Gesprächsteil wird verworfen.
+     */
+    fun closeTab(id: String, forget: Boolean): Boolean {
         val list = _sessions.value
         val s = list.firstOrNull { it.id == id } ?: return false
         if (list.size < 2) return false
         stop(tr("Tab geschlossen"), s)
-        archiveTab(s, clear = true)
-        val i = list.indexOf(s)
-        _sessions.value = list - s
-        if (_active.value === s) { val next = _sessions.value[i.coerceAtMost(_sessions.value.size - 1)]; next.unseen.value = false; _active.value = next; scope.launch { runCatching { refreshWorkspace() } } }
-        saveTabs()
+        if (forget) {
+            if (s.named.value) namedTabs.remove(s.title.value)
+            s.agent.conversation.clear(); s.archivedCount = 0
+        } else {
+            // benannter Tab (v0.9.36): kompletter Zustand samt Arbeitsprofil bleibt in named_tabs.json und ist wiederherstellbar
+            if (s.named.value) namedTabs.put(s.toJson(NamedTabStore.SAVED_EVENTS).put("role", _agentRole.value.name))
+            archiveTab(s, clear = true)
+        }
+        removeFromBar(s)
         return true
+    }
+
+    /** Tab aus der Leiste nehmen; war er angezeigt, wird der Nachbar angezeigt. */
+    private fun removeFromBar(s: ChatSession) {
+        val list = _sessions.value
+        val i = list.indexOf(s).takeIf { it >= 0 } ?: return
+        _sessions.value = list - s
+        // in der Kachel-Ansicht bleibt die Kachel des geschlossenen Tabs leer; angezeigt wird dann ein sichtbarer Nachbar
+        val visible = stage.vacate(s.id)?.let { id -> _sessions.value.firstOrNull { it.id == id } }
+        if (_active.value === s) { val next = visible ?: _sessions.value[i.coerceAtMost(_sessions.value.size - 1)]; next.unseen.value = false; _active.value = next; scope.launch { runCatching { refreshWorkspace() } } }
+        saveTabs()
+    }
+
+    /** Offener oder im Hintergrund weiterlaufender Tab mit dieser ID. */
+    fun tabById(id: String): ChatSession? = _sessions.value.firstOrNull { it.id == id } ?: _background.value.firstOrNull { it.id == id }
+
+    // ---- Schließen eines arbeitenden Tabs (v0.9.37): 4-Wege-Schutzabfrage
+
+    /** Antworten des Schließen-Dialogs. */
+    enum class CloseChoice {
+        /** Fenster so lassen (Abbrechen): nichts ändert sich. */
+        KEEP,
+        /** LLM weiterlaufen lassen & Fenster zu: Tab verlässt die Leiste, der Auftrag läuft im Hintergrund fertig. */
+        BACKGROUND,
+        /** Beenden & Fenster schließen: Lauf abbrechen, Tab schließen (benannte Tabs bleiben wiederherstellbar). */
+        STOP_CLOSE,
+        /** Beenden & Tab endgültig löschen: Lauf abbrechen, Tab schließen und auch aus `named_tabs.json` entfernen. */
+        STOP_DELETE,
+    }
+
+    private val _closeAsk = MutableStateFlow<String?>(null)
+    /** Tab-ID, für die gerade der Schließen-Dialog offen ist (null = keiner). */
+    val closeAsk: StateFlow<String?> = _closeAsk
+
+    /**
+     * × bzw. Strg+W: ein freier Tab wird sofort geschlossen; arbeitet er noch (Auftrag läuft oder wartet auf Freigabe),
+     * öffnet sich stattdessen der Schließen-Dialog ([closeAsk]). true = geschlossen oder Dialog offen.
+     */
+    fun requestCloseTab(id: String): Boolean {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return false
+        if (_sessions.value.size < 2) return false
+        if (!s.busy.value && s.pending.value == null) return closeTab(id)
+        _closeAsk.value = id
+        return true
+    }
+
+    /** Antwort auf den Schließen-Dialog umsetzen; true = Tab hat die Leiste verlassen. */
+    fun resolveCloseTab(id: String, choice: CloseChoice): Boolean {
+        if (_closeAsk.value == id) _closeAsk.value = null
+        return when (choice) {
+            CloseChoice.KEEP -> false
+            CloseChoice.BACKGROUND -> detachTab(id)
+            CloseChoice.STOP_CLOSE -> closeTab(id, forget = false)
+            CloseChoice.STOP_DELETE -> closeTab(id, forget = true)
+        }
+    }
+
+    /**
+     * „LLM weiterlaufen lassen & Fenster zu“: der Tab verschwindet aus der Leiste, sein Auftrag läuft weiter (Werkzeuge,
+     * Arbeitsordner und Token-Zählung bleiben bei ihm). Ist der Lauf fertig, wird der Tab gesichert ([finalizeBackground]).
+     * Ein freier Tab wird normal geschlossen.
+     */
+    fun detachTab(id: String): Boolean {
+        val list = _sessions.value
+        val s = list.firstOrNull { it.id == id } ?: return false
+        if (list.size < 2) return false
+        if (!s.busy.value) return closeTab(id)
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Tab-Fenster geschlossen – der Auftrag läuft im Hintergrund weiter."))
+        _background.value = _background.value + s
+        removeFromBar(s)
+        // falls der Lauf genau jetzt fertig wurde (finishRun hat ihn dann noch nicht als Hintergrund-Tab gesehen)
+        if (!s.busy.value) finalizeBackground(s)
+        return true
+    }
+
+    /**
+     * Hintergrund-Tab ist fertig: benannte Tabs kommen samt Ergebnis, Arbeitsprofil und Token-Stand in `named_tabs.json`
+     * (wiederherstellbar), der Gesprächsteil in jedem Fall ins Sitzungsarchiv.
+     */
+    @Synchronized private fun finalizeBackground(s: ChatSession) {
+        if (_background.value.none { it === s }) return
+        _background.value = _background.value.filterNot { it === s }
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Hintergrund-Auftrag beendet – Ergebnis gesichert."))
+        if (s.named.value) namedTabs.put(s.toJson(NamedTabStore.SAVED_EVENTS).put("role", _agentRole.value.name))
+        archiveTab(s, clear = true)
+    }
+
+    /** Hintergrund-Tab wieder in die Leiste holen (läuft weiter) und anzeigen; null = unbekannt oder Leiste voll. */
+    fun reattachTab(id: String): ChatSession? {
+        val s = _background.value.firstOrNull { it.id == id } ?: return null
+        if (_sessions.value.size >= MAX_TABS) return null
+        _background.value = _background.value.filterNot { it === s }
+        val list = _sessions.value
+        val at = list.indexOf(_active.value).let { if (it < 0) list.size else it + 1 }
+        _sessions.value = list.take(at) + s + list.drop(at)
+        selectTab(s.id)
+        saveTabs()
+        return s
+    }
+
+    // ---- Zentrale Fenster- & Tab-Verwaltung (v0.9.37, Einstellungen → Profile & Sitzungen)
+
+    /** Alle Tabs auf einen Blick: offene (Leisten-Reihenfolge), im Hintergrund laufende, geschlossene benannte. */
+    fun tabOverview(): List<TabInfo> =
+        _sessions.value.map { TabInfo.of(it, background = false) } + _background.value.map { TabInfo.of(it, background = true) } +
+            namedTabs.closed.value.map(TabInfo::of)
+
+    /** Klick auf einen Eintrag: offener Tab → anzeigen, Hintergrund-Tab → zurück in die Leiste, geschlossener → wiederherstellen. */
+    fun openTabEntry(e: TabInfo): Boolean = when (e.state) {
+        TabInfo.State.OPEN, TabInfo.State.WORKING -> e.id?.let { selectTab(it); true } ?: false
+        TabInfo.State.BACKGROUND -> e.id?.let { reattachTab(it) } != null
+        TabInfo.State.CLOSED -> restoreNamedTab(e.name) != null
+    }
+
+    /** „Umbenennen“: offene/Hintergrund-Tabs wie im Tab-Popover, geschlossene direkt in `named_tabs.json`. null = ok, sonst Grund. */
+    fun renameTabEntry(e: TabInfo, name: String): String? {
+        if (e.state != TabInfo.State.CLOSED) return e.id?.let { renameTab(it, name) }
+        val t = name.replace(Regex("\\s+"), " ").trim().take(60)
+        if (t.isEmpty()) return tr("Ein geschlossener benannter Tab braucht einen Namen.")
+        if (!NamedTabStore.same(t, e.name)) tabNameConflict(t)?.let { return it }
+        return if (namedTabs.rename(e.name, t)) null else tr("Tab „{0}“ nicht gefunden.", e.name)
+    }
+
+    /**
+     * „Endgültig löschen“: offener bzw. arbeitender Tab → Lauf abbrechen, schließen, nichts aufbewahren (war es der letzte,
+     * tritt ein neuer leerer Tab an seine Stelle); Hintergrund-Tab → Lauf abbrechen und verwerfen; geschlossener → aus
+     * `named_tabs.json` entfernen.
+     */
+    fun deleteTabEntry(e: TabInfo): Boolean = when (e.state) {
+        TabInfo.State.CLOSED -> deleteNamedTab(e.name)
+        TabInfo.State.BACKGROUND -> _background.value.firstOrNull { it.id == e.id }?.let { s ->
+            _background.value = _background.value.filterNot { it === s }   // zuerst: finishRun soll ihn nicht mehr sichern
+            stop(tr("Tab gelöscht"), s)
+            s.agent.conversation.clear(); s.archivedCount = 0
+            if (s.named.value) namedTabs.remove(s.title.value)
+            true
+        } ?: false
+        TabInfo.State.OPEN, TabInfo.State.WORKING -> e.id?.let { id ->
+            if (_sessions.value.none { it.id == id }) return false
+            if (_sessions.value.size < 2) newTab()
+            closeTab(id, forget = true)
+        } ?: false
     }
 
     /** Offene Tabs speichern (nur die Oberfläche; abgesicherte Klone und Headless nie): `tabs.json`, 0600, atomar. */
@@ -1523,6 +1902,7 @@ class Claudia(
         runCatching {
             val json = JSONObject().put("version", 1).put("active", _active.value.id)
                 .put("tabs", JSONArray(_sessions.value.map { it.toJson() }))
+                .put("stage", stage.toJson { id -> _sessions.value.firstOrNull { it.id == id && it.named.value }?.title?.value })
             config.dir.mkdirs()
             val tmp = File(config.dir, "$TABS_FILE.tmp")
             java.nio.file.Files.newBufferedWriter(tmp.toPath()).use { it.write(json.toString(1)) }
@@ -1544,6 +1924,13 @@ class Claudia(
         _sessions.value = restored
         _active.value = restored.firstOrNull { it.id == json.optString("active") } ?: restored.first()
         tabCounter.set(restored.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: restored.size)
+        // erst jetzt, mit geladenen Tabs: Aufteilung und Kacheln (benannte Tabs zuerst über den Namen, sonst über die ID)
+        json.optJSONObject("stage")?.let { o ->
+            stage.restore(o) { id, name ->
+                (name?.let { n -> restored.firstOrNull { it.named.value && NamedTabStore.same(it.title.value, n) } }
+                    ?: restored.firstOrNull { it.id == id })?.id
+            }
+        }
     }
 
     private fun restoreTab(o: JSONObject): ChatSession {
@@ -1553,6 +1940,10 @@ class Claudia(
         s.preferredModelKey = o.optString("model").takeIf { it.isNotBlank() }
         s.draft = o.optString("draft", "")
         s.routerOn.value = o.optBoolean("router", false) && routerSlots.all().isNotEmpty()
+        s.named.value = o.optBoolean("named", false)
+        s.prefs.value = TabPrefs.fromJson(o.optJSONObject("prefs"))
+        s.tokens.value = app.claudia.llm.TokenCount.fromJson(o.optJSONObject("tokens"))
+        s.tokenLimit.value = o.optLong("token_limit", 0).takeIf { it > 0 }
         val ev = o.optJSONArray("events") ?: JSONArray()
         for (i in 0 until ev.length()) {
             val e = ev.getJSONObject(i)
@@ -1814,6 +2205,7 @@ class Claudia(
     /** Setup aus .zip einspielen und danach Modelle/MCP-Server neu laden. */
     fun importSetup(zip: File, password: CharArray? = null): app.claudia.core.SetupBackup.Summary {
         val s = app.claudia.core.SetupBackup.import(config, zip, password)
+        schedules.reload(); templates.reload(); secureClones.reload(); namedTabs.reload(); tokenTracker.reload(); _agentRole.value = AgentRole.parse(config[AgentRole.KEY]); _toolsEnabled.value = config[TOOLS_KEY] != "false"
         config.language?.let { setLanguage(app.claudia.i18n.Lang.resolve(it)) }
         history.add(HistoryEvent.Kind.SYSTEM, tr("Setup importiert: {0} ({1} Einstellungen, {2} Keys, {3} Dateien)", zip.name, s.settings, s.secrets, s.files.size))
         scope.launch { runCatching { discoverModels() }; runCatching { refreshMcp() } }
@@ -1998,7 +2390,11 @@ class Claudia(
         // im Hintergrund fertig geworden → Tab zeigt „neu fertig“, bis er angesehen wird
         if (_active.value !== s && _sessions.value.any { it === s }) s.unseen.value = true
         saveTabs()
-        scope.launch(CURRENT_SESSION.asContextElement(s)) { if (_active.value === s) runCatching { refreshWorkspace() }; s.followUps.poll()?.let { send(it, session = s) } }
+        scope.launch(CURRENT_SESSION.asContextElement(s)) {
+            if (_active.value === s) runCatching { refreshWorkspace() }
+            // Hintergrund-Tab (v0.9.37): ohne weitere Folgeaufträge ist er fertig → Ergebnis sichern
+            s.followUps.poll()?.let { send(it, session = s) } ?: run { if (!s.busy.value) finalizeBackground(s) }
+        }
     }
 
     /**
@@ -2068,7 +2464,25 @@ class Claudia(
         s.autoTitle = true; s.title.value = "Chat"; saveTabs()
     }
 
-    fun systemPrompt(): String = if (runningDelegated) delegatedPrompt() + "\n\n" + basePrompt() else basePrompt()
+    fun systemPrompt(): String {
+        val s = current()
+        val base = if (toolsOn(s)) basePrompt() else chatPrompt()
+        return (if (runningDelegated) delegatedPrompt() + "\n\n" + base else base) +
+            roleOf(s).promptHint.let { if (it.isEmpty()) "" else "\n\n$it" } +
+            s.prefs.value.systemPrompt.let { if (it.isBlank()) "" else "\n\nVorgaben für diesen Tab:\n$it" }
+    }
+
+    /** Kurzer Prompt für den reinen Chat (Werkzeuge aus, v0.9.38). */
+    private fun chatPrompt(): String = listOf(
+        "Du bist CLAUDiA, eine persönliche KI-Coding- und System-Schwester, die lokal auf dem Linux-Desktop des Nutzers läuft.",
+        "Werkzeuge sind für dieses Gespräch ausgeschaltet: Du kannst keine Dateien lesen oder ändern, keine Befehle ausführen und " +
+            "nichts aus dem Web holen. Behaupte das auch nicht. Antworte aus deinem Wissen und dem Gespräch; fehlt dir etwas, bitte " +
+            "den Nutzer, es einzufügen. Änderungen und Befehle gibst du als Text an. Keine Geheimnisse ausgeben. Antworte knapp in " +
+            "der Sprache des Nutzers.",
+        "Arbeitsordner: ${ws().path}",
+        memory.promptBlock(),
+        "Jetzt: ${java.time.LocalDate.now()}, ${app.claudia.tools.LocalTime.hm(System.currentTimeMillis())} (Ortszeit des Nutzers).",
+    ).filter { it.isNotBlank() }.joinToString("\n")
 
     /**
      * Steckbrief je verbundenem Klon für den Mutter-Prompt: instance_id, Anzeigename, Hostname, Status, Standard-Modell und
@@ -2722,6 +3136,9 @@ internal val CURRENT_SESSION = ThreadLocal<ChatSession?>()
 const val PROBE_TIMEOUT_MS = 1500L
 /** System-Eigenschaft: Tunnel-Suche auf eigene Kindprozesse begrenzen (nur Tests). */
 const val TUNNELS_CHILDREN_ONLY = "claudia.tunnels.childrenOnly"
+
+/** Schlüssel in `config.properties`: `false` = Werkzeuge global aus (v0.9.38). */
+const val TOOLS_KEY = "tools_enabled"
 
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost" || host == "::1"
 

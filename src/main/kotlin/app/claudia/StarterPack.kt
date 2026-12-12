@@ -99,9 +99,10 @@ object StarterPack {
         }
     }
 
-    const val README = "CLAUDiA Starter-Setup\n\nIn CLAUDiA: Einstellungen → Klone & Gedächtnis → Setup umziehen → „Setup importieren (.zip)“ und diese Datei wählen.\n" +
+    const val README = "CLAUDiA Starter-Setup\n\nIn CLAUDiA: Einstellungen → Backup & Restore → „Setup importieren (.zip)“ und diese Datei wählen.\n" +
         "Enthält freie Katalog-Quellen, CLI-Backend-Vorlage, Ausschluss-Muster für Platzhalter-/Test-Modelle, nützliche /slash-Befehle.\n" +
-        "Keine Keys, keine persönlichen Daten.\n"
+        "Keine Keys, keine persönlichen Daten.\n" +
+        "CLAUDiA: Copyleft 🄯 2026 AHGH · Lizenz GPL-3.0\n"
 }
 
 /** `./gradlew starterZip`: schreibt `claudia-starter-config.zip` an den übergebenen Pfad. */

@@ -31,6 +31,17 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     val title = MutableStateFlow(title)
     /** Titel folgt noch der ersten Nachricht (false nach erster Nachricht oder manuellem Umbenennen). */
     @Volatile var autoTitle = true
+    /**
+     * Vom Nutzer bewusst benannt (v0.9.36, einmaliger Name): solche Tabs landen beim Schließen samt Verlauf, Arbeitsprofil
+     * und Token-Stand in `named_tabs.json` und lassen sich wieder öffnen. Automatische Titel zählen nicht.
+     */
+    val named = MutableStateFlow(false)
+    /** Token-Verbrauch dieses Tabs (Eingabe/Ausgabe über alle Modelle, v0.9.36); Reset im Tab-Popover. */
+    val tokens = MutableStateFlow(app.claudia.llm.TokenCount.ZERO)
+    /** Warnlimit dieses Tabs in Tokens (null = keins). */
+    val tokenLimit = MutableStateFlow<Long?>(null)
+    /** Tab-Preferences (v0.9.38, nur benannte Tabs): Überschreibungen globaler Einstellungen für genau diesen Tab. */
+    val prefs = MutableStateFlow(TabPrefs())
     val workspace = MutableStateFlow(workspace)
     val model = MutableStateFlow(model)
     /** Lokal-Router dieses Tabs eingeschaltet („aktiv“) – pro Tab wie das Modell, in `tabs.json` gespeichert. */
@@ -87,11 +98,16 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
         const val SAVED_TOOL_TEXT = 1500
     }
 
-    /** Für `tabs.json`: Titel, Ordner, Modell und das sichtbare Gespräch (bereits geschwärzt, siehe [History]). */
-    fun toJson(): JSONObject {
-        val shown = history.events.value.filter { it.seq >= chatFrom.value }.takeLast(SAVED_EVENTS)
+    /**
+     * Für `tabs.json` bzw. `named_tabs.json`: Titel, Ordner, Modell, Token-Stand und das sichtbare Gespräch (bereits
+     * geschwärzt, siehe [History]); [maxEvents] = so viele jüngste Einträge.
+     */
+    fun toJson(maxEvents: Int = SAVED_EVENTS): JSONObject {
+        val shown = history.events.value.filter { it.seq >= chatFrom.value }.takeLast(maxEvents)
         return JSONObject().put("id", id).put("title", title.value).put("auto_title", autoTitle).put("workspace", workspace.value.path)
             .putOpt("model", model.value?.key ?: preferredModelKey).put("draft", draft).put("router", routerOn.value)
+            .put("named", named.value).put("tokens", tokens.value.toJson()).putOpt("token_limit", tokenLimit.value)
+            .putOpt("prefs", prefs.value.takeIf { !it.isEmpty }?.toJson())
             .put("events", JSONArray(shown.map { e ->
                 val text = if (e.kind == HistoryEvent.Kind.TOOL_RESULT && e.text.length > SAVED_TOOL_TEXT) e.text.take(SAVED_TOOL_TEXT) + " …" else e.text
                 JSONObject().put("kind", e.kind.name).put("text", text).put("time", e.timeMs).putOpt("tool", e.tool).putOpt("file", e.file)

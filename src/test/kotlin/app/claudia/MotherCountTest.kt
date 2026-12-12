@@ -58,7 +58,9 @@ class MotherCountTest {
         c.remotes.add(RemoteInstance("127.0.0.1", 47999, "ab".repeat(32), "claudia-clone-probe (SSH-Tunnel)"))
         waitForIdle()
         assertEquals(2, onAllNodesWithText("CLAUDiA-KLONE (1)").fetchSemanticsNodes().size)
-        onNodeWithText("1 eingetragen, nicht verbunden").assertExists()
+        // abgesicherter Klon steht im Cockpit einzeln (mit Port-Zeile) statt in der Sammelzeile
+        assertTrue(onAllNodesWithText("claudia-clone-probe", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        onNodeWithText("1 eingetragen, nicht verbunden").assertDoesNotExist()
     }
 
     @Test fun englishLabel() {

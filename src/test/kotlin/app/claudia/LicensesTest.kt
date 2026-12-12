@@ -32,14 +32,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Lizenz-Dokumentation für die Veröffentlichung: LICENSE (MIT), THIRD-PARTY-LICENSES.md, in App und allen Paketen. */
+/** Lizenz-Dokumentation für die Veröffentlichung: LICENSE (GPL-3.0), THIRD-PARTY-LICENSES.md, in App und allen Paketen. */
 class LicensesTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun licenseFilesAreCompleteAndShipped() {
-        val mit = File("LICENSE").readText()
-        assertTrue(mit.startsWith("MIT License")); assertTrue(mit.contains("Copyright (c) 2026 AHGH"))
-        assertTrue(mit.contains("THE SOFTWARE IS PROVIDED \"AS IS\""))
+        val gpl = File("LICENSE").readText()
+        assertTrue(gpl.startsWith("CLAUDiA – Copyleft 🄯 2026 AHGH\nSPDX-License-Identifier: GPL-3.0-only"))
+        listOf("GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007", "13. Use with the GNU Affero General Public License.",
+            "15. Disclaimer of Warranty.", "END OF TERMS AND CONDITIONS").forEach { assertTrue("fehlt: $it", gpl.contains(it)) }
         val tp = File("THIRD-PARTY-LICENSES.md").readText()
         listOf("Kotlin Standard Library", "Compose Multiplatform", "Skiko", "kotlinx.coroutines", "kotlinx-datetime", "atomicfu", "AndroidX",
             "Material Design Icons", "org.json", "Apache License 2.0", "BSD-3-Clause", "Public Domain", "OpenJDK", "GPLv2+CE", "Classpath Exception",
@@ -64,10 +65,10 @@ class LicensesTest {
             setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
             waitForIdle()
             onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
-            onNodeWithText("Lizenz: MIT (Open Source)").assertExists()
+            onNodeWithText("Lizenz: GPL-3.0 (Open Source)").assertExists()
             onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).assertExists()
             // zwei ruhige Zeilen im Sekundärgrau, untereinander, kein Link-Blau
-            val mit = onNodeWithText("Lizenz: MIT (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val mit = onNodeWithText("Lizenz: GPL-3.0 (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val tp = onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue("$mit / $tp", tp.top >= mit.bottom - 1 && kotlin.math.abs(tp.left - mit.left) < 1f)
             val src = File("src/main/kotlin/app/claudia/ui/App.kt").readText()
@@ -120,7 +121,7 @@ class LicensesTest {
             waitForIdle()
             onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
             // Lizenz (2 Zeilen) + Datenschutz, alle ruhig untereinander
-            val mit = onNodeWithText("Lizenz: MIT (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val mit = onNodeWithText("Lizenz: GPL-3.0 (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val tp = onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val pv = onNodeWithText("Datenschutz: keine Telemetrie, alles lokal", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue(mit.bottom <= tp.top + 1 && tp.bottom <= pv.top + 1)

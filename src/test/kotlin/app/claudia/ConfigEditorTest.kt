@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.claudia.agent.MemoryStore
@@ -133,8 +134,8 @@ class ConfigEditorTest {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
-        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Klone & Gedächtnis").performClick(); waitForIdle()
-        onNodeWithContentDescription("✎ Global: 0/40 Fakten").performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Profile & Sitzungen").performClick(); waitForIdle()
+        onNodeWithContentDescription("✎ Global: 0/40 Fakten").performScrollTo().performClick(); waitForIdle()
         // Layer liegt groß über dem Gespräch (links), nicht in der Seitenleiste
         val layer = onNodeWithContentDescription(CONFIG_EDITOR).assertIsDisplayed().getBoundsInRoot()
         assertTrue("breit: $layer", layer.right - layer.left > 1360.dp - SIDE_PANE_WIDTH - 80.dp)

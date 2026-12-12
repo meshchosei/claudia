@@ -96,13 +96,12 @@ object CliBackends {
         return out
     }
 
-    /** Programm finden: Pfad (`/…`, `~/…`, `./…`) direkt, sonst `PATH` und `~/.local/bin`. Nur ausführbare Dateien. */
-    fun find(program: String, env: Map<String, String>, home: File): File? {
-        fun ok(f: File) = f.isFile && f.canExecute()
-        if ('/' in program) return File(if (program.startsWith("~/")) home.path + program.substring(1) else program).takeIf(::ok)
-        val dirs = env["PATH"].orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() }.map(::File) + File(home, ".local/bin")
-        return dirs.asSequence().map { File(it, program) }.firstOrNull(::ok)
-    }
+    /**
+     * Programm finden: Pfad (`/…`, `~/…`, `./…`) direkt, sonst `PATH`, typische Home-Ordner (`~/.local/bin`,
+     * `~/.npm-global/bin`, nvm/volta/fnm …) und [extra] (Login-Shell-`PATH`, Systemordner) – siehe [CliPaths].
+     */
+    fun find(program: String, env: Map<String, String>, home: File, extra: List<File> = emptyList()): File? =
+        CliPaths.find(program, env, home, extra)
 
     /** Stabiler Anbieter-Schlüssel aus dem Programmnamen, z. B. `claude` → `CLAUDE_CLI` (Modell-Schlüssel bleiben gleich). */
     fun providerName(program: String, taken: Set<String>): String {
@@ -111,10 +110,10 @@ object CliBackends {
     }
 
     /** Aktive Backends, deren Programm existiert → Modelle; dazu Hinweise für fehlende Programme. */
-    fun detect(text: String, env: Map<String, String>, home: File): Pair<List<LlmModel>, List<String>> {
+    fun detect(text: String, env: Map<String, String>, home: File, extra: List<File> = emptyList()): Pair<List<LlmModel>, List<String>> {
         val models = mutableListOf<LlmModel>(); val notes = mutableListOf<String>(); val taken = mutableSetOf<String>()
         for (b in parse(text).filter { it.enabled }) {
-            val bin = find(b.program, env, home)
+            val bin = find(b.program, env, home, extra)
             if (bin == null) { notes += "CLI ${b.name}: ${b.program} nicht gefunden"; continue }
             val name = providerName(b.program, taken).also { taken += it }
             val p = Provider(name, b.name, bin.path, cli = CliSpec(listOf(bin.path) + b.command.drop(1), b.models.toMap()))
@@ -161,6 +160,26 @@ object CliBackends {
         if (command.none { it == "-p" || it == "--print" }) return command
         if (command.any { it.substringBefore('=') in setOf("--allowedTools", "--allowed-tools") }) return command
         return listOf(command[0], "--allowedTools", ALLOWED_TOOLS.joinToString(",")) + command.drop(1)
+    }
+
+    /**
+     * „Werkzeuge: Aus“ für `claude -p`: keine eingebauten Werkzeuge (`--tools=`) und keine MCP-Server
+     * (`--strict-mcp-config`). Eigene `--tools`-Angaben der Vorlage entfallen. Andere Programme bleiben unverändert.
+     */
+    fun withoutTools(command: List<String>): List<String> {
+        if (!isClaudePrint(command)) return command
+        val out = mutableListOf<String>(); var i = 0
+        while (i < command.size) {
+            val t = command[i]
+            when {
+                t == "--" -> { out += command.subList(i, command.size); break }
+                t == "--tools" -> while (i + 1 < command.size && !command[i + 1].startsWith("-") && "{prompt}" !in command[i + 1]) i++
+                t.startsWith("--tools=") -> Unit
+                else -> out += t
+            }
+            i++
+        }
+        return listOf(out[0], "--tools=", "--strict-mcp-config") + out.drop(1)
     }
 
     /** Schlüssel in `config.properties`: `false` schaltet den Live-Fortschritt (`--output-format stream-json`) für `claude -p` ab. */
@@ -251,6 +270,18 @@ object CliBackends {
         .lastOrNull { it.optString("type") == "result" }?.takeIf { it.optBoolean("is_error") }
         ?.let { r -> r.optString("result").ifBlank { r.optString("subtype").ifBlank { "Fehler" } } }
 
+    /**
+     * Token-Verbrauch aus der `stream-json`-Ausgabe (v0.9.36): `usage` des letzten `result`-Ereignisses (Summe des ganzen
+     * Laufs inkl. Cache-Tokens); fehlt es, die Summe der `usage`-Angaben der Assistenten-Nachrichten. null = keine Angabe.
+     */
+    fun streamUsage(output: String): TokenUsage? {
+        val events = output.lines().mapNotNull { parseJson(it) }
+        events.lastOrNull { it.optString("type") == "result" && it.has("usage") }?.let { r -> Tokens.parse(r.optJSONObject("usage"))?.let { return it } }
+        val parts = events.filter { it.optString("type") == "assistant" }.mapNotNull { e -> Tokens.parse(e.optJSONObject("message")?.optJSONObject("usage")) }
+        if (parts.isEmpty()) return null
+        return TokenUsage(parts.sumOf { it.input }, parts.sumOf { it.output })
+    }
+
     private fun parseJson(line: String): JSONObject? {
         val t = line.trim()
         if (!t.startsWith("{")) return null
@@ -258,11 +289,11 @@ object CliBackends {
     }
 
     /** Argumentliste für [model]; `null` für den Prompt = über stdin. [stream] = `claude -p` auf stream-json umstellen. */
-    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false, stream: Boolean = false): Pair<List<String>, String?> {
+    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false, stream: Boolean = false, noTools: Boolean = false): Pair<List<String>, String?> {
         val spec = model.provider.cli ?: error("${model.id} ist kein CLI-Modell")
         val arg = spec.modelArgs[model.id] ?: model.id
         var viaArg = false
-        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.let { if (stream) withStreamJson(it) else it }.mapIndexed { i, t ->
+        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.let { if (stream) withStreamJson(it) else it }.let { if (noTools) withoutTools(it) else it }.mapIndexed { i, t ->
             if (i == 0) t else {
                 if ("{prompt}" in t) viaArg = true
                 t.replace("{model}", arg).replace("{dir}", dir.path).replace("{prompt}", prompt)
@@ -320,10 +351,18 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
         val prompt = CliBackends.prompt(messages).ifEmpty { throw LlmException("Leerer Prompt für $label") }
         val dir = workDir().takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))
         val stream = liveProgress() && model.provider.cli?.command?.let(CliBackends::isClaudePrint) == true
-        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools(), stream)
+        val noTools = coroutineContext[CliNoTools] != null
+        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools() && !noTools, stream, noTools)
         if (stdin == null && prompt.length > CliBackends.MAX_ARG)
             throw LlmException("$label: Prompt zu lang für ein Kommandozeilen-Argument (${prompt.length} Zeichen) – {prompt} aus dem Befehl entfernen, dann geht er über stdin.")
-        val proc = try { ProcessBuilder(cmd).directory(dir).start() }
+        val proc = try {
+            ProcessBuilder(cmd).directory(dir).apply {
+                // Programmordner vorn in den PATH: npm-Skripte (nvm/fnm) finden so ihr `node`, auch mit knappem Desktop-PATH
+                File(cmd.first()).parentFile?.takeIf { File(cmd.first()).isAbsolute }?.let { d ->
+                    environment()["PATH"] = listOf(d.path, environment()["PATH"].orEmpty()).filter { it.isNotEmpty() }.joinToString(File.pathSeparator)
+                }
+            }.start()
+        }
             catch (e: Exception) { throw LlmException("$label nicht startbar (${cmd.first()}): ${e.message}") }
         val report = coroutineContext[CliProgress]
         try {
@@ -356,7 +395,7 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
                 .ifEmpty { if (stream) CliBackends.streamError(text) ?: CliBackends.streamResult(text) else text.trim() }.take(500)}")
             if (!stream) return@withContext ChatReply(text.trim(), emptyList())
             CliBackends.streamError(text)?.let { throw LlmException("$label: ${it.take(500)}") }
-            ChatReply(CliBackends.streamResult(text), emptyList())
+            ChatReply(CliBackends.streamResult(text), emptyList(), usage = CliBackends.streamUsage(text))
         } finally { if (proc.isAlive) app.claudia.tools.killTree(proc) }
     }
 }
@@ -366,6 +405,11 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
  * den Coroutine-Kontext, [CliChat] meldet darüber jeden Werkzeugschritt aus dem stream-json-Ausgabestrom. Wird aus einem
  * Lese-Thread aufgerufen.
  */
+/** Markiert einen Auftrag als „Werkzeuge aus“ (v0.9.38): [CliChat] startet `claude -p` dann ohne Werkzeuge. */
+object CliNoTools : kotlin.coroutines.CoroutineContext.Element, kotlin.coroutines.CoroutineContext.Key<CliNoTools> {
+    override val key: kotlin.coroutines.CoroutineContext.Key<*> get() = this
+}
+
 class CliProgress(val onStatus: (String) -> Unit) : kotlin.coroutines.AbstractCoroutineContextElement(CliProgress) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<CliProgress>
 }

@@ -117,6 +117,23 @@ object ScheduleRules {
             }
         }
     }
+
+    /**
+     * Nächster planmäßiger Lauf (für den Klon-Monitor): jetzt, wenn die Aufgabe gerade fällig ist, sonst der nächste
+     * passende Tag zur Startzeit. null = deaktiviert, ungültige Zeit oder [Schedule.Mode.RESULT] (läuft nur durch ein Ergebnis).
+     */
+    fun nextRun(s: Schedule, now: LocalDateTime): LocalDateTime? {
+        if (!s.enabled || s.mode == Schedule.Mode.RESULT) return null
+        val start = runCatching { LocalTime.parse(s.time) }.getOrNull() ?: return null
+        if (due(s, now)) return now
+        for (d in 0..7L) {
+            val day = now.toLocalDate().plusDays(d)
+            if (!s.days.matches(day.dayOfWeek) || s.lastRunDate == day.toString()) continue
+            val at = day.atTime(start)
+            if (at.isAfter(now)) return at
+        }
+        return null
+    }
 }
 
 /** Ein eingetroffenes Klon-Ergebnis, das noch auf seine Folge-Aufgabe wartet. */
@@ -168,6 +185,9 @@ class ScheduleStore(val file: File) {
         val a = JSONObject(file.readText()).optJSONArray("schedules") ?: JSONArray()
         (0 until a.length()).mapNotNull { i -> runCatching { Schedule.fromJson(a.getJSONObject(i)) }.getOrNull() }
     }.getOrDefault(emptyList())
+
+    /** Aus der Datei neu laden (z. B. nach einem Backup-Import). */
+    @Synchronized fun reload() { _list.value = load() }
 
     @Synchronized private fun write(l: List<Schedule>) {
         file.parentFile?.mkdirs()

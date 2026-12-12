@@ -39,6 +39,8 @@ class AgentLoop(
     private val routerDefault: () -> LlmModel? = { null },
     /** Meldet vor jeder Modell-Anfrage, welches Modell sie bekommt. */
     private val onStepModel: (LlmModel) -> Unit = {},
+    /** false = reiner Chat (v0.9.38): kein `tools`-Schema an die API, keine Werkzeugaufrufe. */
+    private val toolsAllowed: () -> Boolean = { true },
 ) {
     private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
@@ -144,24 +146,26 @@ class AgentLoop(
             val stepModel = routed?.invoke(app.claudia.llm.LocalRouter.choose(signals)) ?: routerDefault() ?: model
             onStepModel(stepModel)
             val system = JSONObject().put("role", "system").put("content", systemPrompt())
-            val context = ContextWindow.build(conversation, window)
+            val toolsOn = toolsAllowed()
+            // ohne Werkzeuge auch frühere Werkzeug-Runden nicht mitschicken (spart Tokens, manche APIs verlangen sonst `tools`)
+            val context = ContextWindow.build(conversation, window).let { if (toolsOn) it else withoutToolTurns(it) }
             // Bilder richten sich nach dem Modell, das die Anfrage bekommt (Router-Stufe), nicht nach dem Modell des Tabs
             fun messagesFor(target: LlmModel): List<JSONObject> {
                 noteImages(target)
                 return listOf(system) + Attachments.wire(context, target.vision, target.id)
             }
             val msgs = messagesFor(stepModel)
-            val schemas = if (stepModel.tools) tools.schemas() else JSONArray()
+            val schemas = if (toolsOn && stepModel.tools) tools.schemas() else JSONArray()
             val reply = try { completeWithin(stepModel, msgs, schemas) } catch (e: app.claudia.llm.LlmException) {
                 val esc = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)
                 if (e.status != 429 || esc == null || esc.key == stepModel.key) throw e
                 signals.rateLimited = true
                 onStepModel(esc)
-                completeWithin(esc, messagesFor(esc), if (esc.tools) tools.schemas() else JSONArray())
+                completeWithin(esc, messagesFor(esc), if (toolsOn && esc.tools) tools.schemas() else JSONArray())
             }.let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
-                if (r.toolCalls.isNotEmpty() || stepModel.cli) r
+                if (r.toolCalls.isNotEmpty() || stepModel.cli || !toolsOn) r
                 else TextToolCalls.parse(r.content, tools.all.map { it.name }.toSet()).takeIf { it.isNotEmpty() }
                     ?.let { calls -> r.copy(toolCalls = calls) } ?: r
             }
@@ -182,7 +186,7 @@ class AgentLoop(
                 history.add(HistoryEvent.Kind.TOOL_CALL, call.arguments.toString(), tool = call.name)
                 onActivity(activityText(call.name, call.arguments))
                 onChange()
-                val out = execute(call.name, call.arguments)
+                val out = if (toolsAllowed()) execute(call.name, call.arguments) else ToolOutput("GESPERRT: Werkzeuge sind ausgeschaltet.", isError = true)
                 app.claudia.llm.LocalRouter.observe(signals, call.name, call.arguments, out)
                 // Schleifenbremse: derselbe Aufruf mit derselben Sperr-/Ablehnungsmeldung → nach 2 Versuchen klar abbrechen
                 if (out.isError && BLOCKED.any { out.text.startsWith(it) }) {
@@ -217,11 +221,24 @@ class AgentLoop(
         } finally { onActivity(null) }
     }
 
+    private fun withoutToolTurns(list: List<JSONObject>): List<JSONObject> = list.mapNotNull { m ->
+        when {
+            m.optString("role") == "tool" -> null
+            !m.has("tool_calls") -> m
+            else -> m.optString("content").takeIf { it.isNotBlank() }?.let { JSONObject().put("role", m.optString("role")).put("content", it) }
+        }
+    }
+
     /** Modell-Anfrage, bei gesetztem [requestTimeoutMs] hart begrenzt (die laufende HTTP-Anfrage wird dabei verworfen). */
     private suspend fun completeWithin(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply =
         // CLI-Modelle mit Live-Fortschritt melden ihre Werkzeugschritte (`CLI · Read App.kt`) direkt in die Statusanzeige des Tabs
         if (!model.cli) completeLimited(model, msgs, schemas)
-        else kotlinx.coroutines.withContext(app.claudia.llm.CliProgress { onActivity("▸ $it") }) { completeLimited(model, msgs, schemas) }
+        else {
+            // CLI-Programme führen Werkzeuge selbst aus: „aus“ muss dort über die Kommandozeile gelten
+            var ctx: kotlin.coroutines.CoroutineContext = app.claudia.llm.CliProgress { onActivity("▸ $it") }
+            if (!toolsAllowed()) ctx += app.claudia.llm.CliNoTools
+            kotlinx.coroutines.withContext(ctx) { completeLimited(model, msgs, schemas) }
+        }
 
     private suspend fun completeLimited(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply {
         val limit = requestTimeoutMs() ?: return llm.complete(model, msgs, schemas)

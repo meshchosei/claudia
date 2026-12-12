@@ -1,8 +1,8 @@
 # Drittanbieter-Lizenzen / Third-party licenses
 
-CLAUDiA selbst steht unter der **MIT-Lizenz** (siehe `LICENSE`, Copyright (c) 2026 AHGH). Die Pakete (`claudia_0.9_amd64.deb`, `claudia-headless_0.9_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
+CLAUDiA selbst steht unter der **GNU General Public License v3.0 (GPL-3.0)** (siehe `LICENSE`, Copyleft 🄯 2026 AHGH). Die Pakete (`claudia_1.0.0_amd64.deb`, `claudia-headless_1.0.0_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
 
-CLAUDiA itself is licensed under the **MIT License** (see `LICENSE`). The packages additionally contain the following third-party components, which remain under their own licenses.
+CLAUDiA itself is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (see `LICENSE`). The packages additionally contain the following third-party components, which remain under their own licenses.
 
 ## Bibliotheken (in lib/ bzw. /opt/claudia/lib/app/)
 
@@ -39,7 +39,7 @@ Die vollständigen Lizenz- und Hinweistexte der OpenJDK-Module liegen in jedem P
 - **Apache License 2.0:** https://www.apache.org/licenses/LICENSE-2.0
 - **BSD-3-Clause:** https://opensource.org/license/bsd-3-clause
 - **GPLv2 mit Classpath Exception:** https://openjdk.org/legal/gplv2+ce.html (sowie `runtime/legal/java.base/LICENSE`)
-- **MIT (CLAUDiA):** `LICENSE` im Paket
+- **GPL-3.0 (CLAUDiA):** `LICENSE` im Paket, https://www.gnu.org/licenses/gpl-3.0.html
 
 ## Online-Dienste
 

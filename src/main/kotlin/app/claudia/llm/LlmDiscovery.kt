@@ -43,6 +43,8 @@ class LlmDiscovery(
     private val onlineFree: () -> Boolean = { true },
     /** Selbst angepinnte OpenRouter-Modell-IDs (Einstellungen → Modelle & Katalog); erscheinen immer, auch ohne Suche. */
     private val openRouterPinned: () -> List<String> = { emptyList() },
+    /** Zusätzliche Suchordner für CLI-Programme (im Betrieb: Login-Shell-`PATH` + Systemordner, [CliPaths.machineDirs]). */
+    private val cliDirs: () -> List<File> = { emptyList() },
 ) {
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
@@ -112,7 +114,7 @@ class LlmDiscovery(
                 if (list.isNullOrEmpty()) notes += tr("{0} ({1}): nicht erreichbar", p.name, how)
                 else { models += list; notes += tr("{0} ({1}): {2} Modell(e)", p.name, how, list.size) }
             }
-            CliBackends.detect(cliText(), env, home).let { (ms, ns) -> models += ms; notes += ns }
+            CliBackends.detect(cliText(), env, home, runCatching { cliDirs() }.getOrDefault(emptyList())).let { (ms, ns) -> models += ms; notes += ns }
             val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
             if (missing.isNotEmpty()) notes += tr("Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen", missing.size)
         } finally { pool.shutdownNow() }

@@ -180,6 +180,6 @@ class CloneRowTest {
         val sc = c.secureClones.list.value.single()
         assertTrue(sc.local); assertTrue(sc.localPort in 47930..47949)
         waitForIdle()
-        onNodeWithText("claudia-clone-testbox").assertExists()
+        onNodeWithContentDescription(app.claudia.ui.CLONE_ROW + "claudia-clone-testbox").assertExists()   // Einstellungs-Liste (Name steht auch in der Seitenleiste)
     }
 }

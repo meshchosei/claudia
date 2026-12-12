@@ -18,8 +18,11 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Setup exportieren/importieren (.zip) – für den Umzug auf einen anderen Rechner oder eine TV-Box mit CLAUDiA-Klon.
  *
- * Inhalt: `config.properties` (Einstellungen samt externer MCP-Server), `catalog_sources.txt`, `cli_backends.txt`,
- * `memory.md` (globales Gedächtnis), `excluded_models.txt`, eigene `/befehle` (`commands/…`) und `setup.json`.
+ * Inhalt: `config.properties` (Einstellungen samt externer MCP-Server und Agenten-Profil), `catalog_sources.txt`, `cli_backends.txt`,
+ * `schedules.json` (geplante Aufträge), `prompt_templates.json` (Prompt-Vorlagen), bei verschlüsselten Keys zusätzlich
+ * `clones.enc` (gebaute Klone samt Schlüsseln),
+ * `memory.md` (globales Gedächtnis), `excluded_models.txt`, eigene `/befehle` (`commands/…`), `named_tabs.json`
+ * (geschlossene benannte Tabs) und `token_stats.json` (Token-Zähler je Modell, beide v0.9.37) sowie `setup.json`.
  *
  * Geheimnisse (Anbieter-Keys, FreeLLMAPI-Token, Team-Secret, Tokens externer MCP-Server) wahlweise
  * - [KeyMode.OMIT]: nicht im Archiv (Standard, z. B. zum Weitergeben),
@@ -34,9 +37,20 @@ object SetupBackup {
     const val MANIFEST = "setup.json"
     const val CONFIG = "config.properties"
     const val SECRETS = "secrets.enc"
+    /** Gebaute Klone samt Schlüsseln (v0.9.34): nur verschlüsselt und nur bei [KeyMode.ENCRYPTED]. */
+    const val CLONES_ENC = "clones.enc"
+    const val CLONES = "secure_clones.json"
+    const val NAMED_TABS = "named_tabs.json"
+    const val TOKEN_STATS = "token_stats.json"
     /** Dateien aus dem Konfig-Ordner, die mitwandern. */
-    val FILES = listOf("catalog_sources.txt", "cli_backends.txt", "memory.md", "excluded_models.txt")
-    private val ALLOWED = setOf(MANIFEST, CONFIG, SECRETS) + FILES
+    val FILES = listOf("catalog_sources.txt", "cli_backends.txt", "memory.md", "excluded_models.txt",
+        /* Komplett-Backup (v0.9.34): geplante Aufträge und Prompt-Vorlagen */ "schedules.json", "prompt_templates.json",
+        /* v0.9.37: geschlossene benannte Tabs (samt Verlauf) und Token-Zähler je Modell */ NAMED_TABS, TOKEN_STATS)
+    /** Enthalten Gesprächsverläufe bzw. Nutzungsdaten → nach dem Einspielen nur für den Nutzer lesbar (0600). */
+    private val PRIVATE = setOf("memory.md", NAMED_TABS, TOKEN_STATS)
+    /** Größe je Eintrag: benannte Tabs tragen bis zu 2000 Verlaufseinträge je Tab, alles andere bleibt klein. */
+    private fun maxBytes(name: String) = if (name == NAMED_TABS) 64 * 1024 * 1024 else 5 * 1024 * 1024
+    private val ALLOWED = setOf(MANIFEST, CONFIG, SECRETS, CLONES_ENC) + FILES
     /** Eigene /befehle: `commands/<name>.md|txt` (nur einfache Namen – kein Pfad, kein Zip-Slip). */
     private val COMMAND = Regex("""^commands/[a-z0-9][a-z0-9_-]{0,39}\.(md|txt)$""")
     private fun allowed(name: String) = name in ALLOWED || COMMAND.matches(name)
@@ -57,6 +71,7 @@ object SetupBackup {
         all.forEach { (k, v) -> when { k in LOCAL_ONLY -> {}; isSecret(k) -> secret[k] = v; else -> plain[k] = v } }
         val files = FILES.filter { File(config.dir, it).isFile } +
             (File(config.dir, "commands").listFiles()?.filter { it.isFile && COMMAND.matches("commands/" + it.name) }?.sortedBy { it.name }?.map { "commands/" + it.name } ?: emptyList())
+        val clones = File(config.dir, CLONES).takeIf { mode == KeyMode.ENCRYPTED && it.isFile }?.readBytes()
         target.absoluteFile.parentFile?.mkdirs()
         ZipOutputStream(target.outputStream()).use { z ->
             fun put(name: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry() }
@@ -65,12 +80,13 @@ object SetupBackup {
             put(CONFIG, store(plain))
             if (mode == KeyMode.ENCRYPTED) put(SECRETS, encrypt(store(secret), password!!))
             files.forEach { put(it, File(config.dir, it).readBytes()) }
+            if (clones != null) put(CLONES_ENC, encrypt(clones, password!!))
         }
-        return Summary(plain.size, if (mode == KeyMode.ENCRYPTED) secret.size else 0, files, mode)
+        return Summary(plain.size, if (mode == KeyMode.ENCRYPTED) secret.size else 0, files + listOfNotNull(CLONES.takeIf { clones != null }), mode)
     }
 
     /** Liest nur das Manifest: Ist ein Passwort nötig? */
-    fun needsPassword(zip: File): Boolean = read(zip).containsKey(SECRETS)
+    fun needsPassword(zip: File): Boolean = read(zip).let { it.containsKey(SECRETS) || it.containsKey(CLONES_ENC) }
 
     /**
      * Archiv einspielen: Einstellungen werden übernommen (gleiche Schlüssel überschrieben, lokale wie `mcp_token`
@@ -85,6 +101,9 @@ object SetupBackup {
         val secret = entries[SECRETS]?.takeIf { password != null && password.isNotEmpty() }?.let {
             load(runCatching { decrypt(it, password!!) }.getOrElse { throw IllegalArgumentException("Falsches Passwort oder beschädigte Keys") })
         } ?: Properties()
+        val clones = entries[CLONES_ENC]?.takeIf { password != null && password.isNotEmpty() }?.let {
+            runCatching { decrypt(it, password!!) }.getOrElse { throw IllegalArgumentException("Falsches Passwort oder beschädigte Keys") }
+        }
         // erst alles prüfen, dann schreiben
         plain.stringPropertyNames().filter { isSecret(it) }.forEach { plain.remove(it) }      // Keys nur aus secrets.enc
         val files = (FILES + entries.keys.filter { COMMAND.matches(it) }.sorted()).filter { entries.containsKey(it) }
@@ -93,12 +112,19 @@ object SetupBackup {
         }
         config.dir.mkdirs()
         files.forEach { File(config.dir, it).apply { parentFile.mkdirs() }.writeBytes(entries.getValue(it)) }
-        File(config.dir, "memory.md").takeIf { it.isFile }?.let { it.setReadable(false, false); it.setReadable(true, true) }
-        return Summary(plain.size, secret.size, files,
+        files.filter { it in PRIVATE }.map { File(config.dir, it) }.filter { it.isFile }.forEach { f ->
+            runCatching { java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+                .onFailure { f.setReadable(false, false); f.setReadable(true, true) }
+        }
+        if (clones != null) File(config.dir, CLONES).let { f ->
+            f.writeBytes(clones)
+            runCatching { java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+        }
+        return Summary(plain.size, secret.size, files + listOfNotNull(CLONES.takeIf { clones != null }),
             if (entries.containsKey(SECRETS)) KeyMode.ENCRYPTED else KeyMode.OMIT)
     }
 
-    /** Nur bekannte Einträge (kein Zip-Slip, keine fremden Dateien), je höchstens 5 MB. */
+    /** Nur bekannte Einträge (kein Zip-Slip, keine fremden Dateien), je höchstens 5 MB ([NAMED_TABS]: 64 MB). */
     private fun read(zip: File): Map<String, ByteArray> {
         val out = mutableMapOf<String, ByteArray>()
         ZipInputStream(zip.inputStream()).use { z ->
@@ -106,7 +132,7 @@ object SetupBackup {
                 val e = z.nextEntry ?: break
                 if (e.isDirectory || !allowed(e.name)) continue
                 val buf = ByteArrayOutputStream(); val chunk = ByteArray(8192); var n: Int
-                while (z.read(chunk).also { n = it } > 0) { buf.write(chunk, 0, n); require(buf.size() <= 5 * 1024 * 1024) { "${e.name} zu groß" } }
+                while (z.read(chunk).also { n = it } > 0) { buf.write(chunk, 0, n); require(buf.size() <= maxBytes(e.name)) { "${e.name} zu groß" } }
                 out[e.name] = buf.toByteArray()
             }
         }

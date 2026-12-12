@@ -21,6 +21,7 @@ import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.HandoverDialog
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.StartDisclaimer
+import app.claudia.ui.WorkModeWindowEffect
 import app.claudia.ui.systemPrefersDark
 import java.awt.Dimension
 import java.io.File
@@ -40,6 +41,8 @@ fun main(args: Array<String>) {
     if ("--headless" in args || EmbeddedSecurity.lock.active) { kotlin.system.exitProcess(Headless.run(args)) }
     Banner.print(Banner.startText())
     val app = Claudia()
+    // auch bei Abmelden/SIGTERM (ohne Fenster-Schließen): Tabs und Ansicht sichern
+    Runtime.getRuntime().addShutdownHook(Thread { runCatching { app.saveTabs() } })
     // Sprache: gespeicherte Wahl, beim allerersten Start die Systemsprache (de → Deutsch, sonst Englisch) – und merken
     app.setLanguage(Lang.resolve(app.config.language))
     // clone_shutdown (nur nach Freigabe durch den Menschen): Fenster schließen und beenden
@@ -67,9 +70,12 @@ fun main(args: Array<String>) {
         // Ordnerwahl für Strg+O auf Fensterebene (wird gesetzt, sobald das Fenster steht)
         var folderPicker by remember { mutableStateOf<(() -> java.io.File?)?>(null) }
         val quit = { app.shutdown(); exitApplication() }
+        val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))
+        // v0.9.35: Multi-Tab-Arbeitsmodus maximiert das Fenster, beim Beenden zurück zur vorherigen Größe
+        WorkModeWindowEffect(app.stage, windowState)
         Window(onCloseRequest = { if (app.isMother && app.handoverCandidates().isNotEmpty()) askHandover = true else quit() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
             onPreviewKeyEvent = { handleShortcut(app, it, folderPicker) },
-            state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))) {
+            state = windowState) {
             window.minimumSize = Dimension(1000, 640)
             var theme by remember { mutableStateOf(app.config.theme) }
             val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }

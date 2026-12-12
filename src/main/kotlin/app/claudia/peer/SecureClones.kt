@@ -91,6 +91,9 @@ class SecureCloneStore(val file: File) {
         (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(SecureClone::parse) }
     }.getOrDefault(emptyList())
 
+    /** Aus der Datei neu laden (z. B. nach einem Backup-Import). */
+    @Synchronized fun reload() { _list.value = load() }
+
     @Synchronized private fun save() {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, ".${file.name}.tmp")

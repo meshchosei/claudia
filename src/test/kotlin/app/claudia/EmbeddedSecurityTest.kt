@@ -222,7 +222,7 @@ class EmbeddedSecurityTest {
         waitForIdle()
         assertEquals("arm64", c.secureClones.list.value.single().arch)
         assertTrue(fake.cmd.containsAll(listOf("--name", "vps-frankfurt", "--arch", "arm64")) && "--deb" !in fake.cmd)
-        onNodeWithText("claudia-clone-vps-frankfurt").assertExists()                       // in der einen Klon-Liste
+        onNodeWithContentDescription(app.claudia.ui.CLONE_ROW + "claudia-clone-vps-frankfurt").assertExists()   // in der einen Klon-Liste
         onNodeWithText("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()                 // direkt unter der Zeile
         onNodeWithContentDescription(CLONE_DELETE + "claudia-clone-vps-frankfurt").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_DELETE_CONFIRM).performClick(); waitForIdle()

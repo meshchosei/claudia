@@ -37,13 +37,13 @@ class Release0933Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0933() {
-        assertEquals("0.9.33", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"0.9.33\""))
-        assertEquals("# CLAUDiA v0.9.33", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 0.9.33"))
+        assertEquals("1.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.0.0\""))
+        assertEquals("# CLAUDiA v1.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.0.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"0.9.33\""))
-        assertTrue(page.contains("claudia_0.9.33_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"1.0.0\""))
+        assertTrue(page.contains("claudia_1.0.0_amd64.deb"))
     }
 
     /** Die Blase liegt weiter unter dem Zeiger, als ein Palettenbalken hoch ist (8 dp + 2 x 3 dp Rand). */

@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "0.9.33"
+val appVersion = "1.0.0"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
@@ -156,13 +156,13 @@ compose.desktop {
             packageName = pkgName
             packageVersion = appVersion
             description = "CLAUDiA – persönliche KI-Coding- & System-Schwester mit bidirektionalem MCP"
-            vendor = "CLAUDiA"
+            vendor = "AHGH"
             // jlink: java.net.http (LLM), jdk.httpserver (MCP-Server), jdk.crypto.ec (HTTPS zu OpenRouter)
             modules("java.net.http", "jdk.httpserver", "jdk.crypto.ec", "jdk.unsupported", "java.naming", "java.sql", "java.management", "java.instrument")
             linux {
                 packageName = pkgName
                 debPackageVersion = appVersion
-                debMaintainer = "claudia@localhost"
+                debMaintainer = "noreply@localhost"
                 appCategory = "devel"
                 // Menüeintrag und PATH-Befehl legt finishDeb selbst an (/usr/share/applications, /usr/bin) – kein zweiter
                 // jpackage-Eintrag über xdg-desktop-menu
@@ -211,6 +211,10 @@ val finishDeb by tasks.registering {
         val root = stage.get().asFile.apply { deleteRecursively(); mkdirs() }
         sh("dpkg-deb", "-R", deb.path, root.path)
 
+        // jpackage schreibt hier „License: Unknown“ hinein – durch die tatsächliche Angabe ersetzen
+        File(root, "opt/$pkgName/share/doc/copyright").apply { parentFile.mkdirs() }
+            .writeText("CLAUDiA – Copyleft 🄯 2026 AHGH\nLicense: GPL-3.0\nLizenz: GNU GPL v3.0 (Text in LICENSE, Drittanbieter in THIRD-PARTY-LICENSES.md)\n")
+
         // Abgesicherter Klon: Server ohne Desktop – kein Menüeintrag, kein Icon, nur der Befehl claudia-clone-<name>
         if (cloneName == null) {
         File(root, "usr/share/applications").mkdirs()
@@ -230,7 +234,7 @@ val finishDeb by tasks.registering {
             """.trimIndent() + "\n")
         val icon = project.file("packaging/claudia.png")
         listOf("usr/share/icons/hicolor/256x256/apps/claudia.png", "usr/share/pixmaps/claudia.png").forEach { icon.copyTo(File(root, it), overwrite = true) }
-        // Lizenzen: CLAUDiA (MIT) und Drittanbieter (Apache 2.0, OpenJDK GPLv2+CE …) – auch unter /usr/share/doc
+        // Lizenzen: CLAUDiA (GPL-3.0) und Drittanbieter (Apache 2.0, OpenJDK GPLv2+CE …) – auch unter /usr/share/doc
         listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md").forEach { n ->
             file(n).copyTo(File(root, "opt/$pkgName/$n"), overwrite = true)
             file(n).copyTo(File(root, "usr/share/doc/$pkgName/$n"), overwrite = true)
@@ -272,7 +276,7 @@ val finishDeb by tasks.registering {
         val kib = root.walkTopDown().filter { it.isFile && !it.path.contains("/DEBIAN/") }.sumOf { it.length() } / 1024
         val control = File(root, "DEBIAN/control")
         control.writeText(control.readText().replace(Regex("""(?m)^Installed-Size: \d+"""), "Installed-Size: $kib")
-            .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends): .*\n"""), "").trimEnd() + "\nDepends: ${if (cloneName == null) debDepends else cloneDepends}\n")
+            .replace(Regex("""(?m)^(Depends|Recommends|Pre-Depends|License): .*\n"""), "").trimEnd() + "\nLicense: GPL-3.0\nDepends: ${if (cloneName == null) debDepends else cloneDepends}\n")
 
         checkGlibc(root)
 
@@ -468,6 +472,8 @@ val headlessDeb by tasks.registering {
             file(n).copyTo(File(opt, n), overwrite = true)
             file(n).copyTo(File(root, "usr/share/doc/claudia-headless/$n").apply { parentFile.mkdirs() }, overwrite = true)
         }
+        File(root, "usr/share/doc/claudia-headless/copyright")
+            .writeText("CLAUDiA – Copyleft 🄯 2026 AHGH\nLicense: GPL-3.0\nLizenz: GNU GPL v3.0 (Text in LICENSE, Drittanbieter in THIRD-PARTY-LICENSES.md)\n")
         val sysd = File(root, "lib/systemd/system").apply { mkdirs() }
         file("packaging/headless/claudia-headless.service").copyTo(File(sysd, "claudia-headless.service"), overwrite = true)
         val etc = File(root, "etc/default").apply { mkdirs() }
@@ -485,6 +491,7 @@ val headlessDeb by tasks.registering {
             |Depends: libc6 (>= 2.31)
             |Installed-Size: $sizeKb
             |Maintainer: AHGH <noreply@localhost>
+            |License: GPL-3.0
             |Description: CLAUDiA Headless – KI-Schwester ohne Fenster für Mini-Server im LAN
             | MCP-Server, LLM-Pool und delegate_task ohne Desktop-Oberfläche. Optional --no-auth
             | (nur private Netze, ohne Token). Dienst claudia-headless wird installiert, aber nicht gestartet.

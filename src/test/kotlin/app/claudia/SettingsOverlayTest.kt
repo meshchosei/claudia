@@ -83,9 +83,11 @@ class SettingsOverlayTest {
         onNodeWithText(c.server.url).assertExists()
         onNodeWithText("+ MCP-Server (URL & Token)").performScrollTo().assertIsDisplayed()
         onNodeWithContentDescription(FREELLMAPI_SWITCH).assertDoesNotExist()
-        // 3. Klone & Gedächtnis
-        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Klone & Gedächtnis").performClick(); waitForIdle()
+        // 3. Klone (ohne Gedächtnis) – das Gedächtnis liegt unter Profile & Sitzungen
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Klone").performClick(); waitForIdle()
         onNodeWithContentDescription(SECTION_PREFIX + "CLAUDiA-KLONE").assertExists()
+        onNodeWithContentDescription(SECTION_PREFIX + "GEDÄCHTNIS").assertDoesNotExist()
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Profile & Sitzungen").performClick(); waitForIdle()
         onNodeWithContentDescription(SECTION_PREFIX + "GEDÄCHTNIS").assertExists()
         onNodeWithContentDescription("✎ Global: 0/40 Fakten").performScrollTo().assertIsDisplayed()
         // 4. Sicherheit
@@ -95,7 +97,8 @@ class SettingsOverlayTest {
         onNodeWithContentDescription(SECTION_PREFIX + "ARBEITSORDNER").assertDoesNotExist()   // Arbeitsordner nur im Cockpit
         onNodeWithText("sudo, su, pkexec, doas – jeder Aufruf", substring = true).assertExists()
         // nur vier Kategorien: Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
-        assertEquals(listOf("Modelle & Katalog", "Befehle & Zeitplan", "MCP & Vernetzung", "Oberfläche & Darstellung", "Klone & Gedächtnis", "Sicherheit"), SettingsPage.values().map { it.title })
+        assertEquals(listOf("Modelle & Katalog", "Befehle & Zeitplan", "MCP & Vernetzung", "Oberfläche & Darstellung", "Klone", "Sicherheit",
+            "Profile & Sitzungen", "Backup & Restore", "System-Check"), SettingsPage.values().map { it.title })
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Darstellung & Sprache").assertDoesNotExist()
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").assertDoesNotExist()
         onNodeWithText("DESIGN").assertDoesNotExist()
@@ -115,7 +118,7 @@ class SettingsOverlayTest {
         val c = claudia()
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        c.openSettings(SettingsPage.CLONES); waitForIdle()
+        c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
         // Editor aus den Einstellungen: liegt darüber, nach Abbrechen sind die Einstellungen wieder da
         onNodeWithContentDescription("✎ Projekt: 0/40 Fakten").performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(CONFIG_EDITOR).assertIsDisplayed()

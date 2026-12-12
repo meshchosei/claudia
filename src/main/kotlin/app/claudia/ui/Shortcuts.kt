@@ -43,6 +43,7 @@ enum class Shortcut(val keys: String, val action: String) {
     NEW_TAB("Strg+Umschalt+T", "Neuer Chat-Tab (eigenes Gespräch, Modell und Arbeitsordner)"),
     CLOSE_TAB("Strg+W", "Chat-Tab schließen (ab zwei Tabs)"),
     NEXT_TAB("Strg+Tab / Strg+Bild↓", "Nächster Chat-Tab (mit Umschalt bzw. Strg+Bild↑: vorheriger)"),
+    WORK_MODE("F11 / Strg+Umschalt+M", "Multi-Tab-Arbeitsmodus ein/aus (Vollbild, Seitenleiste eingeklappt, Tabs nebeneinander)"),
 }
 
 /**
@@ -73,6 +74,9 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
     val cmd = (ctrl || meta) && !alt && !shift
     return when {
         alt && !ctrl && !shift && !meta && key == Key.M -> { app.toggleModelMenu(); true }
+        // v0.9.35: Multi-Tab-Arbeitsmodus (Vollbild, Seitenleiste eingeklappt)
+        plain && key == Key.F11 -> { app.stage.toggleWorkMode(); true }
+        ctrl && shift && !alt && !meta && key == Key.M -> { app.stage.toggleWorkMode(); true }
         plain && key == Key.F2 -> { if (app.settings.value != null) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
         cmd && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
         cmd && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }

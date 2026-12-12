@@ -70,10 +70,10 @@ class Release09Test {
     // ------------------------------------------------------------------ Version
 
     @Test fun versionIs091() {
-        assertEquals("0.9.33", CLAUDIA_VERSION); assertEquals("0.9.33", AppVersion.NAME)
+        assertEquals("1.0.0", CLAUDIA_VERSION); assertEquals("1.0.0", AppVersion.NAME)
         assertTrue(File("build-release.sh").readText().contains("appVersion"))           // Paketnamen folgen build.gradle.kts
-        assertTrue(File("README.md").readText().contains("claudia-headless_0.9.33_amd64.deb"))
-        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_0.9.33_amd64.deb"))
+        assertTrue(File("README.md").readText().contains("claudia-headless_1.0.0_amd64.deb"))
+        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_1.0.0_amd64.deb"))
         assertFalse(Regex("""_0\.5_amd64|CLAUDiA v0\.5|Version 0\.5""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
     }
 
@@ -215,7 +215,7 @@ class Release09Test {
         val titles = onAllNodes(androidx.compose.ui.test.hasText("Über"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
         assertTrue("Titel „Über“ im Dialog: $titles / $dlg", titles.any { it.top >= dlg.top && it.bottom <= dlg.top + 60 && it.left >= dlg.left })
         onNodeWithText("ÜBER CLAUDiA", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithText("v0.9.33 · Linux").assertExists()
+        onNodeWithText("v1.0.0 · Linux").assertExists()
         val btns = listOf(app.claudia.ui.ABOUT_CHECK, app.claudia.ui.ABOUT_DISCLAIMER, app.claudia.ui.ABOUT_CLOSE)
             .map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
         assertTrue("eine Reihe: $btns", btns.all { kotlin.math.abs(it.top - btns[0].top) < 1f })
@@ -352,17 +352,17 @@ class Release09Test {
         assertFalse(c.about.value)
     }
 
-    @Test fun copyrightAhghAndNoOldPackageNames() {
-        assertTrue(File("LICENSE").readLines()[2] == "Copyright (c) 2026 AHGH")
+    @Test fun copyleftAhghAndNoOldPackageNames() {
+        assertTrue(File("LICENSE").readLines()[0] == "CLAUDiA – Copyleft 🄯 2026 AHGH")
         listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { f ->
             val t = File(f).readText()
             assertFalse("$f: alter Inhaber", t.contains("meshchosei (Andreas)") || t.contains("(Andreas)"))
             assertFalse("$f: 0.5-Pakete", Regex("""_0\.5_amd64""").containsMatchIn(t))
         }
-        listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { assertTrue(it, File(it).readText().contains("Copyright (c) 2026 AHGH")) }
+        listOf("THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { assertTrue(it, File(it).readText().contains("Copyleft 🄯 2026 AHGH")) }
         val third = File("THIRD-PARTY-LICENSES.md").readText()
-        listOf("claudia_0.9_amd64.deb", "claudia-headless_0.9_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
-        assertEquals("Copyright (c) 2026 AHGH", app.claudia.ui.COPYRIGHT)
+        listOf("claudia_1.0.0_amd64.deb", "claudia-headless_1.0.0_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
+        assertEquals("Copyleft 🄯 2026 AHGH", app.claudia.ui.COPYLEFT_LINE)
     }
 
     /** Knopf-Rollen im Quelltext: Schließen/Abbrechen/Fertig neutral, Löschen/Entfernen rot, Speichern/Verbinden blau. */
@@ -396,8 +396,8 @@ class Release09Test {
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
-        onNodeWithContentDescription(app.claudia.ui.ABOUT_COPYRIGHT).assertExists()
-        onNodeWithText("Copyright (c) 2026 AHGH").assertExists()
+        onNodeWithContentDescription(app.claudia.ui.ABOUT_COPYLEFT).assertExists()
+        onNodeWithText("Copyleft 🄯 2026 AHGH").assertExists()
         fun edge(id: String) = onNodeWithContentDescription(id).captureToImage().toPixelMap().let { it[0, it.height / 2] to it[it.width / 2, it.height / 2] }
         val about = edge(app.claudia.ui.ABOUT_CLOSE); val upd = edge(app.claudia.ui.ABOUT_CHECK)
         assertEquals("„Schließen“ wie die übrigen neutralen Knöpfe", upd.first, about.first)

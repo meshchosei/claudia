@@ -1,4 +1,4 @@
-# CLAUDiA v0.9.33
+# CLAUDiA v1.0.0
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_0.9.33_amd64.deb     # installiert nach /opt/claudia/
+dpkg -i claudia_1.0.0_amd64.deb     # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -36,7 +36,7 @@ amd64-Klone gilt dasselbe (`./build-secure-clone.sh`).
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v0.9.33`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v1.0.0`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -168,7 +168,9 @@ Kopfleiste (auch `Strg+,` oder `F2`) öffnet ein großes, zweispaltiges Overlay 
 1. **Modelle & Katalog** – Anbieter-Keys, FreeLLMAPI (Schalter, URL, Token), Erreichbarkeits-Check (★), Katalog-Quellen und
    CLI-Backends im großen Editor, eigener Endpunkt.
 2. **MCP & Vernetzung** – eingehender MCP-Server (URL + Token) und externe MCP-Server (hinzufügen, testen, entfernen).
-3. **Klone & Gedächtnis** – LAN-Modus, Team-Secret, Remote-Klone sowie `memory.md` (global & Projekt) im großen Editor.
+3. **Klone** – LAN-Modus, Team-Secret, Remote-Klone, abgesicherte Klone und Setup umziehen.
+   Das Gedächtnis (`memory.md` global & Projekt) liegt seit 0.9.34 unter **Profile & Sitzungen**, zusammen mit
+   Arbeitsprofilen, Sitzungssuche und Vorlagen.
 4. **Sicherheit** – Schalter „Im Nutzerverzeichnis automatisch erlauben“ und die Regeln
    (ohne Dialog / immer mit Dialog) im Überblick.
 Design, Palette und Sprache (DE/EN) stellst du unten rechts im festen Fußbereich um.
@@ -188,7 +190,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_0.9.33_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_1.0.0_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -266,19 +268,100 @@ als kleine, entfernbare Chips über dem Eingabefeld (höchstens 10 je Nachricht)
   dass die Bilder nicht übertragen wurden.
 
 ## Setup umziehen (Export & Import)
-Unter **Einstellungen → Klone & Gedächtnis → Setup umziehen**: **Setup exportieren (.zip)** sichert `config.properties`
+Unter **Einstellungen → Klone → Setup umziehen**: **Setup exportieren (.zip)** sichert `config.properties`
 (inkl. externer MCP-Server), `catalog_sources.txt`, `cli_backends.txt` und das globale `memory.md`; **Setup importieren (.zip)**
 stellt sie auf einem anderen Rechner oder einer TV-Box mit CLAUDiA-Klon wieder her. Keys und Tokens (Anbieter-Keys,
 FreeLLMAPI-Token, Team-Secret, Tokens externer MCP-Server) bleiben standardmäßig draußen – oder sie wandern mit
 „Keys verschlüsselt mitnehmen“ AES-256-GCM-verschlüsselt (Passwort ≥ 8 Zeichen, PBKDF2) mit. Das eigene MCP-Token und der
 Arbeitsordner bleiben immer auf dem jeweiligen Rechner.
+Seit 0.9.34 (**Einstellungen → Backup & Restore**) als Komplett-Backup: zusätzlich geplante Aufträge (`schedules.json`),
+Prompt-Vorlagen (`prompt_templates.json`), das Arbeitsprofil und – nur mit verschlüsselten Keys – die gebauten Klone (`clones.enc`).
+
+## Neu in 1.0.0
+
+Der erste Meilenstein. Die wichtigsten Funktionen im Überblick:
+
+- **Multi-Tab-Fenstermodus `1 / 2 / 3 / 2×2`** mit ein- und ausklappbarer Seitenleiste wie in Chrome. Die Layout-Symbole
+  stehen in der Kopfzeile der Seitenleiste neben dem Klappschalter, eingeklappt untereinander unter `◧` und `📁`.
+- **Benannte, wiederherstellbare Tabs** mit eigenen Tab-Preferences (Modell, Arbeitsordner, Arbeitsprofil, Werkzeuge,
+  System-Prompt-Zusatz).
+- **Token-Tracking** je Modell und je Tab, mit Reset und Warnlimit.
+- **System-Check** für alle Klone (auch LAN/Remote) und die CLI-Harnesses mit Pfad und Version.
+- **Arbeitsprofile** und **Komplett-Backup** samt Wiederherstellung.
+- **Lizenz GPL-3.0** (Copyleft 🄯 2026 AHGH).
+
+## Neu in 0.9.39
+
+- **Schmale Kacheln:** Der Platzhalter im Eingabefeld bleibt einzeilig; unter 360 dp Kachelbreite (oder wenn der lange Text
+  nicht passt) steht kurz „Aufgabe für CLAUDiA …“. Unter 360 dp werden Senden/Stopp zu Symbolen.
+- **Leere Kachel:** neben `+ Neuer Chat-Tab` jetzt auch **Tab wiederherstellen** für geschlossene benannte Tabs.
+- **Angezeigte Kachel:** nur noch Akzentbalken links und abgesetzte Titelleiste, keine Linie mehr darunter.
+- **Tab-Preferences:** das aktive Modell steht oben (Globaler Standard oder Nur für diesen Tab) und ist in der Liste markiert.
+- **Fenster & Tabs verwalten:** Klick auf den Eintrag öffnet den Tab; dahinter nur Stift (umbenennen) und Papierkorb (löschen).
+- **Token-Tooltip im Fenstermodus:** Tab-Name und Zähler in der Kachel-Titelleiste zeigen dieselbe Blase wie die Tab-Leiste.
+- **Eingeklappte Seitenleiste:** nur noch Aufklappen und Arbeitsordner (seit 1.0.0 darunter die Layout-Symbole).
+
+## Neu in 0.9.38
+
+- **Tab-Name direkt in der Leiste:** Doppelklick oder das Stift-Symbol im Tab, `Enter` übernimmt. Die Tab-Leiste ist rund ein
+  Drittel größer. Der kleine Tab-Dialog (Zähler bzw. Klick auf den angezeigten Tab) hat nur noch Token-Reset und Warnlimit.
+- **Tab-Preferences (`⚙` an benannten Tabs):** Modell, Arbeitsordner, Arbeitsprofil, Werkzeuge und ein eigener Zusatz zum
+  System-Prompt – nur für diesen Tab.
+- **Werkzeuge An / Aus** (Einstellungen → Profile & Sitzungen oder je Tab): Bei „Aus“ und beim Profil „Vorsichtiger Prüfer“
+  wird kein `tools`-Schema an das Modell gesendet; `claude -p` startet ohne Werkzeuge.
+- **Kopfzeile:** vier Layout-Symbole als Blatt-Umrisse (1, 2 bzw. 3 gestapelte Blätter, 2×2 Quadrate).
+- **Rechte Seitenleiste:** das Seitenleisten-Symbol sitzt direkt an ihr; eingeklappt bleibt eine schmale Symbol-Leiste
+  (seit 0.9.39 nur Aufklappen und Arbeitsordner).
+- **Kacheln:** ruhiger 1-px-Rahmen; die angezeigte Kachel hebt nur ihre Titelleiste hervor. `×` in der Titelleiste, die
+  Kachel eines geschlossenen Tabs bleibt leer.
+
+## Neu in 0.9.37
+- **Fenster & Tabs verwalten** (Einstellungen → Profile & Sitzungen): eine Karte listet alle offenen, arbeitenden, im
+  Hintergrund weiterlaufenden und geschlossenen benannten Tabs mit Name, Status, Arbeitsordner, Modell, Token-Stand und Anzahl
+  der Nachrichten – so geht kein Tab verloren. Je Eintrag: **Öffnen/Wechseln** (stellt geschlossene wieder her, holt
+  Hintergrund-Tabs zurück), **Umbenennen** und **Endgültig löschen** (bei offenen/arbeitenden Tabs mit Sicherheitsabfrage).
+- **Schutzabfrage beim Schließen (×, Strg+W) eines arbeitenden Tabs** mit vier Wahlmöglichkeiten: **Fenster so lassen** ·
+  **LLM weiterlaufen lassen & Fenster zu** (der Auftrag läuft im Hintergrund fertig, das Ergebnis landet im benannten Tab bzw.
+  im Sitzungsarchiv) · **Beenden & Fenster schließen** (benannte Tabs bleiben wiederherstellbar) · **Beenden & Tab endgültig
+  löschen** (auch aus `named_tabs.json`).
+- **Komplett-Backup** enthält jetzt auch `named_tabs.json` (geschlossene benannte Tabs samt Verlauf) und `token_stats.json`
+  (Token-Zähler und Limits je Modell); nach dem Einspielen sind beide nur für den Nutzer lesbar.
+
+## Neu in 0.9.36
+- **Token-Zähler je LLM-Backend/Modell**: nach jeder Antwort werden Eingabe- und Ausgabe-Tokens einheitlich erfasst
+  (`usage` bei OpenAI-kompatiblen Anbietern wie OpenRouter, Ollama, Lemonade, FreeLLMAPI, Kilo …; `usageMetadata` bei Gemini;
+  `usage` aus `stream-json` bei der Claude CLI; sonst Schätzung ≈ 4 Zeichen je Token) und dauerhaft in `token_stats.json`
+  gespeichert. Die LLM-Auswahl zeigt hinter jedem Modell den Gesamtverbrauch (z. B. `48,2k Tok`); ein Klick darauf klappt
+  **Reset** und ein **Warnlimit** auf (`50000`, `50k`, `1,5M`). Ab 80 % wird der Zähler gelb, ab dem Limit rot – dazu ein roter
+  Warnbalken über der Eingabe und einmalig ein Hinweis im Verlauf.
+- **Token-Zähler je Tab**: jeder Tab zeigt seinen Verbrauch hinter dem Namen (`meshchosei · 12,4k`), Kacheln im Kachel-Kopf.
+  Reicht der Platz nicht, verschwindet der Zähler; der Tooltip beim Überfahren zeigt dann sofort Name, Eingabe/Ausgabe/Gesamt
+  und Limit. Klick auf den angezeigten Tab oder seinen Zähler öffnet das Tab-Popover: **Name**, **Reset** und **Warnlimit** des Tabs.
+- **Benannte Tabs**: ein eigener, einmaliger Name (Tab-Popover oder Doppelklick) macht den Tab dauerhaft – beim Schließen
+  landet sein kompletter Zustand (Name, Verlauf, Arbeitsordner, Modell, Arbeitsprofil, Token-Stand und -Limit) in
+  `named_tabs.json`. Das Symbol **⟲** neben `+` listet geschlossene benannte Tabs: Klick öffnet wieder, × (zweimal) löscht endgültig.
+
+## Neu in 0.9.35
+- **Multi-Tab-Arbeitsmodus** (`F11` oder `Strg+Umschalt+M`): maximiert das Fenster und klappt die rechte
+  Seitenleiste ein; das Seitenleisten-Symbol an der Leiste klappt sie bei Bedarf wieder auf. Ausschalten stellt die
+  vorherige Fenstergröße und die Seitenleiste wieder her.
+- **1, 2, 3 oder 2×2 Tabs gleichzeitig**: Layout-Knöpfe `[1] [2] [3] [2×2]` an der rechten Seitenleiste (auch ohne Arbeitsmodus). Jede
+  Kachel hat einen eigenen Kopf (Tab-Wähler ▾, Live-Punkt, Modell), den vollen Verlauf und ein eigenes Eingabefeld; alle
+  sichtbaren Tabs streamen gleichzeitig live weiter. Ein Klick in eine Kachel macht ihren Tab zum angezeigten Tab.
+
+## Neu in 0.9.34
+- **Klon-Status in CLAUDiA-KLONE**: unter jedem abgesicherten Klon `Port · geprüft HH:MM:SS` und ggf. der nächste Auftrag; ↻ oben rechts prüft sofort.
+- **Arbeitsprofile**: Code-Werkstatt, Recherche & News, Vorsichtiger Prüfer – filtern freigabepflichtige Werkzeuge vor der Freigabe-Frage.
+- **Sitzungssuche, Prompt-Vorlagen, Verlauf verdichten** unter Einstellungen → Profile & Sitzungen – dort liegt jetzt auch das Gedächtnis (global & Projekt); „Klone & Gedächtnis“ heißt nur noch **Klone**.
+- **System-Check**: ssh, LLM-Backends, MCP-Server, alle Klone (auch LAN-/Remote-Klone wie `bunker`) mit Erreichbarkeit und Versionsabgleich sowie Schreibrechte auf einen Blick.
+- **CLI-Agenten / Harnesses** im System-Check: Claude Code, Codex CLI, Hermes, Gemini CLI, Aider, OpenCode und Antigravity mit Pfad und Version. Gesucht wird auch außerhalb des Desktop-`PATH` (`~/.local/bin`, `~/.npm-global/bin`, nvm/volta/fnm, Login-Shell-`PATH`, `/usr/local/bin`). Dieselbe Suche nutzen jetzt die CLI-Backends.
 
 ## Über CLAUDiA & Update-Prüfung
-**Über** oben rechts zeigt Version (`v0.9 · Linux`), Lizenz (MIT, siehe [`LICENSE`](LICENSE)), das Repository
+**Über** oben rechts zeigt Version (`v1.0.0 · Linux`), Lizenz (GPL-3.0, siehe [`LICENSE`](LICENSE)), `Copyleft 🄯 2026 AHGH`, das Repository
 <https://github.com/meshchosei/claudia>, die drei gleich breiten Knöpfe **Updates**, **Disclaimer** und **Schließen**.
 Beim Start fragt CLAUDiA zusätzlich einmal still (Timeout 4 s, offline ohne Meldung) `releases/latest` auf GitHub ab und zeigt
 nur bei einer neueren Version einen ruhigen Hinweis mit Link zum Release über dem Gespräch. Die manuelle Prüfung meldet
-„CLAUDiA v0.9 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
+„CLAUDiA v1.0.0 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
 GitHub-Abfragelimit …). Adresse in `config.properties`: `update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
 
 ## Datenschutz
@@ -287,15 +370,18 @@ CLAUDiA wann aufbaut (Update-Prüfung bei GitHub, lokale und – nur nach Aktivi
 steht in [`DATENSCHUTZ.md`](DATENSCHUTZ.md) bzw. englisch in [`PRIVACY.md`](PRIVACY.md); in der App unter **Über → Datenschutz**.
 
 ## Lizenz
-CLAUDiA steht unter der **MIT-Lizenz** – siehe [`LICENSE`](LICENSE) (Copyright (c) 2026 AHGH).
+CLAUDiA steht unter der **GNU General Public License v3.0 (GPL-3.0)** – siehe [`LICENSE`](LICENSE) (Copyleft 🄯 2026 AHGH).
+Wer CLAUDiA oder eine abgewandelte Fassung weitergibt, muss den Quellcode unter derselben Lizenz mitliefern bzw. anbieten.
+Versionen bis 0.9.33 wurden unter der MIT-Lizenz veröffentlicht und bleiben unter ihr nutzbar.
 Mitgelieferte Komponenten Dritter (Kotlin, Compose Multiplatform, Skiko, kotlinx.coroutines … unter Apache 2.0, Skia unter
 BSD-3-Clause, `org.json` gemeinfrei, OpenJDK-Laufzeit unter GPLv2 mit Classpath Exception – Texte in `runtime/legal/`) listet
 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md). Beide Dateien liegen in jedem Paket (`/opt/<paket>/`,
-`/usr/share/doc/<paket>/`) und sind in der App unter **Über → Drittanbieter** einsehbar.
+`/usr/share/doc/<paket>/`). Die Drittanbieter-Übersicht ist zusätzlich in der App unter
+**Über → Drittanbieter** einsehbar.
 
 ## Konfig-Editor
 Konfigurationsdateien öffnen sich aus der Seitenleiste nicht in kleinen Feldern, sondern als **großer Editor über dem
-Gespräch**: Katalog-Quellen und CLI-Backends („Einstellungen → Modelle & Katalog“) sowie das globale und das Projekt-Gedächtnis („Einstellungen → Klone & Gedächtnis“,
+Gespräch**: Katalog-Quellen und CLI-Backends („Einstellungen → Modelle & Katalog“) sowie das globale und das Projekt-Gedächtnis („Einstellungen → Profile & Sitzungen“,
 „Gedächtnis“). Ruhiger Papier- bzw. Dunkel-Hintergrund, Monospace mit Zeilennummern und Bildlaufleisten; in der Kopfzeile
 **Rückgängig**, **Wiederholen**, **Kopieren** (Auswahl oder alles), **Einfügen** (System-Zwischenablage), **Abbrechen** und
 **Speichern** (prüft die Datei, lädt die Einstellung sofort neu und schließt den Editor). Tasten: `Strg+Z`, `Strg+Y`,
@@ -373,7 +459,7 @@ in der Seitenleiste und lässt sich per Klick an CLAUDiA übergeben), `claudia_h
 1. **Kurz-Gedächtnis `memory.md`:** `~/.config/claudia/memory.md` (global) und `<Arbeitsordner>/.claudia/memory.md` (Projekt),
    je höchstens 40 kurze Stichpunkte (älteste fallen weg, Geheimnisse geschwärzt). Beides steht kompakt im System-Prompt.
    CLAUDiA pflegt es selbst mit `remember_fact(scope, fact)` (`project`/`global`) und `forget_fact(query)`.
-   Beide Dateien lassen sich über „Einstellungen → Klone & Gedächtnis“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
+   Beide Dateien lassen sich über „Einstellungen → Profile & Sitzungen“ im großen Editor bearbeiten (eine Zeile `- Fakt` je Stichpunkt).
 2. **Gleitendes Kontextfenster:** An das Modell gehen nur die letzten 8 Nachrichten im Volltext. Der laufende Auftrag bleibt
    vollständig (ältere Werkzeug-Ergebnisse außerhalb des Fensters als Einzeiler, nur die letzten 2 im Volltext, die übrigen
    auf die wichtigsten Zeilen gekürzt); frühere Aufträge werden ohne zusätzlichen LLM-Aufruf zu
@@ -393,7 +479,7 @@ Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLA
 - **Auf einem Rechner:** Jeder weitere CLAUDiA-Klon nimmt automatisch den nächsten freien Port `127.0.0.1:47920..47929` und trägt
   Port + Token in `~/.config/claudia/instances/` ein (0600, tote Einträge per PID-Prüfung entfernt). Instanzen begrüßen
   sich per MCP-Handshake `claudia_hello` und übergeben einander Teilaufträge mit `delegate_task` / `delegate_result`.
-- **LAN-Modus** („Einstellungen → Klone & Gedächtnis“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
+- **LAN-Modus** („Einstellungen → Klone“ → LAN): Der MCP-Server lauscht dann auf allen Schnittstellen (`0.0.0.0`),
   sonst nur auf `127.0.0.1`. Zugriff immer nur mit Bearer-Token; nach 20 falschen Tokens in 10 Minuten wird ein Absender
   vorübergehend abgewiesen.
 - **UDP-LAN-Discovery** auf Port `47930`: Instanzen im LAN-Modus kündigen sich alle 10 s per Broadcast an – nur
@@ -423,12 +509,12 @@ Verteilte CLAUDiA-Instanzen heißen **Klone** (Schwestern) – gleichwertige CLA
 
 > **1-Klon-pro-System-Regel:** Auf jedem Zielsystem läuft nur ein Klon-Dienst. Beim Installieren eines neuen Klon-Pakets wird ein vorhandener Klon-Dienst gestoppt, bevor die neue Instanz startet. Für parallele Instanzen auf einem Rechner bitte die Vollversion verwenden.
 
-Unter **Einstellungen → 3 Klone & Gedächtnis → „Abgesicherten Headless-Klon bauen“** (oder `./build-secure-clone.sh`) entsteht aus den Quellen ein Paket mit **eincompiliertem 256-Bit-Schlüssel**:
+Unter **Einstellungen → 3 Klone → „Abgesicherten Headless-Klon bauen“** (oder `./build-secure-clone.sh`) entsteht aus den Quellen ein Paket mit **eincompiliertem 256-Bit-Schlüssel**:
 
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 0.9.33`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 1.0.0`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 
@@ -441,14 +527,14 @@ sudo ./claudia-clone-hetzner-1/install-service.sh --port 47920 --local-port 4795
 ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
-- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 0.9`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
+- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 1.0.0`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
 - **Vollautomatische Installation (neu in 0.9.18):** `install-service.sh` sucht **alle** `claudia-clone-*.service` (v01, v02, v03 …), löst jede andere Instanz mit `systemctl disable --now` ab (Port 47920 wird frei), startet den eigenen Dienst gleich selbst (`systemctl daemon-reload && systemctl enable --now claudia-clone-<name>`; nur vorbereiten: `--no-start`) und prüft ihn per Health-Check (`systemctl is-active` + lauschender Port, Ausweich-Port wird erkannt, Wartezeit `--wait <s>`, Standard 60). Erst dann folgen `STATUS: active`, `PORT:`, `TOKEN:` und `TUNNEL:` – mit `--tunnel-target <nutzer@host>`, `--local-port <port>` (und optional `--ssh-port <n>`) als sofort ausführbarer `ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L <lokal>:127.0.0.1:<remote> <nutzer@host>` ohne Platzhalter; ohne `--tunnel-target` nimmt das Skript den aufrufenden Nutzer und FQDN bzw. die erste IP des Servers (nie eine Container-ID). Kommt der Dienst nicht hoch: `STATUS: failed`, die letzten `journalctl`-Zeilen und Exit-Code 1. `start.sh` startet einen installierten, aber gestoppten Dienst über systemd statt einen zweiten Klon daneben; `stop.sh` stoppt den Dienst auch ohne root (per `sudo -n`).
 - **Direkt-Upload per SSH (überarbeitet in 0.9.16 und 0.9.18):** Beim Bauen mit Ziel „Server“ optional *SSH-Ziel* (`root@server` oder `root@server:2222`), *SSH-Port* und *SSH-Schlüssel* (`~/.ssh/id_ed25519`) angeben. CLAUDiA legt per `ssh` den Zielordner `~/claudia-clones` an (`mkdir -p`), lädt das Paket per `scp` hoch, ruft `install-service.sh --local-port <lokal> --tunnel-target <ziel>` auf (startet und prüft den Dienst; übernimmt einen Ausweich-Port aus `PORT:` für den Tunnel), öffnet den Tunnel und prüft sofort, ob der lokale Tunnel-Port (47950, 47951 …) erreichbar ist – alles mit `-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10`. Schlägt ein Schritt fehl, nennt die Meldung Schritt, Exit-Code, die letzte ssh/scp-Zeile und einen Klartext-Hinweis (z. B. „Anmeldung abgelehnt – SSH-Schlüssel … einrichten“ oder „sudo verlangt ein Passwort“).
 - **Home des Dienstes (neu in 0.9.31):** Der Benutzer `claudia-clone` hat jetzt `/var/lib/claudia-clone-<name>` als Home (statt `/nonexistent`), die Unit setzt zusätzlich `HOME` und `-Duser.home`. Damit klappt `schedule_task` auf System-Klonen. Bestehende Klone neu bauen und erneut installieren.
 - **Aufräumen (neu in 0.9.31):** Jedes `.tar.gz` enthält `uninstall-service.sh` (`sudo /opt/claudia-clone-<name>/uninstall-service.sh`; `--purge` löscht auch die Daten, `--clean-old` entfernt nur die Reste anderer Klone). `install-service.sh --clean-old` bzw. das Häkchen beim Direkt-Upload löscht alte Unit-Dateien und Programmordner, sobald der neue Dienst läuft. Wird ein Klon in CLAUDiA gelöscht, endet auch sein lokaler SSH-Tunnel.
 - **Tunnel bleibt stabil:** Der kopierbare Tunnel-Befehl enthält `-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes` – stille Tunnel werden nicht mehr getrennt, tote erkannt, ein belegter lokaler Port meldet sofort einen Fehler.
 - **systemd:** Jedes Klon-Paket enthält `claudia-clone-<name>.service` und `install-service.sh`. `.tar.gz`: `sudo ./claudia-clone-<name>/install-service.sh [--port n] [--local-port n] [--tunnel-target nutzer@host] [--no-start]` (stoppt und deaktiviert vorher alle anderen `claudia-clone-*.service` sowie von Hand gestartete Klone, legt den Nutzer `claudia-clone` an, kopiert nach `/opt/claudia-clone-<name>`, nur root/claudia-clone dürfen lesen, startet den Dienst mit `enable --now`, prüft ihn und gibt am Ende `STATUS:`, `PORT:`, `TOKEN:` und `TUNNEL:` aus). `.deb`: Unit liegt unter `/lib/systemd/system/` und ist installiert, aber nicht gestartet – `systemctl enable --now claudia-clone-<name>` genügt.
-- **Eine Klon-Karte:** „3 Klone & Gedächtnis → CLAUDiA-KLONE“ zeigt alle Klone in einer Liste (`Abgesichert · Restzeit …` / `LAN` / `Remote` / `lokal`), jede Zeile mit gut treffbaren Buttons: **Prüfen** (Verbindung/Status sofort testen), **Bearbeiten** (IP/Host und Port), **Admin** (Tunnel-, Start- und Dienst-Befehl, „Token kopieren“, Status/Befehl/Beenden) und – abgesetzt rechts in Rot – **Löschen**, erst nach Bestätigung („Klon ‚…‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)“); gelöscht wird überall (Liste, Remote-Eintrag, `secure_clones.json`). Darunter aufklappbar „+ Remote-Klon hinzufügen“ und „+ Abgesicherten Headless-Klon bauen“ – dort mit Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**: ein lokaler Test-Klon wird gleich als `127.0.0.1:47930` (nächster freier Port) eingetragen und ist nach dem Start (`start.sh`) sofort verbunden.
+- **Eine Klon-Karte:** „3 Klone → CLAUDiA-KLONE“ zeigt alle Klone in einer Liste (`Abgesichert · Restzeit …` / `LAN` / `Remote` / `lokal`), jede Zeile mit gut treffbaren Buttons: **Prüfen** (Verbindung/Status sofort testen), **Bearbeiten** (IP/Host und Port), **Admin** (Tunnel-, Start- und Dienst-Befehl, „Token kopieren“, Status/Befehl/Beenden) und – abgesetzt rechts in Rot – **Löschen**, erst nach Bestätigung („Klon ‚…‘ wirklich löschen? (Schlüssel und Eintrag werden entfernt)“); gelöscht wird überall (Liste, Remote-Eintrag, `secure_clones.json`). Darunter aufklappbar „+ Remote-Klon hinzufügen“ und „+ Abgesicherten Headless-Klon bauen“ – dort mit Ziel **Server (SSH-Tunnel 47950+)** oder **Lokal (direkt 47930+)**: ein lokaler Test-Klon wird gleich als `127.0.0.1:47930` (nächster freier Port) eingetragen und ist nach dem Start (`start.sh`) sofort verbunden.
 - **Ports & Wiederfinden:** Mutter und weitere Oberflächen nutzen **47920..47929**, lokal gebaute abgesicherte Klone **ab 47930** – ein lokaler Klon kollidiert so nie mit einer Mutter. Ist ein Port belegt, weicht jede Instanz automatisch auf den nächsten freien aus (auch mit `--port`/`--daemon`; nur `--strict-port` bricht ab). Beim Start der Mutter und bei jedem **Prüfen** pingt sie alle eingetragenen Klone im Hintergrund an; antwortet ein lokaler Klon (`127.0.0.1`) auf seinem Port nicht (oder liegt dort die Mutter selbst), sucht sie **47920..47949** mit seinem Bearer-Token ab, trägt den gefundenen Port in `remotes.json` und `secure_clones.json` ein und verbindet sofort. Diese markierten Proben zählen bei anderen Instanzen nicht als Fehlversuch (keine Aussperrung).
 - **Paket & Befehle:** Unter jedem gebauten abgesicherten Klon stehen (aufklappbar) Paketpfad(e) `~/claudia-clones/claudia-clone-<name>.tar.gz` (und `.deb`), Start (lokal `~/claudia-clones/claudia-clone-<name>/start.sh`, Server `tar xzf … && ./claudia-clone-<name>/start.sh`), Stopp (`stop.sh`), SSH-Tunnel (nur Server), systemd-Dienst und „Token kopieren“ – jeweils mit Kopier-Button.
 - **Verbinden:** Abgesicherte Klone grüßen niemanden (kein `claudia_hello`, Tarnkappe). CLAUDiA verbindet sie – und manuelle Remote-Klone, die nicht grüßen – direkt per `POST /mcp` mit `Authorization: Bearer <schlüssel>` (`tools/list`, dann `clone_status`): HTTP 200 → verbunden (grün, auch im Cockpit), nutzbar für `delegate_task` und die Admin-Werkzeuge.

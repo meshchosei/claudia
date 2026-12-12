@@ -93,7 +93,9 @@ class BauhausLayoutTest {
         fun bar(t: String) = assertTrue("Titelleiste $t", onAllNodes(androidx.compose.ui.test.hasContentDescription(CARD_BAR + t, substring = true)).fetchSemanticsNodes().isNotEmpty())
         listOf("EINSTELLUNGEN", "MCP-SERVER (EINGEHEND)", "MCP-SERVER (EXTERN)").forEach(::bar)
         c.openSettings(Claudia.SettingsPage.CLONES); waitForIdle()
-        listOf("CLAUDiA-KLONE", "GEDÄCHTNIS", "SETUP UMZIEHEN").forEach(::bar)
+        listOf("CLAUDiA-KLONE", "SETUP UMZIEHEN").forEach(::bar)
+        c.openSettings(Claudia.SettingsPage.AGENT_ROLES); waitForIdle()
+        bar("GEDÄCHTNIS")
         c.openSettings(Claudia.SettingsPage.SECURITY); waitForIdle()
         bar("FREIGABEN")
         c.closeSettings(); waitForIdle()
@@ -130,7 +132,8 @@ class BauhausLayoutTest {
         assertTrue("keine Überlappung mit dem Cockpit: $layer / $side", layer.right <= side.left)
         // farbige Icons vor den vier Kategorien
         Claudia.SettingsPage.entries.forEach { onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_ICON + it.name).assertExists() }
-        assertEquals(listOf(BauhausDark.blue, BauhausDark.blue, BauhausDark.yellow, BauhausDark.yellow, BauhausDark.red, BauhausDark.green),
+        assertEquals(listOf(BauhausDark.blue, BauhausDark.blue, BauhausDark.yellow, BauhausDark.yellow, BauhausDark.red, BauhausDark.green,
+            BauhausDark.blue, BauhausDark.yellow, BauhausDark.red),
             Claudia.SettingsPage.entries.map { app.claudia.ui.settingsNavIcon(it, BauhausDark).second })
     }
     /** meshchōsei-Menü: zweizeilige Einträge mit Icon, ruhiger Fuß ohne Rahmen und Zierlinien, ruhige Knöpfe in Dialogen. */
