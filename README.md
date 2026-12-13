@@ -1,4 +1,4 @@
-# CLAUDiA v1.1.0
+# CLAUDiA v1.1.1
 
 ```text
    ({[cCC©🄯c]}) |lL1|   /a^∆^a\      |uU|   |Uu| |dDDÐÞ)   (¡i!    /a^∆^a\ 🄯
@@ -21,7 +21,7 @@ Persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Comp
 ## Installation
 ```bash
 su -
-dpkg -i claudia_1.1.0_amd64.deb     # installiert nach /opt/claudia/
+dpkg -i claudia_1.1.1_amd64.deb     # installiert nach /opt/claudia/
 exit
 ```
 Start über das Startmenü (**Entwicklung → CLAUDiA**) oder im Terminal mit `claudia` (Symlinks `/usr/local/bin/claudia` und `/usr/bin/claudia`).
@@ -36,7 +36,7 @@ amd64-Klone gilt dasselbe (`./build-secure-clone.sh`).
 Im Terminal in einem Projektordner gestartet, wird dieser zum Arbeitsordner. Deinstallation als root: `dpkg -r claudia`.
 Prüfen: `/opt/claudia/bin/claudia --selftest`.
 `claudia --help` zeigt Banner und Optionen, `claudia --version` Banner und Version. Beim allerersten Start erscheint
-ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v1.1.0`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
+ein ruhiges Hinweis-Fenster (Signet, `CLAUDiA v1.1.1`, Banner, Disclaimer zur Eigenverantwortung, DE/EN); erst **„Verstanden &
 starten“** schließt den Start ab und wird als `disclaimer_accepted_version` gemerkt. Jederzeit wieder: **Über** →
 **Disclaimer**. Der Haftungshinweis steht bei jedem Start auch im Terminal.
 
@@ -190,7 +190,7 @@ Im nackten Zustand liest CLAUDiA auch keine Keys aus Umgebung oder `~/.bashrc` �
 `./build-release.sh` baut Tests, Desktop-`.deb`, Headless-Pakete, Starter-ZIP und `SHA256SUMS` nach `build/release/`.
 
 ## Headless-Paket fürs LAN (`claudia-headless`)
-`claudia-headless_1.1.0_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
+`claudia-headless_1.1.1_amd64.deb` / `.tar.gz`: CLAUDiA ohne Fenster und ohne Desktop-Abhängigkeiten (nur `libc6`, eigene
 Java-Laufzeit), Befehl `claudia-headless`, systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen
 in `/etc/default/claudia-headless`). Mit **`--no-auth`** (oder `lan_no_auth=true`) nimmt der Klon Anfragen aus privaten Netzen
 (`127.0.0.1`, `10/8`, `172.16/12`, `192.168/16`) **ohne Token** an und sperrt alle übrigen Absender strikt (403) – nur in
@@ -305,6 +305,12 @@ Arbeitsordner bleiben immer auf dem jeweiligen Rechner.
 Seit 0.9.34 (**Einstellungen → Backup & Restore**) als Komplett-Backup: zusätzlich geplante Aufträge (`schedules.json`),
 Prompt-Vorlagen (`prompt_templates.json`), das Arbeitsprofil und – nur mit verschlüsselten Keys – die gebauten Klone (`clones.enc`).
 
+## Neu in 1.1.1
+
+- **Tooltips verdecken ihren Knopf nicht mehr:** Die Blase richtet sich nach dem Knopf statt nach dem Mauszeiger und
+  erscheint darunter, ohne Platz darüber (schmale Seitenleiste: links daneben). Damit trifft der Klick auf „Senden“ auch
+  am unteren Fensterrand. Verzögerung einheitlich 600 ms.
+
 ## Neu in 1.1.0
 
 - **Tastenkürzel für Layout und Seitenleiste:** `Strg+Umschalt+1` / `2` / `3` / `4` schalten auf Einzelansicht, 2 oder 3 Tabs
@@ -396,11 +402,11 @@ Der erste Meilenstein. Die wichtigsten Funktionen im Überblick:
 - **CLI-Agenten / Harnesses** im System-Check: Claude Code, Codex CLI, Hermes, Gemini CLI, Aider, OpenCode und Antigravity mit Pfad und Version. Gesucht wird auch außerhalb des Desktop-`PATH` (`~/.local/bin`, `~/.npm-global/bin`, nvm/volta/fnm, Login-Shell-`PATH`, `/usr/local/bin`). Dieselbe Suche nutzen jetzt die CLI-Backends.
 
 ## Über CLAUDiA & Update-Prüfung
-**Über** oben rechts zeigt Version (`v1.1.0 · Linux`), Lizenz (GPL-3.0, siehe [`LICENSE`](LICENSE)), `Copyleft 🄯 2026 AHGH`, das Repository
+**Über** oben rechts zeigt Version (`v1.1.1 · Linux`), Lizenz (GPL-3.0, siehe [`LICENSE`](LICENSE)), `Copyleft 🄯 2026 AHGH`, das Repository
 <https://github.com/meshchosei/claudia>, die drei gleich breiten Knöpfe **Updates**, **Disclaimer** und **Schließen**.
 Beim Start fragt CLAUDiA zusätzlich einmal still (Timeout 4 s, offline ohne Meldung) `releases/latest` auf GitHub ab und zeigt
 nur bei einer neueren Version einen ruhigen Hinweis mit Link zum Release über dem Gespräch. Die manuelle Prüfung meldet
-„CLAUDiA v1.1.0 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
+„CLAUDiA v1.1.1 ist aktuell“, eine neuere Version mit Direktlink oder offline einen klaren Grund (keine Verbindung,
 GitHub-Abfragelimit …). Adresse in `config.properties`: `update_url=https://…` (`update_url=off` schaltet die Prüfung ab).
 
 ## Datenschutz
@@ -553,7 +559,7 @@ Unter **Einstellungen → 3 Klone → „Abgesicherten Headless-Klon bauen“** 
 - MCP nimmt **ausschließlich** diesen Schlüssel an (kein eigenes Zufalls-Token, kein Team-Token); falscher Schlüssel → `401`.
 - Keine LAN-Discovery (keine UDP-Broadcasts im Rechenzentrum), Bindung nur an `127.0.0.1` – Zugriff per `ssh -L`; alle Schnittstellen nur mit `--bind-all`.
 - Optionales Zeitlimit (*Unbegrenzt / 1 Stunde / 24 Stunden / 7 Tage / 30 Tage*): danach jede Anfrage `403 {"error":"expired"}`, der Klon beendet sich sauber (auch ohne Anfrage, pünktlich zum Ablauf).
-- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 1.1.0`.
+- Startet immer ohne Fenster; im Terminal (auch bei `--help`) nur `CLAUDiA 1.1.1`.
 
 CLAUDiA speichert Schlüssel und Ablauf in `secure_clones.json` (Rechte 0600) und trägt den Klon als Remote-Klon über den Tunnel ein (`http://127.0.0.1:47950/mcp`, weitere Klone 47951 …). Die Karte zeigt Tunnel- und Startbefehl zum Kopieren:
 
@@ -566,7 +572,7 @@ sudo ./claudia-clone-hetzner-1/install-service.sh --port 47920 --local-port 4795
 ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>
 ```
 
-- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 1.1.0`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
+- **Hintergrund:** `--daemon` startet den Klon per `setsid`/`nohup` im Hintergrund und kehrt sofort zurück (still: nur `CLAUDiA 1.1.1`). `--port <n>` ist der Wunsch-Port: belegt → automatisch der nächste freie (bis +19); nur mit `--strict-port` bricht der Start bei belegtem Port mit Exit-Code 1 ab. Jedes `.tar.gz` enthält `start.sh` (Hintergrund mit `--daemon` auf dem Bau-Port, weitere Optionen werden durchgereicht) und `stop.sh` (beendet den aus diesem Ordner gestarteten Klon).
 - **Vollautomatische Installation (neu in 0.9.18):** `install-service.sh` sucht **alle** `claudia-clone-*.service` (v01, v02, v03 …), löst jede andere Instanz mit `systemctl disable --now` ab (Port 47920 wird frei), startet den eigenen Dienst gleich selbst (`systemctl daemon-reload && systemctl enable --now claudia-clone-<name>`; nur vorbereiten: `--no-start`) und prüft ihn per Health-Check (`systemctl is-active` + lauschender Port, Ausweich-Port wird erkannt, Wartezeit `--wait <s>`, Standard 60). Erst dann folgen `STATUS: active`, `PORT:`, `TOKEN:` und `TUNNEL:` – mit `--tunnel-target <nutzer@host>`, `--local-port <port>` (und optional `--ssh-port <n>`) als sofort ausführbarer `ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L <lokal>:127.0.0.1:<remote> <nutzer@host>` ohne Platzhalter; ohne `--tunnel-target` nimmt das Skript den aufrufenden Nutzer und FQDN bzw. die erste IP des Servers (nie eine Container-ID). Kommt der Dienst nicht hoch: `STATUS: failed`, die letzten `journalctl`-Zeilen und Exit-Code 1. `start.sh` startet einen installierten, aber gestoppten Dienst über systemd statt einen zweiten Klon daneben; `stop.sh` stoppt den Dienst auch ohne root (per `sudo -n`).
 - **Direkt-Upload per SSH (überarbeitet in 0.9.16 und 0.9.18):** Beim Bauen mit Ziel „Server“ optional *SSH-Ziel* (`root@server` oder `root@server:2222`), *SSH-Port* und *SSH-Schlüssel* (`~/.ssh/id_ed25519`) angeben. CLAUDiA legt per `ssh` den Zielordner `~/claudia-clones` an (`mkdir -p`), lädt das Paket per `scp` hoch, ruft `install-service.sh --local-port <lokal> --tunnel-target <ziel>` auf (startet und prüft den Dienst; übernimmt einen Ausweich-Port aus `PORT:` für den Tunnel), öffnet den Tunnel und prüft sofort, ob der lokale Tunnel-Port (47950, 47951 …) erreichbar ist – alles mit `-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10`. Schlägt ein Schritt fehl, nennt die Meldung Schritt, Exit-Code, die letzte ssh/scp-Zeile und einen Klartext-Hinweis (z. B. „Anmeldung abgelehnt – SSH-Schlüssel … einrichten“ oder „sudo verlangt ein Passwort“).
 - **Home des Dienstes (neu in 0.9.31):** Der Benutzer `claudia-clone` hat jetzt `/var/lib/claudia-clone-<name>` als Home (statt `/nonexistent`), die Unit setzt zusätzlich `HOME` und `-Duser.home`. Damit klappt `schedule_task` auf System-Klonen. Bestehende Klone neu bauen und erneut installieren.

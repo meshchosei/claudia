@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.InetAddress
+import java.net.Socket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -110,10 +111,14 @@ class AuditSecurityTest {
         val token = "audit-token-".repeat(3)
         val s = McpServer({ token }, { emptyList() }, port = 0).also { it.start() }
         try {
-            val big = ByteArray(McpServer.MAX_BODY + 1) { 'a'.code.toByte() }
-            val r = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI(s.url)).header("Authorization", "Bearer $token")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(big)).build(), HttpResponse.BodyHandlers.ofString())
-            assertEquals(413, r.statusCode())
+            // Nur die Kopfzeilen senden: Der Server lehnt anhand von Content-Length ab, ohne den Rumpf zu lesen. Ein Client,
+            // der noch 16 MB schreibt, sähe dabei gelegentlich einen Verbindungsabbruch statt der Antwort.
+            Socket(InetAddress.getLoopbackAddress(), s.actualPort).use { sock ->
+                sock.soTimeout = 10_000
+                sock.getOutputStream().write(("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer $token\r\n" +
+                    "Content-Length: ${McpServer.MAX_BODY + 1}\r\n\r\n").toByteArray())
+                assertEquals("413", sock.getInputStream().bufferedReader().readLine().split(' ')[1])
+            }
             val ok = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI(s.url)).header("Authorization", "Bearer $token")
                 .POST(HttpRequest.BodyPublishers.ofString("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")).build(), HttpResponse.BodyHandlers.ofString())
             assertEquals(200, ok.statusCode())

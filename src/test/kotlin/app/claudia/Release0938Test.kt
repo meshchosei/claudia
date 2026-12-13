@@ -89,11 +89,11 @@ class Release0938Test {
     }
 
     @Test fun versionIs0938() {
-        assertEquals("1.1.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.0\""))
-        assertEquals("# CLAUDiA v1.1.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.1.0_amd64.deb"))
+        assertEquals("1.1.1", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.1\""))
+        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.1"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_1.1.1_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Werkzeuge aus / Prüfer

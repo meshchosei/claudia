@@ -54,8 +54,8 @@ class Release100Test {
     private val layouts = PaneLayout.entries.map { LAYOUT_PREFIX + it.label }
 
     @Test fun versionIs100() {
-        assertEquals("1.1.0", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.1.0", File("README.md").readLines().first())
+        assertEquals("1.1.1", AppVersion.NAME)
+        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
     }
 
     @Test fun layoutIconsSitBesideTheToggleWhenOpen() = runDesktopComposeUiTest(width = 1600, height = 900) {

@@ -14,7 +14,7 @@ import app.claudia.llm.LlmModel
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.Palette
-import app.claudia.ui.TIP_OFFSET
+import app.claudia.ui.TIP_GAP
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -37,17 +37,17 @@ class Release0933Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0933() {
-        assertEquals("1.1.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.0\""))
-        assertEquals("# CLAUDiA v1.1.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.0"))
+        assertEquals("1.1.1", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.1\""))
+        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.1"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.1.0\""))
-        assertTrue(page.contains("claudia_1.1.0_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"1.1.1\""))
+        assertTrue(page.contains("claudia_1.1.1_amd64.deb"))
     }
 
-    /** Die Blase liegt weiter unter dem Zeiger, als ein Palettenbalken hoch ist (8 dp + 2 x 3 dp Rand). */
-    @Test fun tooltipOffsetClearsSmallBars() = assertTrue(TIP_OFFSET > 14.dp)
+    /** Zwischen Blase und Element bleibt eine sichtbare Lücke. */
+    @Test fun tooltipKeepsGapToItsElement() = assertTrue(TIP_GAP > 0.dp)
 
     /** Mit eingeblendetem Hover-Tooltip lässt sich die Palette direkt am Balken umschalten. */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)

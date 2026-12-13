@@ -129,7 +129,7 @@ fun tabTokenTip(title: String, c: TokenCount, limit: Long?): String = buildStrin
  * Popover, Menü oder Umbenennen offen sind.
  */
 @Composable
-fun TabTokenTooltip(s: ChatSession, title: String, show: Boolean, delayMillis: Int = 500, content: @Composable () -> Unit) {
+fun TabTokenTooltip(s: ChatSession, title: String, show: Boolean, delayMillis: Int = 600, content: @Composable () -> Unit) {
     val tokens by s.tokens.collectAsState()
     val limit by s.tokenLimit.collectAsState()
     Tip(tabTokenTip(title, tokens, limit), delayMillis = delayMillis, show = show, content = content)

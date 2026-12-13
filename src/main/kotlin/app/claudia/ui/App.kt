@@ -171,25 +171,58 @@ class Flash(private val ms: Long = 1500) {
 @Composable
 fun rememberFlash(): Flash = remember { Flash() }.also { it.Effect() }
 
-/** Vertikaler Abstand der Tooltip-Blase zum Mauszeiger: größer als jedes kleine Bedienelement (z. B. Palettenbalken, 14 dp), damit die Blase nie auf dem Element liegt. */
-val TIP_OFFSET = 28.dp
+/** Abstand der Tooltip-Blase zu ihrem Element. */
+val TIP_GAP = 8.dp
+
+/** true in senkrechten Symbol-Leisten: Blasen erscheinen links daneben und verdecken so keinen Nachbarknopf. */
+val LocalTipBeside = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
- * Kleiner Tooltip über einem Icon. Die Blase nimmt keinen Fokus und liegt nie auf dem Element: standardmäßig mit [TIP_OFFSET]
- * unter dem Zeiger, mit [above] (für Elemente am unteren Fensterrand, z. B. Palettenbalken) vollständig oberhalb des Elements –
- * sonst würde das Fenster die Blase nach oben schieben und sie läge über dem Balken.
+ * Platziert die Blase mittig unter dem Element ([above] = darüber) und wechselt auf die andere Seite, wenn sie dort nicht
+ * ins Fenster passt. Sie wird nie über das Element geschoben – sonst finge sie den Klick ab (z. B. beim Senden-Button am
+ * unteren Fensterrand).
+ */
+class TipPosition(private val above: Boolean, private val gap: Int, private val beside: Boolean = false) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                                   layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                                   popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+        val left = anchorBounds.left - gap - popupContentSize.width
+        if (beside && left >= 0) return androidx.compose.ui.unit.IntOffset(left,
+            ((anchorBounds.top + anchorBounds.bottom - popupContentSize.height) / 2).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+        val over = anchorBounds.top - gap - popupContentSize.height
+        val under = anchorBounds.bottom + gap
+        val fitsOver = over >= 0
+        val fitsUnder = under + popupContentSize.height <= windowSize.height
+        val y = if (if (above) fitsOver || !fitsUnder else !fitsUnder && fitsOver) over else under
+        val x = (anchorBounds.left + anchorBounds.right - popupContentSize.width) / 2
+        return androidx.compose.ui.unit.IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)), y)
+    }
+}
+
+/**
+ * Kleiner Tooltip zu einem Element. Die Blase nimmt keinen Fokus, liegt nie auf dem Element ([TipPosition], mit [above]
+ * bevorzugt darüber) und verschwindet beim Klick bzw. beim Verlassen des Elements.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun Tip(text: String, above: Boolean = false, delayMillis: Int = 400,
+fun Tip(text: String, above: Boolean = false, delayMillis: Int = 600,
         /** false = Blase vorübergehend unterdrücken (leer, ohne Fläche), z. B. solange ein Popover darunter offen ist. */
-        show: Boolean = true, content: @Composable () -> Unit) = androidx.compose.foundation.TooltipArea(tooltip = {
-    if (show) Surface(shape = Square, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
-        Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+        show: Boolean = true, content: @Composable () -> Unit) {
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { TIP_GAP.roundToPx() }
+    val beside = LocalTipBeside.current
+    val placement = remember(above, gap, beside) {
+        object : androidx.compose.foundation.TooltipPlacement {
+            @Composable
+            override fun positionProvider(cursorPosition: androidx.compose.ui.geometry.Offset) =
+                remember { TipPosition(above, gap, beside) }
+        }
     }
-}, delayMillis = delayMillis, tooltipPlacement = if (above) androidx.compose.foundation.TooltipPlacement.ComponentRect(
-    anchor = Alignment.TopCenter, alignment = Alignment.TopCenter, offset = androidx.compose.ui.unit.DpOffset(0.dp, (-4).dp))
-else androidx.compose.foundation.TooltipPlacement.CursorPoint(offset = androidx.compose.ui.unit.DpOffset(0.dp, TIP_OFFSET)), content = content)
+    androidx.compose.foundation.TooltipArea(tooltip = {
+        if (show) Surface(shape = Square, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
+            Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+        }
+    }, delayMillis = delayMillis, tooltipPlacement = placement, content = content)
+}
 
 /** Kleines klickbares Icon (ohne Rahmen) mit Tooltip und Beschreibung für Tests/Screenreader. */
 @Composable
@@ -514,7 +547,7 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
     Column(modifier.then(if (closable) Modifier.width(208.dp) else Modifier.width(IntrinsicSize.Max))) {
       // Hover: voller Name, exakte Tokens und Limit – sofort, wenn der Zähler aus Platzmangel ausgeblendet ist
       // die Blase liegt unter dem Zeiger – solange Popover oder Umbenennen offen sind, bliebe sie über dem Popover stehen
-      TabTokenTooltip(s, shownTitle, show = !popover && !renaming, delayMillis = if (badgeFits) 500 else 0) {
+      TabTokenTooltip(s, shownTitle, show = !popover && !renaming, delayMillis = if (badgeFits) 600 else 0) {
         Row(Modifier.fillMaxWidth().height(TAB_HEIGHT).background(activeBg)
             .semantics { contentDescription = TAB_PREFIX + title; this.selected = selected }
             .combinedClickable(onClick = { if (selected) popover = true else app.selectTab(s.id) }, onDoubleClick = { app.selectTab(s.id); renaming = true })

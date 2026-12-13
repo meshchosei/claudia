@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 1.1.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 1.1.1 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -55,7 +55,7 @@ exit
 - Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
 - Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
 - Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
-- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.1.0`, Banner, Disclaimer): CLAUDiA kann
+- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.1.1`, Banner, Disclaimer): CLAUDiA kann
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → **Disclaimer**.
@@ -98,7 +98,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.1.0`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.1.1`.
 
 ## 4. Die Oberfläche
 
@@ -141,6 +141,10 @@ alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
+
+**Neu in 1.1.1 – Tooltips.**
+Tooltips erscheinen nach 600 ms unter ihrem Knopf, ohne Platz darüber (schmale Seitenleiste: links daneben), und
+verdecken ihn nicht mehr – auch „Senden“ am unteren Fensterrand bleibt anklickbar.
 
 **Neu in 1.1.0 – Tastenkürzel und Tooltips.**
 `Strg+Umschalt+1` / `2` / `3` / `4` schalten das Fenster-Layout (Einzelansicht, 2 bzw. 3 Tabs nebeneinander, `2×2`-Raster),
@@ -925,7 +929,7 @@ einmalig geladen, auch ohne `--online`; `curl` nötig). Ein selbst gesetztes `cl
 nötig). arm64-Klone nutzen das Java des Servers.
 
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
-(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.1.0`. Nach Ablauf antwortet er mit
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.1.1`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
@@ -1022,12 +1026,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_1.1.0_amd64.deb` bzw. `claudia-headless_1.1.0_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_1.1.1_amd64.deb` bzw. `claudia-headless_1.1.1_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_1.1.0_amd64.deb
+sudo dpkg -i claudia-headless_1.1.1_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -1056,9 +1060,9 @@ sudo systemctl enable --now claudia-headless
 - **Setup exportieren/importieren** („Klone → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Über** (Knopf oben rechts): `v1.1.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
+- **Über** (Knopf oben rechts): `v1.1.1 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md`), Repository https://github.com/meshchosei/claudia,
-  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.1.0 ist aktuell“, neuere Version mit
+  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.1.1 ist aktuell“, neuere Version mit
   Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**. Die Fenster **Drittanbieter-Lizenzen** und
   **Datenschutz** haben rechts neben dem Text dieselbe schlanke Bildlaufleiste wie Chat, Einstellungen und Handbuch
   (zum Ziehen; beim Überfahren in der Akzentfarbe).
@@ -1119,7 +1123,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_1.1.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_1.1.1_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

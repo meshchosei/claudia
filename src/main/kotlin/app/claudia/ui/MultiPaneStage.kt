@@ -294,13 +294,16 @@ fun SideRail(app: Claudia, pickFolder: () -> File?, modifier: Modifier = Modifie
     val onePx = with(LocalDensity.current) { 1f.toDp() }
     Row(modifier.width(SIDE_RAIL_WIDTH).background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = SIDE_RAIL }) {
         Box(Modifier.width(onePx).fillMaxHeight().background(b.line))
-        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SideToggle(app)
-            Box(Modifier.width(22.dp).height(onePx).background(b.line))
-            FolderQuickButton(app, pickFolder)
-            Box(Modifier.width(22.dp).height(onePx).background(b.line))
-            StageControls(app, vertical = true)
+        // Blasen links neben die Leiste: darunter lägen sie auf dem nächsten Symbol
+        androidx.compose.runtime.CompositionLocalProvider(LocalTipBeside provides true) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SideToggle(app)
+                Box(Modifier.width(22.dp).height(onePx).background(b.line))
+                FolderQuickButton(app, pickFolder)
+                Box(Modifier.width(22.dp).height(onePx).background(b.line))
+                StageControls(app, vertical = true)
+            }
         }
     }
 }
