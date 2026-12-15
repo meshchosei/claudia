@@ -38,7 +38,7 @@ class LicensesTest {
 
     @Test fun licenseFilesAreCompleteAndShipped() {
         val gpl = File("LICENSE").readText()
-        assertTrue(gpl.startsWith("Copyleft 🄯 2026 AHGH\n\n"))
+        assertTrue(gpl.startsWith("Copyright: Copyleft 🄯 2026 AHGH\n\n"))
         listOf("GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007", "13. Use with the GNU Affero General Public License.",
             "15. Disclaimer of Warranty.", "END OF TERMS AND CONDITIONS").forEach { assertTrue("fehlt: $it", gpl.contains(it)) }
         val tp = File("THIRD-PARTY-LICENSES.md").readText()

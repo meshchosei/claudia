@@ -353,7 +353,7 @@ class Release09Test {
     }
 
     @Test fun copyleftAhghAndNoOldPackageNames() {
-        assertTrue(File("LICENSE").readLines()[0] == "Copyleft 🄯 2026 AHGH")
+        assertTrue(File("LICENSE").readLines()[0] == "Copyright: Copyleft 🄯 2026 AHGH")
         listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { f ->
             val t = File(f).readText()
             assertFalse("$f: alter Inhaber", t.contains("meshchosei (Andreas)") || t.contains("(Andreas)"))
