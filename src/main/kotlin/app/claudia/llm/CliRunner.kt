@@ -279,7 +279,7 @@ object CliBackends {
         events.lastOrNull { it.optString("type") == "result" && it.has("usage") }?.let { r -> Tokens.parse(r.optJSONObject("usage"))?.let { return it } }
         val parts = events.filter { it.optString("type") == "assistant" }.mapNotNull { e -> Tokens.parse(e.optJSONObject("message")?.optJSONObject("usage")) }
         if (parts.isEmpty()) return null
-        return TokenUsage(parts.sumOf { it.input }, parts.sumOf { it.output })
+        return TokenUsage(parts.sumOf { it.input }, parts.sumOf { it.output }, cacheRead = parts.sumOf { it.cacheRead }, cacheWrite = parts.sumOf { it.cacheWrite })
     }
 
     private fun parseJson(line: String): JSONObject? {

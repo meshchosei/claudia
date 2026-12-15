@@ -61,7 +61,7 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
     @Volatile var boundLan: Boolean = false; private set
 
     /** Ersten freien Port aus [candidates] belegen; alle belegt → java.net.BindException. */
-    fun start() {
+    @Synchronized fun start() {
         if (server != null) return
         var last: Exception? = null
         val s = candidates.firstNotNullOfOrNull { p ->
@@ -74,7 +74,12 @@ class McpServer(private val token: () -> String, private val tools: () -> List<S
         boundLan = lan()
     }
 
-    fun stop() { server?.stop(0); server = null }
+    /** Herunterfahren und Port freigeben. */
+    @Synchronized fun stop() {
+        val s = server ?: return
+        s.stop(0); (s.executor as? java.util.concurrent.ExecutorService)?.shutdown()
+        server = null; boundLan = false
+    }
 
     /** Neu starten (z. B. nach Wechsel lokal ↔ LAN); bevorzugt wieder auf demselben Port. */
     @Synchronized fun restart() { stop(); start() }

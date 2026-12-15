@@ -1,5 +1,7 @@
 package app.claudia.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalContentColor
@@ -165,5 +168,24 @@ fun CalmButton(text: String, color: Color? = null, modifier: Modifier = Modifier
             disabledContainerColor = calmFill().copy(alpha = 0.5f)),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), modifier = modifier.heightIn(min = 38.dp)) {
         Text(text, fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** Kantenlänge aller Icon-Buttons der rechten Seitenleiste. */
+val SIDE_ICON_SIZE = 24.dp
+
+/**
+ * Kompakter Icon-Button der rechten Seitenleiste: rahmenlos und flach wie [SmallIcon], beim Überfahren nur die dezente
+ * Standard-Hervorhebung. [alert] = Handlungsbedarf (farbiges Symbol), [opened] = Ziel ist schon offen (ausgegraut, nicht
+ * klickbar). Die Bedeutung steht im Tooltip, [desc] ist die Kennung (Tests, Screenreader).
+ */
+@Composable
+fun SideIconButton(icon: ImageVector, tip: String, desc: String, modifier: Modifier = Modifier, alert: Color? = null, opened: Boolean = false, onClick: () -> Unit) {
+    val tint = alert ?: MaterialTheme.colorScheme.onSurface
+    Tip(tip) {
+        Box(modifier.size(SIDE_ICON_SIZE).semantics { contentDescription = desc }.clickable(enabled = !opened, onClick = onClick),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = tint.copy(alpha = if (opened) 0.3f else 1f))
+        }
     }
 }

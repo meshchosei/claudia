@@ -21,6 +21,9 @@ import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
+/** Eingereihter Auftrag der Prompt-Warteschlange eines Tabs („Anhängen“). */
+data class QueuedPrompt(val id: Long, val text: String, val attachments: List<Attachment> = emptyList())
+
 /**
  * Ein Chat-Tab: eigener Verlauf, eigenes Modell, eigener Arbeitsordner und eigener Agenten-Lauf. Läuft in Tab 1 ein Build,
  * arbeitet er im Hintergrund weiter, während in Tab 2 ein anderes Gespräch läuft. Werkzeuge, Freigaben und System-Prompt
@@ -29,6 +32,11 @@ import java.util.concurrent.atomic.AtomicLong
 class ChatSession(val id: String, title: String, workspace: File, model: LlmModel?, val history: History = History()) {
     /** Tab-Titel (automatisch aus der ersten Nachricht, per Doppelklick umbenennbar). */
     val title = MutableStateFlow(title)
+    /**
+     * Tab eines Nachrichtenkanals (Name des [app.claudia.channel.ChannelType]), sonst null. Aufträge von außen laufen
+     * hier ohne automatische Freigaben.
+     */
+    @Volatile var channel: String? = null
     /** Titel folgt noch der ersten Nachricht (false nach erster Nachricht oder manuellem Umbenennen). */
     @Volatile var autoTitle = true
     /**
@@ -52,6 +60,13 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     @Volatile var preferredModelKey: String? = model?.key
     val busy = MutableStateFlow(false)
     val activity = MutableStateFlow<String?>(null)
+    /** Prompt-Warteschlange (FIFO): wird nach jedem regulär beendeten Lauf der Reihe nach gesendet. */
+    val queue = MutableStateFlow<List<QueuedPrompt>>(emptyList())
+    /** Warteschlange angehalten (Stopp, Fehler, Neustart) – läuft erst nach „Fortsetzen“ weiter. */
+    val queuePaused = MutableStateFlow(false)
+    val queueIds = AtomicLong()
+    /** Kanal-Nachrichten ohne KI-Lauf, die während eines Laufs kamen: erst danach ins Gespräch (sonst bräche die Werkzeug-Folge). */
+    val inbound = ConcurrentLinkedQueue<JSONObject>()
     val pending = MutableStateFlow<Pair<ConfirmRequest, CompletableDeferred<Boolean>>?>(null)
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     /** Erste Verlaufsnummer des aktuellen Gesprächs („Neu“ leert die Anzeige). */
@@ -106,11 +121,14 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
         val shown = history.events.value.filter { it.seq >= chatFrom.value }.takeLast(maxEvents)
         return JSONObject().put("id", id).put("title", title.value).put("auto_title", autoTitle).put("workspace", workspace.value.path)
             .putOpt("model", model.value?.key ?: preferredModelKey).put("draft", draft).put("router", routerOn.value)
-            .put("named", named.value).put("tokens", tokens.value.toJson()).putOpt("token_limit", tokenLimit.value)
+            .put("named", named.value).putOpt("channel", channel).put("tokens", tokens.value.toJson()).putOpt("token_limit", tokenLimit.value)
             .putOpt("prefs", prefs.value.takeIf { !it.isEmpty }?.toJson())
+            .putOpt("queue", queue.value.takeIf { it.isNotEmpty() }?.let { q ->
+                JSONArray(q.map { JSONObject().put("text", it.text).put("files", JSONArray(it.attachments.map { a -> a.path })) }) })
             .put("events", JSONArray(shown.map { e ->
                 val text = if (e.kind == HistoryEvent.Kind.TOOL_RESULT && e.text.length > SAVED_TOOL_TEXT) e.text.take(SAVED_TOOL_TEXT) + " …" else e.text
                 JSONObject().put("kind", e.kind.name).put("text", text).put("time", e.timeMs).putOpt("tool", e.tool).putOpt("file", e.file)
+                    .putOpt("delivery", e.delivery?.takeIf { it != HistoryEvent.Delivery.SENDING }?.name)
             }))
     }
 }

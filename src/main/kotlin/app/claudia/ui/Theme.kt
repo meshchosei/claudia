@@ -1,5 +1,9 @@
 package app.claudia.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -113,6 +117,8 @@ fun fieldColors(): androidx.compose.material3.TextFieldColors {
 
 /** Einheitliche Höhe aller Eingabefelder (einzeilig). */
 val FIELD_HEIGHT = 40.dp
+/** Greifbare Bildlaufleiste in mehrzeiligen Feldern. */
+val FIELD_SCROLLBAR_WIDTH = 8.dp
 
 /**
  * Kompaktes Eingabefeld für die ganze App (38–40 dp statt der 56 dp von Material): gleiche Parameter wie
@@ -127,15 +133,19 @@ fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modif
                  visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
                  singleLine: Boolean = false, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
                  @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = Square,
-                 colors: androidx.compose.material3.TextFieldColors = fieldColors()) {
+                 colors: androidx.compose.material3.TextFieldColors = fieldColors(),
+                 /** Eigener Scrollzustand für mehrzeilige Felder mit Maximalhöhe: Kontur bleibt stehen, nur der Text rollt. */
+                 scroll: androidx.compose.foundation.ScrollState? = null) {
     val c = MaterialTheme.colorScheme
     val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val style = textStyle.merge(androidx.compose.ui.text.TextStyle(color = if (enabled) c.onSurface else c.onSurfaceVariant,
         fontSize = if (textStyle.fontSize == androidx.compose.ui.unit.TextUnit.Unspecified) 13.sp else textStyle.fontSize))
-    androidx.compose.foundation.text.BasicTextField(value, onValueChange, modifier.heightIn(min = FIELD_HEIGHT), enabled = enabled, textStyle = style,
-        singleLine = singleLine, maxLines = maxLines, visualTransformation = visualTransformation, interactionSource = interaction,
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.onSurface)) { inner ->
-        androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = inner, enabled = enabled, singleLine = singleLine,
+    val cursor = androidx.compose.ui.graphics.SolidColor(c.onSurface)
+    val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+        val content: @Composable () -> Unit = if (scroll == null) inner else { {
+            androidx.compose.foundation.layout.Box(Modifier.verticalScroll(scroll).padding(end = FIELD_SCROLLBAR_WIDTH)) { inner() }
+        } }
+        androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = content, enabled = enabled, singleLine = singleLine,
             visualTransformation = visualTransformation, interactionSource = interaction,
             label = label?.let { l -> { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.ui.text.TextStyle(fontSize = 11.sp)) { l() } } },
             placeholder = placeholder?.let { p -> { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.ui.text.TextStyle(fontSize = style.fontSize)) { p() } } },
@@ -145,4 +155,30 @@ fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modif
                     androidx.compose.foundation.shape.RoundedCornerShape(4.dp), focusedBorderThickness = 1.dp, unfocusedBorderThickness = 1.dp)
             })
     }
+    val field = modifier.heightIn(min = FIELD_HEIGHT)
+    if (scroll == null) {
+        androidx.compose.foundation.text.BasicTextField(value, onValueChange, field, enabled = enabled, textStyle = style,
+            singleLine = singleLine, maxLines = maxLines, visualTransformation = visualTransformation, interactionSource = interaction,
+            cursorBrush = cursor, decorationBox = decoration)
+        return
+    }
+    // Mit eigenem Scrollzustand muss das Feld dem Cursor selbst folgen – dafür braucht es Auswahl und Textlayout.
+    var state by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(
+        androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+    // von außen gesetzter Text (Senden leert, Vorlage, Bearbeiten): Cursor ans Ende
+    val shown = if (state.text == value) state else androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
+    androidx.compose.runtime.SideEffect { if (shown !== state) state = shown }
+    var layout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // nur bei Cursor-/Textänderung, nicht beim Rollen mit Maus oder Leiste
+    androidx.compose.runtime.LaunchedEffect(shown.selection, layout, scroll.viewportSize) {
+        val l = layout ?: return@LaunchedEffect
+        val view = scroll.viewportSize
+        if (view <= 0) return@LaunchedEffect
+        val r = l.getCursorRect(shown.selection.end.coerceIn(0, l.layoutInput.text.length))
+        if (r.top < scroll.value) scroll.scrollTo(r.top.toInt())
+        else if (r.bottom > scroll.value + view) scroll.scrollTo(kotlin.math.ceil(r.bottom).toInt() - view)
+    }
+    androidx.compose.foundation.text.BasicTextField(shown, { state = it; if (it.text != value) onValueChange(it.text) }, field, enabled = enabled,
+        textStyle = style, singleLine = singleLine, maxLines = maxLines, visualTransformation = visualTransformation, interactionSource = interaction,
+        cursorBrush = cursor, onTextLayout = { layout = it }, decorationBox = decoration)
 }

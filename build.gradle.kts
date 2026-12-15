@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.6.11"
 }
 
-val appVersion = "1.1.1"
+val appVersion = "1.5.0"
 
 /**
  * Laufzeit, die jlink/jpackage ins Paket packen. Standard: das JDK, mit dem Gradle läuft. Für ältere Distributionen
@@ -88,6 +88,10 @@ val cloneName: String? = (findProperty("cloneName") as String?)?.trim()?.ifEmpty
 }
 if (cloneSecret.isNotEmpty() && !Regex("^[A-Za-z0-9_-]{32,128}$").matches(cloneSecret))
     throw GradleException("cloneSecret: 32–128 Zeichen [A-Za-z0-9_-] (empfohlen: 64 Hex-Zeichen = 256 Bit)")
+/** `-PcloneConfig=<Datei>`: config.properties (Kanäle, Selbstbereinigung), die ins Klon-Paket kommt. */
+val cloneConfig: File? = (findProperty("cloneConfig") as String?)?.trim()?.ifEmpty { null }?.let { file(it) }?.also {
+    if (!it.isFile) throw GradleException("cloneConfig: Datei nicht gefunden")
+}
 /** Paket-/Startername: claudia bzw. claudia-clone-<name>. */
 val pkgName = cloneName?.let { "claudia-clone-$it" } ?: "claudia"
 
@@ -149,7 +153,7 @@ compose.desktop {
     application {
         mainClass = "app.claudia.MainKt"
         jvmArgs += listOf("-Dfile.encoding=UTF-8", "-Dsun.java2d.uiScale.enabled=true")
-        if (cloneName != null) jvmArgs += "-Djava.awt.headless=true"            // Klon: ohne Display
+        if (cloneName != null) jvmArgs += listOf("-Djava.awt.headless=true", "-Dclaudia.cloneName=$cloneName")   // Klon: ohne Display; Name = Standard-Rufname
         nativeDistributions {
             packagingJdk?.let { javaHome = it }
             targetFormats(TargetFormat.Deb)
@@ -245,6 +249,7 @@ val finishDeb by tasks.registering {
             File(extra, "$pkgName.service").copyTo(File(root, "lib/systemd/system/$pkgName.service"), overwrite = true)
             File(extra, "$pkgName.service").copyTo(File(root, "opt/$pkgName/$pkgName.service"), overwrite = true)
             File(extra, "install-service.sh").copyTo(File(root, "opt/$pkgName/install-service.sh"), overwrite = true).setExecutable(true, false)
+            cloneConfig?.copyTo(File(root, "opt/$pkgName/config.properties"), overwrite = true)
         }
         // Befehl `claudia` im PATH: /usr/local/bin (gewünscht) und /usr/bin (falls /usr/local/bin nicht im PATH ist).
         // Wiederholbar: auch ein schon vervollständigtes Paket (packageDeb aktuell) erneut bearbeiten.
@@ -337,7 +342,7 @@ val cloneLauncher by tasks.registering {
             |  J=java
             |  command -v java >/dev/null 2>&1 || { echo "Java 17+ fehlt (z. B. apt install openjdk-17-jre-headless)" >&2; exit 1; }
             |fi
-            |exec "${'$'}J" -Djava.awt.headless=true -Dfile.encoding=UTF-8 -cp "${'$'}D/lib/*" app.claudia.MainKt --headless "${'$'}@"
+            |exec "${'$'}J" -Djava.awt.headless=true -Dclaudia.cloneName=${cloneName.orEmpty()} -Dfile.encoding=UTF-8 -cp "${'$'}D/lib/*" app.claudia.MainKt --headless "${'$'}@"
             |""".trimMargin())
         f.setExecutable(true, false)
     }
@@ -383,6 +388,7 @@ val cloneDist by tasks.registering(Tar::class) {
         from(cloneService) { include("*.service") }
         from(cloneService) { include("install-service.sh", "uninstall-service.sh", "start.sh", "stop.sh"); fileMode = "755".toInt(8) }
         from(layout.projectDirectory) { include("LICENSE", "THIRD-PARTY-LICENSES.md", "DATENSCHUTZ.md", "PRIVACY.md") }
+        cloneConfig?.let { from(it) { rename { "config.properties" }; fileMode = "600".toInt(8) } }
         if (cloneArch == "amd64") into("runtime") { from(cloneRuntime) }
     }
 }

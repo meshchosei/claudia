@@ -38,7 +38,7 @@ class LicensesTest {
 
     @Test fun licenseFilesAreCompleteAndShipped() {
         val gpl = File("LICENSE").readText()
-        assertTrue(gpl.startsWith("CLAUDiA – Copyleft 🄯 2026 AHGH\nSPDX-License-Identifier: GPL-3.0-only"))
+        assertTrue(gpl.startsWith("Copyleft 🄯 2026 AHGH\n\n"))
         listOf("GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007", "13. Use with the GNU Affero General Public License.",
             "15. Disclaimer of Warranty.", "END OF TERMS AND CONDITIONS").forEach { assertTrue("fehlt: $it", gpl.contains(it)) }
         val tp = File("THIRD-PARTY-LICENSES.md").readText()
@@ -96,6 +96,9 @@ class LicensesTest {
             assertTrue(t.contains("UDP"))
         }
         assertTrue(de.contains("keine Telemetrie") && en.contains("no telemetry"))
+        // Serverstandorte der KI-Modelle, lokale Ausnahme und Kanal-Nachrichten
+        listOf("**USA**", "**China**", "**Europa**", "Matrix", "KI-Auto-Antwort", "Lemonade", "Einwilligung").forEach { assertTrue("fehlt: $it", de.contains(it)) }
+        listOf("**USA**", "**China**", "**Europe**", "Matrix", "AI auto-reply", "Lemonade", "consent").forEach { assertTrue("missing: $it", en.contains(it)) }
         assertTrue(de.contains("Online-Modell vor") && en.contains("preselects an online model"))           // ehrlich: Vorauswahl ohne lokales Modell
         assertEquals("update_url=off schaltet die Prüfung ab", null, app.claudia.core.UpdateCheck.url(Config(tmp.newFolder()).also { it["update_url"] = "off" }))
         assertTrue(app.claudia.core.UpdateCheck.DEFAULT_URL == "https://api.github.com/repos/meshchosei/claudia/releases/latest")
@@ -123,12 +126,12 @@ class LicensesTest {
             // Lizenz (2 Zeilen) + Datenschutz, alle ruhig untereinander
             val mit = onNodeWithText("Lizenz: GPL-3.0 (Open Source)", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val tp = onNodeWithText("Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val pv = onNodeWithText("Datenschutz: keine Telemetrie, alles lokal", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val pv = onNodeWithText("Datenschutz: keine Telemetrie · Cloud-Modelle senden Daten", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue(mit.bottom <= tp.top + 1 && tp.bottom <= pv.top + 1)
             onNodeWithContentDescription(ABOUT_PRIVACY).performClick(); waitForIdle()
             onNodeWithContentDescription(PRIVACY_DIALOG).assertExists()
             onNodeWithText("Was lokal gespeichert wird", useUnmergedTree = true).assertExists()
-            checkDocScrollbar(PRIVACY_DIALOG, "Was lokal gespeichert wird")
+            checkDocScrollbar(PRIVACY_DIALOG, "KI-Modelle: Serverstandorte und Datenverarbeitung")
             onNodeWithText("Schließen", useUnmergedTree = true).performClick(); waitForIdle()
             onNodeWithContentDescription(PRIVACY_DIALOG).assertDoesNotExist()
             // Disclaimer beim Erststart verlinkt ebenfalls

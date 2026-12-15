@@ -1,6 +1,6 @@
 # Drittanbieter-Lizenzen / Third-party licenses
 
-CLAUDiA selbst steht unter der **GNU General Public License v3.0 (GPL-3.0)** (siehe `LICENSE`, Copyleft 🄯 2026 AHGH). Die Pakete (`claudia_1.1.1_amd64.deb`, `claudia-headless_1.1.1_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
+CLAUDiA selbst steht unter der **GNU General Public License v3.0 (GPL-3.0)** (siehe `LICENSE`, Copyleft 🄯 2026 AHGH). Die Pakete (`claudia_1.5.0_amd64.deb`, `claudia-headless_1.5.0_amd64.deb`/`.tar.gz`, abgesicherte Klon-Pakete) enthalten zusätzlich die folgenden Komponenten Dritter. Sie bleiben unter ihren eigenen Lizenzen; deren Texte gelten neben diesem Überblick.
 
 CLAUDiA itself is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (see `LICENSE`). The packages additionally contain the following third-party components, which remain under their own licenses.
 

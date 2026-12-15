@@ -33,7 +33,7 @@ import app.claudia.ui.SIDE_RAIL_WIDTH
 import app.claudia.ui.STAGE_CONTROLS
 import app.claudia.ui.PREFS_PROMPT
 import app.claudia.ui.PREFS_SAVE
-import app.claudia.ui.PREFS_TOOLS
+import app.claudia.ui.PREFS_SAVER
 import app.claudia.ui.SIDE_CARDS
 import app.claudia.ui.SIDE_TOGGLE
 import app.claudia.ui.TAB_PREFS
@@ -89,11 +89,11 @@ class Release0938Test {
     }
 
     @Test fun versionIs0938() {
-        assertEquals("1.1.1", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.1\""))
-        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.1"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.1.1_amd64.deb"))
+        assertEquals("1.5.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.0\""))
+        assertEquals("# CLAUDiA v1.5.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_1.5.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Werkzeuge aus / Prüfer
@@ -200,7 +200,7 @@ class Release0938Test {
         c.renameTab(s.id, "ZephCore"); waitForIdle()
         onNodeWithContentDescription(TAB_PREFS + "ZephCore").performClick(); waitForIdle()
         onNodeWithContentDescription(PREFS_DIALOG + "ZephCore").assertExists()
-        onNodeWithContentDescription(PREFS_TOOLS + "aus").performScrollTo().performClick()
+        onNodeWithContentDescription(PREFS_SAVER + "an").performScrollTo().performClick()
         onNodeWithContentDescription(PREFS_PROMPT).performScrollTo().performTextReplacement("kurz halten")
         onNodeWithContentDescription(PREFS_SAVE).performClick(); waitForIdle()
         onNodeWithContentDescription(PREFS_DIALOG + "ZephCore").assertDoesNotExist()

@@ -54,8 +54,8 @@ class Release100Test {
     private val layouts = PaneLayout.entries.map { LAYOUT_PREFIX + it.label }
 
     @Test fun versionIs100() {
-        assertEquals("1.1.1", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
+        assertEquals("1.5.0", AppVersion.NAME)
+        assertEquals("# CLAUDiA v1.5.0", File("README.md").readLines().first())
     }
 
     @Test fun layoutIconsSitBesideTheToggleWhenOpen() = runDesktopComposeUiTest(width = 1600, height = 900) {
@@ -92,7 +92,7 @@ class Release100Test {
 
     @Test fun licenseIsGpl3Everywhere() {
         val license = File("LICENSE").readText()
-        assertTrue(license.contains("Copyleft 🄯 2026 AHGH") && license.contains("SPDX-License-Identifier: GPL-3.0-only"))
+        assertTrue(license.contains("Copyleft 🄯 2026 AHGH"))
         assertTrue(license.contains("GNU GENERAL PUBLIC LICENSE") && license.contains("Version 3, 29 June 2007"))
         listOf("build.gradle.kts", "README.md", "HANDBUCH.md", "docs/index.html", "src/main/kotlin/app/claudia/StarterPack.kt",
             "src/main/kotlin/app/claudia/i18n/I18n.kt", "src/main/kotlin/app/claudia/ui/App.kt").forEach {

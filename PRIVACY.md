@@ -3,6 +3,30 @@
 CLAUDiA is a desktop application that runs on your own computer. There is **no CLAUDiA server**, no account and
 **no telemetry**: CLAUDiA does not send usage, crash or analytics data to the developer (`meshchosei`) or to anyone else.
 
+## AI models: server locations and data processing
+
+With a cloud model, your input leaves your computer and goes to external servers – together with everything CLAUDiA
+sends along for the task. If **AI auto-reply** is on for a channel (e.g. Matrix), this also applies to incoming messages.
+
+Where those servers are depends on the provider and the routing – mostly in the **USA**, in **China** or in **Europe**:
+
+- **USA:** e.g. Anthropic (Claude), OpenAI
+- **China:** e.g. DeepSeek, Qwen (when run by their makers)
+- **Europe:** e.g. Mistral
+- **Depends on routing:** OpenRouter, FreeLLMAPI and other intermediaries pass requests on to changing providers. A
+  FreeLLMAPI gateway running locally sends them to the cloud as well.
+
+What counts is who runs the model, not who developed it.
+
+AI processing stays **entirely on your own system** only with purely local backends such as **Ollama** or **Lemonade**
+on this computer. Exception: cloud models connected through Ollama run on someone else's servers.
+
+So with external models:
+
+- Do not send unprotected sensitive, confidential or personal data.
+- Do not pass on other people's chat messages without their consent.
+- Check the privacy terms of the provider you choose.
+
 ## What is stored locally
 
 Everything stays on your computer, in your home directory (configuration and clone keys with owner-only permissions):
@@ -30,6 +54,11 @@ You can inspect, back up or delete these folders at any time.
 | **LAN announcement** (UDP broadcast, port 47930) | only in LAN mode ("Reachable in LAN") or for the headless service | instance id, host name, port, active model name and status – only within your own network |
 | **`fetch_url`** | when CLAUDiA should fetch a web page and you approve it | a normal HTTP request for that page |
 | **External MCP servers** | only those you add yourself | whatever that server requires |
+| **Matrix channel** (your homeserver) | only if you enable it under "Message channels" or test it there | access token, fetching new messages from the configured room, test, reply and the messages you type in the “Matrix” tab. Replies may contain content from files and command output; the room is unencrypted, so the homeserver operator can read it |
+| **Telegram channel** (`api.telegram.org`) | only if you enable or test it | bot token, fetching new messages sent to the bot, replies and the messages you type in the “Telegram” tab. Bot chats are not end-to-end encrypted |
+| **ntfy channel** (ntfy.sh or your server) | only if you enable or test it | credentials, topic, replies and your messages; anyone who knows the topic and has access can read along |
+| **Email channel** (your IMAP/SMTP provider) | only if you enable or test it | login, fetching new mail from the configured folder, sending replies |
+| **MeshCore channel** (your meshchōsei) | only if you enable or test it | fetching and sending via the MCP server; messages then travel by radio and can be overheard |
 
 **Fresh install:** CLAUDiA starts "naked" – it only uses local LLMs and providers whose key you entered in CLAUDiA itself.
 Keys from environment variables or shell files (e.g. `~/.bashrc`) and anonymous online providers are only used after you

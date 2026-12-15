@@ -70,10 +70,10 @@ class Release09Test {
     // ------------------------------------------------------------------ Version
 
     @Test fun versionIs091() {
-        assertEquals("1.1.1", CLAUDIA_VERSION); assertEquals("1.1.1", AppVersion.NAME)
+        assertEquals("1.5.0", CLAUDIA_VERSION); assertEquals("1.5.0", AppVersion.NAME)
         assertTrue(File("build-release.sh").readText().contains("appVersion"))           // Paketnamen folgen build.gradle.kts
-        assertTrue(File("README.md").readText().contains("claudia-headless_1.1.1_amd64.deb"))
-        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_1.1.1_amd64.deb"))
+        assertTrue(File("README.md").readText().contains("claudia-headless_1.5.0_amd64.deb"))
+        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_1.5.0_amd64.deb"))
         assertFalse(Regex("""_0\.5_amd64|CLAUDiA v0\.5|Version 0\.5""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
     }
 
@@ -215,7 +215,7 @@ class Release09Test {
         val titles = onAllNodes(androidx.compose.ui.test.hasText("Über"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
         assertTrue("Titel „Über“ im Dialog: $titles / $dlg", titles.any { it.top >= dlg.top && it.bottom <= dlg.top + 60 && it.left >= dlg.left })
         onNodeWithText("ÜBER CLAUDiA", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithText("v1.1.1 · Linux").assertExists()
+        onNodeWithText("v1.5.0 · Linux").assertExists()
         val btns = listOf(app.claudia.ui.ABOUT_CHECK, app.claudia.ui.ABOUT_DISCLAIMER, app.claudia.ui.ABOUT_CLOSE)
             .map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
         assertTrue("eine Reihe: $btns", btns.all { kotlin.math.abs(it.top - btns[0].top) < 1f })
@@ -254,12 +254,12 @@ class Release09Test {
         node.assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, app.claudia.ui.ICON_HOVERED))
         val hovered = node.captureToImage().toPixelMap()[3, 3]
         assertTrue("Highlight sichtbar: $hovered / $bar", hovered != bar)
-        node.performMouseInput { exit() }; waitForIdle()
+        node.performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(-200f, 300f)) }; waitForIdle()
         assertEquals(bar, node.captureToImage().toPixelMap()[3, 3])
         val aboutNode = onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON)
-        aboutNode.performMouseInput { enter(center) }; waitForIdle()
+        aboutNode.performMouseInput { moveTo(center) }; waitForIdle()
         assertTrue("Über-Hover", aboutNode.captureToImage().toPixelMap()[3, 3] != bar)
-        aboutNode.performMouseInput { exit() }; waitForIdle()
+        aboutNode.performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(-200f, 300f)) }; waitForIdle()
         assertEquals(bar, aboutNode.captureToImage().toPixelMap()[3, 3])
     }
 
@@ -336,14 +336,14 @@ class Release09Test {
         onAllNodes(androidx.compose.ui.test.hasText("Einstellungen"), useUnmergedTree = true).fetchSemanticsNodes().forEach { n ->
             assertFalse("kein Einstellungs-Text in der Seitenleiste", n.boundsInRoot.overlaps(side) && n.boundsInRoot.left >= side.left)
         }
-        // ⚙ öffnet/schließt; Status-Abschnitte springen zum Reiter
+        // ⚙ öffnet/schließt; in den Status-Karten springen nur die Symbole zum Reiter
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
         assertTrue(c.settings.value != null)
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
         assertNull(c.settings.value)
-        onNodeWithContentDescription(app.claudia.ui.CARD_OPEN + "MCP-SERVER").performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.MCP_MANAGE).performClick(); waitForIdle()
         assertEquals(Claudia.SettingsPage.MCP, c.settings.value); c.closeSettings(); waitForIdle()
-        onNodeWithContentDescription(app.claudia.ui.CARD_OPEN + "CLAUDiA-KLONE").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.CLONES_MANAGE).performScrollTo().performClick(); waitForIdle()
         assertEquals(Claudia.SettingsPage.CLONES, c.settings.value); c.closeSettings(); waitForIdle()
         // Strg+I öffnet „Über“
         assertTrue(uiShortcut(c, Key.I, ctrl = true)); waitForIdle()
@@ -353,7 +353,7 @@ class Release09Test {
     }
 
     @Test fun copyleftAhghAndNoOldPackageNames() {
-        assertTrue(File("LICENSE").readLines()[0] == "CLAUDiA – Copyleft 🄯 2026 AHGH")
+        assertTrue(File("LICENSE").readLines()[0] == "Copyleft 🄯 2026 AHGH")
         listOf("LICENSE", "THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { f ->
             val t = File(f).readText()
             assertFalse("$f: alter Inhaber", t.contains("meshchosei (Andreas)") || t.contains("(Andreas)"))
@@ -361,7 +361,7 @@ class Release09Test {
         }
         listOf("THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { assertTrue(it, File(it).readText().contains("Copyleft 🄯 2026 AHGH")) }
         val third = File("THIRD-PARTY-LICENSES.md").readText()
-        listOf("claudia_1.1.1_amd64.deb", "claudia-headless_1.1.1_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
+        listOf("claudia_1.5.0_amd64.deb", "claudia-headless_1.5.0_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
         assertEquals("Copyleft 🄯 2026 AHGH", app.claudia.ui.COPYLEFT_LINE)
     }
 

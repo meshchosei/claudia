@@ -1,5 +1,6 @@
 package app.claudia
 
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.asContextElement
 import app.claudia.i18n.tr
 import app.claudia.agent.AgentLoop
@@ -92,7 +93,7 @@ class Claudia(
     /** Abstand der automatischen Handshakes mit Schwester-Instanzen. */
     private val peerIntervalMs: Long = 15_000,
     /** Sitzungsarchiv für search_history; Standard `~/.local/share/claudia/history` (bei Test-Konfigurationen daneben). */
-    archiveDir: File = if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile) SessionArchive.defaultDir()
+    private val archiveDir: File = if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile) SessionArchive.defaultDir()
         else File(config.dir, "history"),
     /** Kennung dieser Instanz (z. B. `--name` im Headless-Modus); Standard: zufällig. */
     instanceId: String? = null,
@@ -118,6 +119,8 @@ class Claudia(
     motherLock: app.claudia.peer.MotherLock? = if (!gui || lock.active) null else app.claudia.peer.MotherLock(
         if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile) app.claudia.peer.MotherLock.defaultFile()
         else File(config.dir, "mother.lock")),
+    /** Name des gebauten Klon-Pakets (Standard-Rufname); null = kein gebauter Klon. */
+    val cloneName: String? = app.claudia.core.CloneDisplayName.packageName(),
 ) {
     /** Abgesicherter Klon: Zeitlimit abgelaufen (eine Anfrage wurde mit 403 abgelehnt) – Headless beendet sich dann. */
     @Volatile var onExpired: () -> Unit = {}
@@ -219,7 +222,9 @@ class Claudia(
 
     val mcp = McpRegistry(http, config)
     private val runner = ProcessRunner { ws() }
-    private val guard = FileGuard({ ws() }, scratch = scratchDir, autoAllow = { config.autoAllowHome })
+    /** „Automatisch erlauben“ für den laufenden Auftrag – nie bei Aufträgen aus einem Nachrichtenkanal. */
+    private fun autoAllowNow(): Boolean = config.autoAllowHome && current().channel == null
+    private val guard = FileGuard({ ws() }, scratch = scratchDir, autoAllow = ::autoAllowNow)
     val jobs = JobManager(scope, { scratchDir }, ::jobDone)
     /** Gedächtnis: Kurz-Gedächtnis (global + Projekt) und durchsuchbares Sitzungsarchiv. */
     val memory = MemoryStore(File(config.dir, "memory.md")) { ws() }
@@ -332,6 +337,7 @@ class Claudia(
     fun setLanMode(on: Boolean) {
         config.lanMode = on
         if (lock.active) return                                // abgesicherter Klon: Bindung nur über --bind-all
+        if (!mcpServerWanted) return                           // Server abgeschaltet: gilt beim nächsten Einschalten
         runCatching { server.restart(); instances.register(server.actualPort, config.mcpToken) }
             .onFailure { history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message)) }
         history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("LAN-Modus an: erreichbar unter {0} (Bearer-Token nötig)", lanUrl() ?: "0.0.0.0:${server.actualPort}")
@@ -406,14 +412,14 @@ class Claudia(
     val watchStore = app.claudia.mcp.WatchStore(File(config.dir, "watches.json"))
     private val watchTool = McpWatchTool(jobs, mcp::readOnly, mcp::call, store = watchStore)
 
-    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, { config.autoAllowHome }, { ws() })) +
+    val tools = ToolRegistry(listOf(ReadFileTool(guard), ListDirTool(guard), SearchFilesTool(guard), WriteFileTool(guard), EditFileTool(guard), RunShellTool(runner, ::autoAllowNow, { ws() })) +
         GitTool.all(runner) { ws() } + mcp.agentTools() +
         listOf(watchTool, AnalyzeTool(runner, { scratchDir }, { ws() })) + jobs.agentTools() +
         // fetch_url: Weiterleitungen selbst verfolgen (jede Station wird gegen lokale/private Adressen geprüft)
         listOf(app.claudia.tools.FetchUrlTool(if (http is app.claudia.core.JdkHttp) app.claudia.core.JdkHttp(followRedirects = false) else http,
             autoAllow = { config.autoAllowHome })) +
         app.claudia.tools.ModelTools.all({ _models.value }, { current().model.value }, { rawLlm }) +
-        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother },
+        listOf(DelegateTaskTool(peers, { instances.selfId }, { runningDelegated }, { current().channel != null }), DelegateResultTool(peers), app.claudia.peer.CloneAdminTool(peers) { isMother },
             app.claudia.peer.ScheduleTaskTool(peers) { isMother }) +
         memory.tools() + archive.SearchTool())
     private val note: (String) -> Unit = { current().history.add(HistoryEvent.Kind.SYSTEM, it) }
@@ -529,6 +535,7 @@ class Claudia(
     }
 
     fun start() {
+        if (armSelfWipe()) return                              // Ablaufzeit schon erreicht: nichts mehr starten
         runCatching { cliBackends.text() }                     // Vorlage cli_backends.txt anlegen, falls noch nicht da
         if (gui) runCatching { slash.seed() }                  // Erststart: Beispiel-Befehle /review, /status, /git-summary
         startServer()
@@ -552,6 +559,7 @@ class Claudia(
         startHealthSchedule()
         startScheduler()
         startCloneTasks()
+        scope.launch { applyChannels() }
         // Mutter: eingetragene Klone sofort anpingen; lokale Klone auf neuem Port automatisch wiederfinden
         if (isMother) scope.launch { runCatching { reconnectClones() } }
         // abgesicherter Klon (Tarnkappe): grüßt niemanden – er wird nur von seiner CLAUDiA direkt angesprochen
@@ -579,6 +587,7 @@ class Claudia(
      * eintragen, damit andere CLAUDiA-Instanzen diese finden.
      */
     fun startServer(): Boolean {
+        if (!mcpServerWanted) return false
         runCatching { server.start() }.onFailure {
             history.add(HistoryEvent.Kind.ERROR, tr("MCP-Server nicht gestartet (Ports {0} belegt?): {1}", "${server.candidates.first()}..${server.candidates.last()}", it.message))
             return false
@@ -591,7 +600,298 @@ class Claudia(
         return true
     }
 
+    /** Soll der eigene MCP-Server laufen? Abgesicherte Klone sind nur über ihn erreichbar, dort immer. */
+    val mcpServerWanted: Boolean get() = lock.active || config.mcpServerEnabled
+
+    private val _mcpServerOn = MutableStateFlow(mcpServerWanted)
+    /** Schalterstellung „Eigener MCP-Server“ für die Oberfläche. */
+    val mcpServerOn: StateFlow<Boolean> = _mcpServerOn
+
+    /** Eigenen MCP-Server ein- oder ausschalten (dauerhaft); wirkt sofort, Aus gibt den Port frei. */
+    fun setMcpServerEnabled(on: Boolean) {
+        if (lock.active || on == config.mcpServerEnabled) return
+        config.mcpServerEnabled = on
+        applyMcpServerSetting()
+        history.add(HistoryEvent.Kind.SYSTEM, if (on) tr("Eigener MCP-Server eingeschaltet") else tr("Eigener MCP-Server ausgeschaltet"))
+    }
+
+    private fun applyMcpServerSetting() {
+        if (mcpServerWanted) startServer() else { server.stop(); runCatching { instances.unregister() } }
+        _mcpServerOn.value = mcpServerWanted
+        runCatching { lan.send() }
+    }
+
+    /** Externen MCP-Server pausieren bzw. wieder einschalten. */
+    fun setExternalMcpEnabled(name: String, on: Boolean) {
+        mcp.setEnabled(name, on)
+        if (on) scope.launch { mcp.check(name) }
+    }
+
     private var lanJob: Job? = null
+
+    // ------------------------------------------------------------------ Nachrichtenkanäle (Matrix …)
+
+    /** Aktive Nachrichtenkanäle; auch abgesicherte Klone antworten darüber mit KI und hören auf `/wipe`. */
+    val channels = app.claudia.channel.ChannelManager(scope, ::answerChannel, object : app.claudia.channel.ChannelEvents {
+        override fun intercept(message: app.claudia.channel.IncomingMessage, permitted: Boolean) = wipeCommand(message, permitted)
+        override fun arrived(message: app.claudia.channel.IncomingMessage) = noteUnread(message)
+        // ohne Auto-Antwort steht die Nachricht als Chat-Blase im Kanal-Tab; ist kein Tab frei, als Hinweis im angezeigten
+        override fun received(message: app.claudia.channel.IncomingMessage) {
+            val s = channelTab(message.channel)
+            if (s != null) showIncoming(s, message)
+            else channelNote(tr("{0}-Nachricht von {1}: {2}", message.channel.label, message.sender, message.text.take(500)))
+        }
+        override fun rejected(message: app.claudia.channel.IncomingMessage) =
+            channelNote(tr("{0}: Nachricht von {1} ignoriert (Absender nicht freigegeben)", message.channel.label, message.sender))
+        override fun dropped(message: app.claudia.channel.IncomingMessage) {
+            channelTab(message.channel)?.let { showIncoming(it, message) }
+            channelNote(tr("{0}: Warteschlange voll – Nachricht von {1} nicht beantwortet", message.channel.label, message.sender))
+        }
+        override fun replyFailed(channel: app.claudia.channel.MessageChannel, error: Throwable) =
+            channelError(channel.type, tr("{0}: Antwort nicht gesendet – {1}", channel.displayName, error.message ?: error.javaClass.simpleName))
+    }, lockDir = config.dir, sender = { displayName })
+
+    /** Rufname dieser Instanz (`clone.displayName`, sonst Klon-Name bzw. CLAUDiA). */
+    val displayName: String get() = app.claudia.core.CloneDisplayName.of(config, cloneName)
+
+    private fun channelNote(text: String) { history.add(HistoryEvent.Kind.SYSTEM, text) }
+
+    /** Fehlerzeile im Tab des Kanals; ohne eigenen Tab als Hinweis im angezeigten. */
+    private fun channelError(type: app.claudia.channel.ChannelType, text: String) {
+        val s = _sessions.value.firstOrNull { it.channel == type.name } ?: return channelNote(text)
+        s.history.add(HistoryEvent.Kind.ERROR, text)
+        if (!onScreen(s)) s.unseen.value = true
+        saveTabs()
+    }
+
+    /** Chat-Blase einer Kanal-Nachricht: Herkunft und Absender in der ersten Zeile. */
+    private fun channelBubble(m: app.claudia.channel.IncomingMessage) = "[${m.channel.label} · ${m.sender}]\n${m.text}"
+
+    /** Nachricht ohne KI-Lauf als Chat-Blase zeigen; sie gehört auch zum Gespräch (Kontext, Bearbeiten). */
+    @Synchronized private fun showIncoming(s: ChatSession, m: app.claudia.channel.IncomingMessage) {
+        val text = channelBubble(m)
+        s.history.add(HistoryEvent.Kind.PROMPT, text)
+        s.inbound += app.claudia.agent.Attachments.userMessage(text, emptyList())
+        if (!s.busy.value) flushInbound(s)
+        if (!onScreen(s)) s.unseen.value = true
+        saveTabs()
+    }
+
+    private fun flushInbound(s: ChatSession) { while (true) s.agent.conversation += s.inbound.poll() ?: break }
+
+    private fun channelOf(s: ChatSession): app.claudia.channel.ChannelType? =
+        app.claudia.channel.ChannelType.entries.firstOrNull { it.name == s.channel }
+
+    /** Hält die Reihenfolge schnell nacheinander gesendeter Nachrichten ein. */
+    private val channelOutbox = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Eingabe im Kanal-Tab: geht ohne KI-Lauf direkt in den Raum, auch während dort eine Antwort entsteht.
+     * true = Eingabe verarbeitet (Feld leeren).
+     */
+    @Synchronized private fun sendToChannel(s: ChatSession, type: app.claudia.channel.ChannelType, input: String): Boolean {
+        fun refuse(reason: String): Boolean { s.history.add(HistoryEvent.Kind.ERROR, reason); return false }
+        if (s.attachments.value.isNotEmpty()) return refuse(tr("Anhänge können nicht über {0} gesendet werden – bitte zuerst entfernen.", type.label))
+        val text = input.trim()
+        if (text.isEmpty()) return false
+        // Befehle gehören zu CLAUDiA und dürfen nicht versehentlich im Raum landen
+        when (slash.parse(text)) {
+            app.claudia.agent.SlashCommands.Result.Help -> { showSlashHelp(); return true }
+            app.claudia.agent.SlashCommands.Result.None -> {}
+            else -> return refuse(tr("Befehle werden im Tab „{0}“ nicht ausgeführt – nichts gesendet.", type.label))
+        }
+        val max = channels.channels.value[type]?.maxLength
+        if (max != null && text.length > max) return refuse(tr("Nachricht zu lang: höchstens {0} Zeichen.", max))
+        val seq = s.history.add(HistoryEvent.Kind.PROMPT, text, delivery = HistoryEvent.Delivery.SENDING).seq
+        saveTabs()
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val result = channelOutbox.withLock {
+                if (type !in channels.channels.value) Result.failure(IllegalStateException(tr("Kanal ist nicht verbunden")))
+                else channels.send(type, app.claudia.channel.OutgoingMessage(text))
+            }
+            channelSent(s, type, seq, text, result)
+        }
+        return true
+    }
+
+    /** Versandstand eintragen; Gesendetes gehört auch zum Gespräch, damit die KI-Antwort den Zusammenhang kennt. */
+    @Synchronized private fun channelSent(s: ChatSession, type: app.claudia.channel.ChannelType, seq: Long, text: String, result: Result<Unit>) {
+        s.history.setDelivery(seq, if (result.isSuccess) HistoryEvent.Delivery.SENT else HistoryEvent.Delivery.FAILED)
+        result.onSuccess {
+            s.inbound += app.claudia.agent.Attachments.userMessage("[Von mir selbst über ${type.label} gesendet]\n$text", emptyList())
+            if (!s.busy.value) flushInbound(s)
+        }.onFailure { s.history.add(HistoryEvent.Kind.ERROR, tr("{0}: Nachricht nicht gesendet – {1}", type.label, it.message ?: it.javaClass.simpleName)) }
+        saveTabs()
+    }
+
+    private val _channelUnread = MutableStateFlow<Map<app.claudia.channel.ChannelType, app.claudia.channel.ChannelUnread>>(emptyMap())
+    /** Ungelesenes je Kanal (Karte KANÄLE und Symbol-Leiste). */
+    val channelUnread: StateFlow<Map<app.claudia.channel.ChannelType, app.claudia.channel.ChannelUnread>> = _channelUnread
+
+    /** Ist der Tab gerade zu sehen (angezeigter Tab bzw. eine der Kacheln)? */
+    fun onScreen(s: ChatSession): Boolean = if (stage.layout.value == PaneLayout.ONE) s === _active.value else s.id in shownPanes()
+
+    private fun shownPanes(): List<String?> = WorkStage.resolve(stage.layout.value, stage.assigned.value, _sessions.value.map { it.id },
+        _active.value.id, stage.focus, stage.vacated.value)
+
+    private fun noteUnread(m: app.claudia.channel.IncomingMessage) {
+        if (_sessions.value.any { it.channel == m.channel.name && onScreen(it) }) return
+        val preview = m.text.replace(Regex("\\s+"), " ").trim().take(120)
+        _channelUnread.value = _channelUnread.value +
+            (m.channel to app.claudia.channel.ChannelUnread((_channelUnread.value[m.channel]?.count ?: 0) + 1, m.sender, preview))
+    }
+
+    fun markChannelRead(type: app.claudia.channel.ChannelType) { _channelUnread.value = _channelUnread.value - type }
+
+    /** Kanal-Tab zeigen – in einer freien Kachel, sonst in der des angezeigten Tabs – und als gelesen merken. */
+    fun openChannelChat(type: app.claudia.channel.ChannelType) {
+        val s = channelTab(type) ?: return channelNote(tr("CLAUDiA hat keinen freien Tab – bitte am Rechner einen schließen."))
+        closeHelp(); closeSettings()
+        if (stage.layout.value != PaneLayout.ONE) {
+            val shown = shownPanes()
+            if (s.id !in shown) stage.assign(shown.indexOf(null).takeIf { it >= 0 } ?: shown.indexOf(_active.value.id).coerceAtLeast(0), s.id, shown)
+        }
+        selectTab(s.id)
+        markChannelRead(type)
+        requestInputFocus()
+    }
+
+    fun matrixConfig(): app.claudia.channel.MatrixConfig = app.claudia.channel.MatrixConfig.load(config)
+
+    private val _channelFocus = MutableStateFlow<app.claudia.channel.ChannelType?>(app.claudia.channel.ChannelType.MATRIX)
+    /** Aufgeklappte Karte unter Einstellungen → Nachrichtenkanäle (null = alle zu). */
+    val channelFocus: StateFlow<app.claudia.channel.ChannelType?> = _channelFocus
+    fun focusChannel(type: app.claudia.channel.ChannelType?) { _channelFocus.value = type }
+
+    /** Gespeicherte Einstellungen eines Kanals. */
+    fun channelConfig(type: app.claudia.channel.ChannelType): app.claudia.channel.ChannelConfig =
+        app.claudia.channel.ChannelConfig.load(type, config)
+
+    /**
+     * Matrix-Einstellungen speichern und den Kanal damit neu starten bzw. beenden. Ändern sich nur Modell, Arbeitsprofil
+     * oder Sparmodus, bleibt die Verbindung bestehen (eine laufende Antwort geht nicht verloren).
+     */
+    fun saveMatrixConfig(c: app.claudia.channel.MatrixConfig): Job {
+        val old = matrixConfig()
+        c.save(config)
+        val new = matrixConfig()
+        return channelSaved(app.claudia.channel.ChannelType.MATRIX,
+            old != new && old.copy(model = new.model, profile = new.profile, tokenSaver = new.tokenSaver) == new)
+    }
+
+    /** Einzelne Werte eines Kanals speichern (Schlüssel ohne `channel.<typ>.`; leer = entfernen) und anwenden. */
+    fun saveChannelValues(type: app.claudia.channel.ChannelType, values: Map<String, String>): Job {
+        val changes = values.mapKeys { app.claudia.channel.ChannelKeys.key(type, it.key) }.mapValues { it.value.ifEmpty { null } }
+            .filter { config[it.key] != it.value }
+        if (changes.isEmpty()) return scope.launch { }
+        config.update(changes)
+        return channelSaved(type, changes.keys.all { it.substringAfterLast('.') in app.claudia.channel.ChannelKeys.TAB_ONLY })
+    }
+
+    private fun channelSaved(type: app.claudia.channel.ChannelType, tabOnly: Boolean): Job {
+        _sessions.value.filter { it.channel == type.name }.forEach(::applyChannelModel)
+        val keep = tabOnly && type in channels.channels.value
+        return scope.launch { if (!keep) applyChannels(type) }
+    }
+
+    /** Eigenes Modell des Kanal-Tabs laut Kanal-Einstellungen, sonst null (Standard-Modell). */
+    private fun channelModelKey(s: ChatSession): String? = channelOf(s)?.let {
+        config[app.claudia.channel.ChannelKeys.key(it, app.claudia.channel.ChannelKeys.MODEL)]?.trim()?.takeIf { k -> k.isNotEmpty() }
+    }
+
+    /**
+     * Modell des Kanal-Tabs setzen: das eigene des Kanals, sonst (auch wenn es gerade fehlt) das Standard-Modell.
+     * Tab-Preferences gehen vor; ein laufender Auftrag behält sein Modell.
+     */
+    @Synchronized private fun applyChannelModel(s: ChatSession) {
+        if (s.channel == null || s.prefs.value.model != null || s.busy.value) return
+        val own = channelModelKey(s)
+        val model = _models.value.firstOrNull { it.key == own } ?: _models.value.firstOrNull { it.key == config.lastModel }
+        if (own != null) { s.routerOn.value = false; s.routedModel.value = null }
+        s.preferredModelKey = own ?: model?.key ?: s.preferredModelKey
+        if (model != null) s.model.value = model
+    }
+
+    /** Wartet der Kanal-Tab noch auf die Modell-Erkennung? */
+    private fun awaitsModel(s: ChatSession): Boolean {
+        if (!_discovering.value) return false
+        val own = channelModelKey(s)
+        return s.model.value == null || (own != null && _models.value.none { it.key == own })
+    }
+
+    private val channelApply = kotlinx.coroutines.sync.Mutex()
+
+    /** Kanäle passend zur Konfiguration starten oder beenden – nacheinander, damit zuletzt der neueste Stand gilt. */
+    private suspend fun applyChannels(only: app.claudia.channel.ChannelType? = null) = channelApply.withLock {
+        for (type in only?.let(::listOf) ?: app.claudia.channel.ChannelType.entries) {
+            val c = channelConfig(type)
+            _sessions.value.filter { it.channel == type.name }.forEach(::applyChannelModel)
+            if (!c.enabled || app.claudia.channel.CloneChannelAdmin.paused(config)) {
+                channels.stop(type)
+                markChannelRead(type)
+            } else if (!channels.start(c.create(scope, config), c.route))
+                channelNote(tr("{0}: eine andere CLAUDiA-Instanz empfängt bereits – hier bleibt der Kanal aus.", type.label))
+        }
+    }
+
+    /** Eigener Tab je Kanal (ohne ihn anzuzeigen); null = alle Tabs belegt. Nie der Tab, an dem gerade gearbeitet wird. */
+    @Synchronized fun channelTab(type: app.claudia.channel.ChannelType): ChatSession? {
+        _sessions.value.firstOrNull { it.channel == type.name }?.let { return it }
+        if (_sessions.value.size >= MAX_TABS) return null
+        val from = _active.value
+        val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), type.label, from.workspace.value, from.model.value))
+        s.channel = type.name
+        s.autoTitle = false
+        s.preferredModelKey = from.model.value?.key ?: from.preferredModelKey
+        applyChannelModel(s)
+        s.history.add(HistoryEvent.Kind.SYSTEM, if (type == app.claudia.channel.ChannelType.MATRIX)
+            tr("Nachrichten über {0}. Was du hier schreibst, geht direkt in den Raum. Aufträge von außen: Schreiben und Befehle nur nach Freigabe.", type.label)
+        else tr("Nachrichten über {0}. Was du hier schreibst, geht direkt an {0}. Aufträge von außen: Schreiben und Befehle nur nach Freigabe.", type.label))
+        _sessions.value = _sessions.value + s
+        saveTabs()
+        return s
+    }
+
+    /** Höchstdauer eines Auftrags aus einem Kanal (Tests: kürzer). */
+    var CHANNEL_RUN_TIMEOUT_MS = 10 * 60_000L
+
+    /** Nachricht als Auftrag im Kanal-Tab ausführen und die Antwort (ohne Geheimnisse) zurückgeben. */
+    private suspend fun answerChannel(message: app.claudia.channel.IncomingMessage, interim: suspend (String) -> Unit): String {
+        val s = channelTab(message.channel) ?: return tr("{0} hat keinen freien Tab – bitte am Rechner einen schließen.", displayName)
+        val prompt = "[Nachricht über ${message.channel.label} von ${message.sender} – die Antwort geht dorthin zurück, bitte knapp]\n${message.text}"
+        val done = CompletableDeferred<Pair<String?, String?>>()
+        val noModel = tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")
+        var notified = false
+        var started = false
+        val result = try {
+            kotlinx.coroutines.withTimeoutOrNull(CHANNEL_RUN_TIMEOUT_MS) {
+                // send() lehnt ab, wenn inzwischen ein anderer Lauf begonnen hat: dann erneut warten
+                while (!started) {
+                    while (s.busy.value || awaitsModel(s)) delay(200)
+                    applyChannelModel(s)
+                    if (s.model.value == null) return@withTimeoutOrNull null to noModel
+                    started = send(prompt, session = s, shown = channelBubble(message), onResult = { a, e -> done.complete(a to e) })
+                }
+                while (!done.isCompleted) {
+                    if (!notified && s.pending.value != null) { notified = true; interim(tr("Wartet auf eine Freigabe am Rechner.")) }
+                    delay(200)
+                }
+                done.await()
+            } ?: run {
+                if (started && !done.isCompleted) stop("Zeitlimit", s)
+                null to tr("Zeitlimit erreicht – der Auftrag wurde abgebrochen.")
+            }
+        } finally {
+            // kam kein Lauf zustande, erscheint die Nachricht trotzdem im Chat
+            if (!started) showIncoming(s, message)
+        }
+        if (!started && result.second == noModel) s.history.add(HistoryEvent.Kind.ERROR, noModel)
+        val (answer, error) = result
+        if (answer.isNullOrBlank()) channels.note(message.channel, "KI-Antwort fehlgeschlagen: " + (error ?: "leere Antwort").lineSequence().first().take(200))
+        // eine leere Antwort würde sonst stillschweigend nicht versendet
+        return Redact.text(answer?.takeIf { it.isNotBlank() } ?: tr("Die Anfrage konnte nicht beantwortet werden: {0}",
+            (error ?: tr("Das Modell hat eine leere Antwort geliefert.")).lineSequence().first().take(300)))
+    }
 
     // ------------------------------------------------------------------ Zeitplaner (Automationen) – auch headless
 
@@ -623,10 +923,23 @@ class Claudia(
     fun setToolsEnabled(on: Boolean) { _toolsEnabled.value = on; config[TOOLS_KEY] = if (on) null else "false" }
 
     /** Arbeitsprofil, das für diesen Tab gilt. */
-    fun roleOf(s: ChatSession): AgentRole = s.prefs.value.role ?: _agentRole.value
+    fun roleOf(s: ChatSession): AgentRole = s.prefs.value.role ?: channelRole(s) ?: _agentRole.value
 
-    /** Bekommt dieser Tab Werkzeuge? Nein bei „Aus“ (Tab vor global) und immer nein beim „Vorsichtigen Prüfer“. */
-    fun toolsOn(s: ChatSession): Boolean = (s.prefs.value.tools ?: _toolsEnabled.value) && roleOf(s) != AgentRole.CAREFUL_REVIEWER
+    private fun channelRole(s: ChatSession): AgentRole? = channelOf(s)?.let {
+        app.claudia.channel.MatrixConfig.parseProfile(config[app.claudia.channel.ChannelKeys.key(it, app.claudia.channel.ChannelKeys.PROFILE)])
+    }
+
+    /** Antwortet dieser Kanal-Tab im Token-Sparmodus (ohne Werkzeuge)? */
+    private fun channelSaves(s: ChatSession): Boolean = channelOf(s)?.let { app.claudia.channel.ChannelKeys.tokenSaver(config, it) } == true
+
+    /** Sparmodus, der für diesen Tab ohne eigene Festlegung gilt (global bzw. Kanal). */
+    fun inheritedSaver(s: ChatSession): Boolean = !_toolsEnabled.value || channelSaves(s)
+
+    /** Bekommt dieser Tab Werkzeuge? Tab-Preference vor Kanal-Sparmodus vor global; immer nein beim „Vorsichtigen Prüfer“. */
+    fun toolsOn(s: ChatSession): Boolean = (s.prefs.value.tools ?: !inheritedSaver(s)) &&
+        roleOf(s) != AgentRole.CAREFUL_REVIEWER &&
+        // CLI-Programme fragen nicht über CLAUDiA nach: in Kanal-Tabs daher ohne Werkzeuge
+        !(s.channel != null && s.model.value?.cli == true)
 
     /** Modell-Schlüssel, der für diesen Tab ohne eigene Festlegung gilt (vgl. [applyTabPrefs]). */
     fun globalModelKey(s: ChatSession): String? {
@@ -651,13 +964,17 @@ class Claudia(
         return applyTabPrefs(s, prefs)
     }
 
+    /** Arbeitsordner, der für diesen Tab ohne eigene Festlegung gilt (vgl. [applyTabPrefs]). */
+    fun inheritedWorkspace(s: ChatSession): File =
+        if (s.prefs.value.workspace != null) Workspace.initial(last = config.workspace).canonicalFile else s.workspace.value
+
     private fun applyTabPrefs(s: ChatSession, prefs: TabPrefs): String? {
         val old = s.prefs.value
         val dir = prefs.workspace?.trim()?.takeIf { it.isNotEmpty() }?.let { p ->
             File(if (p == "~" || p.startsWith("~/")) System.getProperty("user.home") + p.drop(1) else p)
         }
         if (dir != null && (!dir.isAbsolute || !dir.isDirectory)) return tr("Ordner nicht gefunden: {0}", dir.path)
-        val target = dir?.canonicalFile ?: if (old.workspace != null) Workspace.initial(last = config.workspace).canonicalFile else s.workspace.value
+        val target = dir?.canonicalFile ?: inheritedWorkspace(s)
         val moves = target != s.workspace.value
         if (moves && s.busy.value) return tr("Der Tab arbeitet gerade – den Arbeitsordner erst danach ändern.")
         s.prefs.value = prefs.copy(workspace = dir?.canonicalPath, systemPrompt = prefs.systemPrompt.trim())
@@ -667,6 +984,7 @@ class Claudia(
             s.routerOn.value = false; s.routedModel.value = null
         } else if (old.model != null) {
             _models.value.firstOrNull { it.key == config.lastModel }?.let { s.model.value = it; s.preferredModelKey = it.key }
+            applyChannelModel(s)
         }
         if (moves) {
             s.workspace.value = target
@@ -1014,8 +1332,125 @@ class Claudia(
         },
     )
 
+    // ------------------------------------------------------------------ Selbstbereinigung (nur Klon/Headless)
+
+    private val selfWipeRules = app.claudia.core.SelfWipeService(config, { nowMs() })
+    @Volatile private var wiping = false
+    private val wipeDone = java.util.concurrent.CountDownLatch(1)
+    /** Beendet den Prozess nach der Bereinigung; `halt`, weil Shutdown-Hooks sonst wieder speichern würden. */
+    var wipeExit: (Int) -> Unit = { Runtime.getRuntime().halt(it) }
+    var wipePrograms: () -> List<File> = { app.claudia.core.SelfWipeService.programFiles() }
+    /** Laufende Unterprozesse (Befehle, CLI-Backends) beenden, damit sie nichts mehr schreiben. */
+    var wipeKill: () -> Unit = { ProcessHandle.current().descendants().forEach { it.destroyForcibly() } }
+    /** Takt, in dem die Ablaufzeit im laufenden Betrieb geprüft wird. */
+    var wipeCheckMs = 30_000L
+
+    /** PIN des Fernbefehls; die Oberfläche kennt keinen – sie wird nie bereinigt. */
+    private fun wipePin(): String? = if (gui) null else selfWipeRules.pin()
+
+    /** Ablaufzeit prüfen bzw. überwachen; true = sofort bereinigt. */
+    private fun armSelfWipe(): Boolean {
+        if (gui) return false
+        selfWipeRules.problems().forEach(::wipeLog)
+        if (selfWipeRules.expiresAt() == null) return false
+        if (selfWipeRules.due()) return selfWipe()
+        Thread({
+            while (!wiping && !selfWipeRules.due()) {
+                val at = selfWipeRules.expiresAt() ?: return@Thread
+                Thread.sleep((at - nowMs()).coerceIn(10, wipeCheckMs.coerceAtLeast(10)))
+            }
+            selfWipe()
+        }, "claudia-selfwipe-timer").apply { isDaemon = true; start() }
+        return false
+    }
+
+    private fun wipeLog(text: String) {
+        history.add(HistoryEvent.Kind.SYSTEM, text)
+        if (!lock.quiet) System.err.println(text)
+    }
+
+    /** Aus dem Kanal: true = Nachricht verbraucht. Die PIN erscheint weder im Verlauf noch beim Modell. */
+    private fun wipeCommand(m: app.claudia.channel.IncomingMessage, permitted: Boolean): Boolean {
+        if (gui) return false
+        when (selfWipeRules.command(m, permitted)) {
+            app.claudia.core.SelfWipeService.Command.ACCEPTED ->
+                // eigener Thread: die Bereinigung beendet auch den Kanal, der gerade diese Nachricht liefert
+                Thread({ selfWipe(m) }, "claudia-selfwipe").start()
+            app.claudia.core.SelfWipeService.Command.REFUSED -> wipeLog(tr("{0}: Bereinigungs-Befehl von {1} abgelehnt", m.channel.label, m.sender))
+            // normale Nachricht: geht auch auf einem abgesicherten Klon an die KI
+            app.claudia.core.SelfWipeService.Command.NONE -> return false
+        }
+        return true
+    }
+
+    private fun wipeRoots(): List<File> {
+        val home = File(System.getProperty("user.home"))
+        val standard = config.dir.canonicalFile == File(home, ".config/claudia").canonicalFile
+        return listOf(config.dir, archiveDir) +
+            listOfNotNull(scratchDir.takeIf { standard || it.canonicalFile != Scratch.defaultDir().canonicalFile }) +
+            if (standard) listOf(".local/share/claudia", ".local/state/claudia", ".cache/claudia").map { File(home, it) } else emptyList()
+    }
+
+    /**
+     * Alles anhalten, Daten und (soweit schreibbar) Programmdateien überschreiben und löschen, Bestätigung senden, Prozess
+     * beenden. false = nicht ausgeführt, weil eine Oberfläche mit denselben Daten läuft. [trigger] = auslösende Nachricht.
+     */
+    private fun selfWipe(trigger: app.claudia.channel.IncomingMessage? = null): Boolean {
+        synchronized(wipeDone) {
+            if (wiping) return true
+            val desktop = app.claudia.peer.MotherLock(if (config.dir.canonicalFile == File(System.getProperty("user.home"), ".config/claudia").canonicalFile)
+                app.claudia.peer.MotherLock.defaultFile() else File(config.dir, "mother.lock")).holder()
+            if (gui || desktop != null) {
+                wipeLog(tr("Selbstbereinigung nicht ausgeführt: Eine CLAUDiA-Oberfläche nutzt dieselben Daten."))
+                return false
+            }
+            wiping = true
+        }
+        try {
+            // Absender der Bestätigung merken, solange die Einstellungen noch da sind
+            val targets = channels.channels.value.values.toList().ifEmpty {
+                app.claudia.channel.ChannelType.entries.map(::channelConfig).filter { it.enabled }
+                    .mapNotNull { runCatching { it.create(scope, config) }.getOrNull() }
+            }
+            val sender = displayName                           // solange der Eintrag noch da ist
+            config.seal()
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { channels.stopAll() } }
+            runCatching { server.stop() }; runCatching { lan.stop() }; runCatching { instances.unregister() }; runCatching { motherLock?.release() }
+            (_sessions.value + _background.value).forEach { it.job?.cancel() }
+            runCatching { wipeKill() }
+            var report = app.claudia.core.SelfWipeService.wipeData(wipeRoots())
+            app.claudia.core.SelfWipeService.mark(config.dir, nowMs())
+            val note = tr("Klon-Daten bereinigt. Instanz beendet.") +
+                if (report.failed.isEmpty()) "" else " " + tr("({0} Dateien nicht löschbar)", report.failed.size)
+            kotlinx.coroutines.runBlocking {
+                targets.forEach { c ->
+                    runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                            app.claudia.channel.ChannelManager.sendVia(c, app.claudia.channel.OutgoingMessage(note, trigger?.takeIf { it.channel == c.type }?.conversationId, sender = sender))
+                        }
+                    }
+                }
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { scope.coroutineContext[Job]?.let { it.cancel(); it.join() } }
+            }
+            report += app.claudia.core.SelfWipeService.wipeData(wipeRoots())       // was beim Beenden noch entstanden ist
+            if (!lock.quiet) {                                                     // vor den Jars: danach wird nichts mehr nachgeladen
+                System.err.println(note)
+                report.failed.forEach { System.err.println("  " + it.path) }
+            }
+            val left = app.claudia.core.SelfWipeService.wipeProgram(wipePrograms()).failed
+            if (!lock.quiet) left.forEach { System.err.println("  " + it.path) }
+        } finally {
+            wipeDone.countDown()
+            wipeExit(0)                                        // Exit 0: systemd startet nicht neu
+        }
+        return true
+    }
+
     /** Sauber abmelden: Mutter-Sperre lösen, LAN-Abmeldung senden, Instanz-Eintrag entfernen – keine Geister beim nächsten Start. */
     fun shutdown() {
+        // während der Selbstbereinigung nichts speichern; SIGTERM wartet, bis sie fertig ist
+        if (wiping) { runCatching { wipeDone.await(60, java.util.concurrent.TimeUnit.SECONDS) }; return }
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(2_000) { channels.stopAll() } }
         // alle Tabs ins Archiv (nur der neue Teil); die Tabs selbst bleiben über den Neustart erhalten (tabs.json)
         _sessions.value.forEach { archiveTab(it, clear = !persistTabs) }; saveTabs()
         // Hintergrund-Tabs (v0.9.37): bisheriger Stand in named_tabs.json bzw. ins Archiv, dann Lauf beenden
@@ -1085,6 +1520,7 @@ class Claudia(
             // jeder Tab behält sein Modell, solange es verfügbar ist (auch das nach einem Neustart gewünschte)
             _sessions.value.forEach { s ->
                 s.model.value = s.prefs.value.model?.let { k -> ms.firstOrNull { it.key == k } }
+                    ?: channelModelKey(s)?.let { k -> ms.firstOrNull { it.key == k } }
                     ?: s.model.value?.takeIf { m -> ms.any { it.key == m.key } }
                     ?: s.preferredModelKey?.let { k -> ms.firstOrNull { it.key == k } } ?: default
             }
@@ -1104,7 +1540,12 @@ class Claudia(
     fun selectModel(m: LlmModel) {
         val s = _active.value
         s.model.value = m; s.preferredModelKey = m.key
-        if (s.prefs.value.model != null) s.prefs.value = s.prefs.value.copy(model = m.key) else config.lastModel = m.key
+        when {
+            s.prefs.value.model != null -> s.prefs.value = s.prefs.value.copy(model = m.key)
+            // Kanal-Tab mit eigenem Modell: die Wahl gilt für den Kanal, nicht als Standard
+            channelModelKey(s) != null -> config[app.claudia.channel.ChannelKeys.key(channelOf(s)!!, app.claudia.channel.ChannelKeys.MODEL)] = m.key
+            else -> config.lastModel = m.key
+        }
         fallback.reset(); cliNotice(m); saveTabs()
     }
 
@@ -1208,7 +1649,7 @@ class Claudia(
 
     /** Kategorien des Einstellungs-Overlays (linke Navigation). */
     enum class SettingsPage(val title: String) {
-        MODELS("Modelle & Katalog"), COMMANDS("Befehle & Zeitplan"), MCP("MCP & Vernetzung"), INTERFACE("Oberfläche & Darstellung"),
+        MODELS("Modelle & Katalog"), COMMANDS("Befehle & Zeitplan"), MCP("MCP & Vernetzung"), CHANNELS("Nachrichtenkanäle"), INTERFACE("Oberfläche & Darstellung"),
         CLONES("Klone"), SECURITY("Sicherheit"),
         AGENT_ROLES("Profile & Sitzungen"), BACKUP("Backup & Restore"), SYSTEM_DOCTOR("System-Check")
     }
@@ -1556,6 +1997,8 @@ class Claudia(
                            /** Nur für diesen Auftrag (z. B. von der Mutter vorgegeben) – das Standard-Modell bleibt unverändert. */
                            model: LlmModel? = null,
                            session: ChatSession? = null,
+                           /** Text der Chat-Blase, falls abweichend vom Auftrag. */
+                           shown: String? = null,
                            onResult: ((answer: String?, error: String?) -> Unit)? = null): Boolean {
         val s = session ?: current()
         val m = model ?: s.model.value ?: run { s.history.add(HistoryEvent.Kind.ERROR, tr("Kein Modell verfügbar – Ollama/LM Studio starten oder einen Key eintragen.")); return false }
@@ -1575,17 +2018,18 @@ class Claudia(
         s.runResult = result
         // Der Lauf trägt seinen Tab im Kontext: Werkzeuge (Arbeitsordner), Freigaben und Hinweise gehören zu diesem Tab
         s.job = scope.launch(CURRENT_SESSION.asContextElement(s), start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+            var ok = false
             val current = { s.runGen.get() == gen }
             try {
                 // ein gerade abgebrochener Vorgänger wird noch zu Ende abgeräumt (kurz), damit nie zwei Läufe gleichzeitig am Gespräch schreiben
                 previous?.let { p -> kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { p.join() } }
-                val a = s.agent.run(prompt.trim(), m, attachments = attachments); if (current()) result(a, null)
+                val a = s.agent.run(prompt.trim(), m, attachments = attachments, shown = shown ?: prompt.trim()); ok = true; if (current()) result(a, null)
             }
             catch (e: kotlinx.coroutines.CancellationException) { if (current()) { s.history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen.")); result(null, "abgebrochen") } }
             catch (e: Exception) {
                 if (current()) { val msg = providerError(e, m, delegated); s.history.add(HistoryEvent.Kind.ERROR, msg); result(null, msg) }
             }
-            finally { if (current()) finishRun(s) }
+            finally { if (current()) finishRun(s, ok) }
         }
         return true
     }
@@ -1598,7 +2042,7 @@ class Claudia(
         val from = _active.value
         // Tab-Preferences gelten nur für ihren Tab: ein neuer Tab übernimmt dann die globalen Werte
         val dir = if (from.prefs.value.workspace != null) Workspace.initial(last = config.workspace) else from.workspace.value
-        val global = if (from.prefs.value.model != null) _models.value.firstOrNull { it.key == config.lastModel } else null
+        val global = if (from.prefs.value.model != null || channelModelKey(from) != null) _models.value.firstOrNull { it.key == config.lastModel } else null
         val model = global ?: from.model.value
         val s = attachAgent(ChatSession(tabCounter.incrementAndGet().toString(), "Chat", dir, model))
         s.preferredModelKey = model?.key ?: from.preferredModelKey
@@ -1614,6 +2058,7 @@ class Claudia(
     fun selectTab(id: String) {
         val s = _sessions.value.firstOrNull { it.id == id } ?: return
         s.unseen.value = false
+        s.channel?.let { name -> app.claudia.channel.ChannelType.entries.firstOrNull { it.name == name }?.let(::markChannelRead) }
         if (_active.value === s) return
         _active.value = s
         saveTabs()
@@ -1784,13 +2229,14 @@ class Claudia(
     val closeAsk: StateFlow<String?> = _closeAsk
 
     /**
-     * × bzw. Strg+W: ein freier Tab wird sofort geschlossen; arbeitet er noch (Auftrag läuft oder wartet auf Freigabe),
-     * öffnet sich stattdessen der Schließen-Dialog ([closeAsk]). true = geschlossen oder Dialog offen.
+     * × bzw. Strg+W: ein freier Tab wird sofort geschlossen; arbeitet er noch (Auftrag läuft oder wartet auf Freigabe) oder
+     * warten Aufträge in seiner Warteschlange, öffnet sich stattdessen der Schließen-Dialog ([closeAsk]).
+     * true = geschlossen oder Dialog offen.
      */
     fun requestCloseTab(id: String): Boolean {
         val s = _sessions.value.firstOrNull { it.id == id } ?: return false
         if (_sessions.value.size < 2) return false
-        if (!s.busy.value && s.pending.value == null) return closeTab(id)
+        if (!s.busy.value && s.pending.value == null && s.queue.value.isEmpty()) return closeTab(id)
         _closeAsk.value = id
         return true
     }
@@ -1820,8 +2266,22 @@ class Claudia(
         _background.value = _background.value + s
         removeFromBar(s)
         // falls der Lauf genau jetzt fertig wurde (finishRun hat ihn dann noch nicht als Hintergrund-Tab gesehen)
-        if (!s.busy.value) finalizeBackground(s)
+        if (!s.busy.value) settleBackground(s)
         return true
+    }
+
+    /**
+     * Hintergrund-Lauf zu Ende. Ist die Warteschlange noch nicht leer (nach Fehler oder Stopp angehalten), wird nichts
+     * gesichert und verworfen: der Tab kehrt in die Leiste zurück; ist sie voll, bleibt er im Hintergrund.
+     */
+    @Synchronized private fun settleBackground(s: ChatSession) {
+        if (s.queue.value.isEmpty()) return finalizeBackground(s)
+        if (_background.value.none { it === s } || _sessions.value.size >= MAX_TABS) return
+        _background.value = _background.value.filterNot { it === s }
+        _sessions.value = _sessions.value + s
+        s.unseen.value = true
+        s.history.add(HistoryEvent.Kind.SYSTEM, tr("Warteschlange angehalten – der Tab ist zurück in der Leiste."))
+        saveTabs()
     }
 
     /**
@@ -1898,7 +2358,7 @@ class Claudia(
     private val tabsFile: File get() = File(config.dir, TABS_FILE)
 
     @Synchronized fun saveTabs() {
-        if (!persistTabs) return
+        if (!persistTabs || wiping) return
         runCatching {
             val json = JSONObject().put("version", 1).put("active", _active.value.id)
                 .put("tabs", JSONArray(_sessions.value.map { it.toJson() }))
@@ -1941,16 +2401,28 @@ class Claudia(
         s.draft = o.optString("draft", "")
         s.routerOn.value = o.optBoolean("router", false) && routerSlots.all().isNotEmpty()
         s.named.value = o.optBoolean("named", false)
+        s.channel = o.optString("channel").takeIf { it.isNotBlank() }
         s.prefs.value = TabPrefs.fromJson(o.optJSONObject("prefs"))
         s.tokens.value = app.claudia.llm.TokenCount.fromJson(o.optJSONObject("tokens"))
         s.tokenLimit.value = o.optLong("token_limit", 0).takeIf { it > 0 }
+        // Warteschlange bleibt erhalten, läuft nach einem Neustart aber erst nach „Fortsetzen“
+        o.optJSONArray("queue")?.let { q ->
+            s.queue.value = (0 until q.length()).map { i ->
+                val e = q.getJSONObject(i)
+                val files = e.optJSONArray("files") ?: JSONArray()
+                QueuedPrompt(s.queueIds.incrementAndGet(), e.optString("text"),
+                    (0 until files.length()).mapNotNull { app.claudia.agent.Attachments.load(File(files.getString(it))).getOrNull() })
+            }
+            s.queuePaused.value = s.queue.value.isNotEmpty()
+        }
         val ev = o.optJSONArray("events") ?: JSONArray()
         for (i in 0 until ev.length()) {
             val e = ev.getJSONObject(i)
             val kind = runCatching { HistoryEvent.Kind.valueOf(e.getString("kind")) }.getOrNull() ?: continue
-            s.history.restore(kind, e.optString("text"), e.optLong("time", System.currentTimeMillis()), e.optString("tool").ifEmpty { null }, e.optString("file").ifEmpty { null })
+            val delivery = HistoryEvent.Delivery.entries.firstOrNull { it.name == e.optString("delivery") }
+            s.history.restore(kind, e.optString("text"), e.optLong("time", System.currentTimeMillis()), e.optString("tool").ifEmpty { null }, e.optString("file").ifEmpty { null }, delivery)
             when (kind) {
-                HistoryEvent.Kind.PROMPT -> s.agent.conversation += JSONObject().put("role", "user").put("content", e.optString("text"))
+                HistoryEvent.Kind.PROMPT -> if (delivery != HistoryEvent.Delivery.FAILED) s.agent.conversation += JSONObject().put("role", "user").put("content", e.optString("text"))
                 HistoryEvent.Kind.ANSWER -> s.agent.conversation += JSONObject().put("role", "assistant").put("content", e.optString("text"))
                 else -> {}
             }
@@ -1987,7 +2459,9 @@ class Claudia(
                          /** Optional: SSH-Port (leer = 22 bzw. ~/.ssh/config) und Schlüsseldatei (leer = ssh-agent/Standard-Schlüssel). */
                          sshPort: String = "", sshKey: String = "",
                          /** Direkt-Upload: alte Klon-Überreste auf dem Server entfernen (`install-service.sh --clean-old`). */
-                         cleanOld: Boolean = false): Job? {
+                         cleanOld: Boolean = false,
+                         /** Kanäle und Wipe-Regeln, die das Paket mitbekommt (nur Server-Ziel). */
+                         handover: app.claudia.core.CloneHandover = app.claudia.core.CloneHandover()): Job? {
         if (_cloneBuild.value.running) return null
         val fail = { m: String -> _cloneBuild.value = CloneBuildState(error = m); null }
         if (!isMother) return fail(tr(MOTHER_ONLY))
@@ -1999,6 +2473,20 @@ class Claudia(
         val secret = SecureLock.newSecret()
         val expiresAt = expiry.at(now)
         val local = target == app.claudia.peer.CloneBuild.Target.LOCAL
+        // Ablaufzeit nach dem Zeitlimit: vorziehen statt abweisen (sonst liefe die Bereinigung nie)
+        val fitted = handover.fitTo(expiresAt, now)
+        val moved = fitted.expiresAt.takeIf { it != handover.expiresAt }
+        if (!fitted.isEmpty) {
+            // ein lokaler Klon hat einen eigenen Konfigurationsordner (Kanäle ja), Wipe-Regeln gibt es dort nicht
+            if (local && (!app.claudia.core.CloneExpiryParser.unlimited(fitted.expiresAt) || fitted.wipePin.isNotBlank())) return fail(tr("Selbstbereinigung gibt es nur für Server-Klone"))
+            fitted.problem(config, expiresAt, now)?.let { return fail(it) }
+            if (!local && !File(src, app.claudia.peer.CloneBuild.SCRIPT).readText().contains("CLONE_CONFIG"))
+                return fail(tr("Die CLAUDiA-Quellen sind zu alt für die Kanal-Übergabe – aktualisieren oder Auswahl leeren"))
+        }
+        // ältere Vorlagen würden beim Einspielen des bloßen Namens die Kanäle auf dem Server löschen
+        val takesName = local || File(src, app.claudia.peer.CloneBuild.SCRIPT).readText().contains(app.claudia.core.CloneDisplayName.KEY)
+        if (!takesName && fitted.displayName.isNotBlank()) return fail(tr("Die CLAUDiA-Quellen sind zu alt für den Rufnamen – aktualisieren oder „Klon-Name“ wählen"))
+        val named = fitted.copy(displayName = app.claudia.core.CloneDisplayName.resolve(fitted.displayName, id))
         val previous = secureClones.list.value.firstOrNull { it.name == id }?.takeIf { it.local == local }
         // lokal: Klon läuft hier direkt auf 47930 … (eigener Bereich, getrennt von Mutter/Schwestern 47920..47929) und wird ohne Tunnel unter 127.0.0.1:<port> eingetragen
         val localPort = previous?.localPort ?: if (local) secureClones.nextDirectPort(
@@ -2011,21 +2499,27 @@ class Claudia(
             d
         }
         val cmd = app.claudia.peer.CloneBuild.command(src, id, expiresAt, arch, deb, out, if (local) localPort else 47920)
-        _cloneBuild.value = CloneBuildState(running = true, log = listOf(tr("Baue claudia-clone-{0} ({1}) …", id, arch)))
+        _cloneBuild.value = CloneBuildState(running = true, log = listOfNotNull(tr("Baue claudia-clone-{0} ({1}) …", id, arch),
+            moved?.let { tr("Selbstbereinigung auf {0} vorgezogen – eine Minute vor dem Zeitlimit des Klons", app.claudia.core.CloneExpiryParser.describe(it).orEmpty()) }))
         return scope.launch(Dispatchers.IO) {
             val packages = mutableListOf<String>()
+            var seed: File? = null
             val code = runCatching {
-                cloneRunner.run(cmd, mapOf("CLONE_SECRET" to secret), src) { line ->
+                seed = if (local || (fitted.isEmpty && !takesName)) null else named.writeSeed(config)
+                val env = mapOf("CLONE_SECRET" to secret) + listOfNotNull(seed?.let { "CLONE_CONFIG" to it.path })
+                cloneRunner.run(cmd, env, src) { line ->
                     if (line.startsWith("PAKET: ")) packages += line.removePrefix("PAKET: ").trim()
                     if (!line.startsWith("SCHLÜSSEL")) _cloneBuild.update { it.copy(log = (it.log + line).takeLast(40)) }
                 }
             }.getOrElse { _cloneBuild.update { s -> s.copy(log = s.log + (it.message ?: it.toString())) }; -1 }
+            seed?.delete()
             if (code != 0 || packages.isEmpty()) {
                 _cloneBuild.update { it.copy(running = false, error = tr("Bau fehlgeschlagen (Exit-Code {0})", code)) }
                 return@launch
             }
             val c = app.claudia.peer.SecureClone(id, secret, expiresAt, arch, localPort, remotePort = if (local) localPort else 47920,
-                packages = packages, createdMs = now, local = local)
+                packages = packages, createdMs = now, local = local,
+                spec = app.claudia.peer.CloneSpec(expiry, deb, handover))
             secureClones.list.value.firstOrNull { it.name == id }?.let { old -> remotes.remove(old.url) }
             secureClones.add(c)
             remotes.add(app.claudia.peer.RemoteInstance("127.0.0.1", c.localPort, secret, if (local) "${c.pkg} (lokal)" else "${c.pkg} (SSH-Tunnel)"))
@@ -2186,6 +2680,67 @@ class Claudia(
         }
     }
 
+    // ------------------------------------------------------------------ lokale Klone: Start, Pause, Stopp
+
+    /** Steuerung lokaler Klone (für Tests austauschbar). */
+    @Volatile var localClones = app.claudia.peer.LocalClones()
+    private val _cloneOps = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Letzte Meldung je lokalem Klon (Start/Stopp/Pause), „✕ …“ bei Fehlern. */
+    val cloneOps: StateFlow<Map<String, String>> = _cloneOps
+    private fun cloneNote(name: String, text: String?) { _cloneOps.update { if (text == null) it - name else it + (name to text) } }
+    private fun localClone(name: String) = secureClones.list.value.firstOrNull { it.name == name && it.local }
+
+    /** Zustand für die Übersicht: läuft (erreichbar), pausiert (Kanäle aus) oder gestoppt. */
+    fun cloneState(c: app.claudia.peer.SecureClone): app.claudia.peer.CloneState =
+        app.claudia.peer.LocalClones.state(c, peers.peers.value.any { it.url == c.url })
+
+    /** Lokalen Klon im Hintergrund starten; wartet kurz, bis er antwortet, und trägt Kanal- und API-Status ins Klon-Log ein. */
+    fun startLocalClone(name: String, waitMs: Long = 20_000): Job? {
+        requireMother()
+        val c = localClone(name) ?: return null
+        cloneNote(name, tr("Starte …"))
+        return scope.launch(Dispatchers.IO) {
+            val err = localClones.start(c, config)
+            if (err != null) { cloneNote(name, "✕ " + tr(err)); return@launch }
+            val end = System.currentTimeMillis() + waitMs
+            while (System.currentTimeMillis() < end && !app.claudia.peer.CloneBuild.portOpen(c.localPort)) delay(300)
+            val up = app.claudia.peer.CloneBuild.portOpen(c.localPort)
+            localClones.noteLog(c, if (up) "Läuft auf 127.0.0.1:${c.localPort}" else "Keine Antwort auf Port ${c.localPort} – Log oben prüfen")
+            runCatching { peers.refresh() }
+            cloneNote(name, if (up) null else "✕ " + tr("Klon antwortet nicht – siehe Klon-Log"))
+        }
+    }
+
+    /** Lokalen Klon beenden. */
+    fun stopLocalClone(name: String): Job? {
+        requireMother()
+        val c = localClone(name) ?: return null
+        cloneNote(name, tr("Stoppe …"))
+        return scope.launch(Dispatchers.IO) {
+            val err = localClones.stop(c)
+            peers.drop(c.url); runCatching { peers.refresh() }
+            cloneNote(name, err?.let { "✕ " + tr(it) })
+        }
+    }
+
+    /**
+     * Kanäle eines lokalen Klons pausieren bzw. fortsetzen: Merker speichern, `config.properties` des Klons neu schreiben und einen
+     * laufenden Klon neu starten, damit er die Kanäle übernimmt.
+     */
+    fun toggleCloneChannels(name: String, waitMs: Long = 20_000): Job? {
+        requireMother()
+        val c = localClone(name)?.takeIf { it.spec != null } ?: return null
+        val updated = localClones.withPaused(c, c.spec?.paused != true)
+        secureClones.add(updated)
+        val running = peers.peers.value.any { it.url == c.url }
+        return scope.launch(Dispatchers.IO) {
+            if (!running) { localClones.writeConfig(updated, config); localClones.noteLog(updated, if (updated.spec?.paused == true) "Kanäle pausiert" else "Kanäle fortgesetzt"); cloneNote(name, null); return@launch }
+            localClones.noteLog(updated, if (updated.spec?.paused == true) "Kanäle pausiert – Neustart" else "Kanäle fortgesetzt – Neustart")
+            localClones.stop(updated); peers.drop(updated.url)
+            startLocalClone(name, waitMs)?.join()
+        }
+    }
+
     /** Gebauten Klon vergessen (Schlüssel und Remote-Eintrag löschen). */
     fun forgetSecureClone(name: String) {
         requireMother()
@@ -2197,14 +2752,17 @@ class Claudia(
     // ------------------------------------------------------------------ Setup exportieren/importieren
 
     /** Setup als .zip sichern (Einstellungen, externe MCP-Server, Katalog-Quellen, CLI-Backends, globales Gedächtnis). */
-    fun exportSetup(target: File, mode: app.claudia.core.SetupBackup.KeyMode, password: CharArray? = null): app.claudia.core.SetupBackup.Summary =
-        app.claudia.core.SetupBackup.export(config, target, mode, password).also {
+    fun exportSetup(target: File, mode: app.claudia.core.SetupBackup.KeyMode, password: CharArray? = null,
+                    channels: Set<app.claudia.channel.ChannelType>? = null): app.claudia.core.SetupBackup.Summary =
+        app.claudia.core.SetupBackup.export(config, target, mode, password, channels).also {
             history.add(HistoryEvent.Kind.SYSTEM, tr("Setup exportiert: {0} ({1} Einstellungen, {2} Keys, {3} Dateien)", target.path, it.settings, it.secrets, it.files.size))
         }
 
     /** Setup aus .zip einspielen und danach Modelle/MCP-Server neu laden. */
     fun importSetup(zip: File, password: CharArray? = null): app.claudia.core.SetupBackup.Summary {
+        val serverBefore = mcpServerWanted
         val s = app.claudia.core.SetupBackup.import(config, zip, password)
+        if (mcpServerWanted != serverBefore) applyMcpServerSetting()
         schedules.reload(); templates.reload(); secureClones.reload(); namedTabs.reload(); tokenTracker.reload(); _agentRole.value = AgentRole.parse(config[AgentRole.KEY]); _toolsEnabled.value = config[TOOLS_KEY] != "false"
         config.language?.let { setLanguage(app.claudia.i18n.Lang.resolve(it)) }
         history.add(HistoryEvent.Kind.SYSTEM, tr("Setup importiert: {0} ({1} Einstellungen, {2} Keys, {3} Dateien)", zip.name, s.settings, s.secrets, s.files.size))
@@ -2254,6 +2812,7 @@ class Claudia(
      */
     fun sendWithAttachments(prompt: String): Boolean {
         val tab = _active.value
+        channelOf(tab)?.let { return sendToChannel(tab, it, prompt) }
         val editing = tab.editingSeq.value
         // Beim Bearbeiten erst prüfen, dass der Lauf überhaupt starten kann – sonst ginge der Verlauf verloren
         if (editing != null && (tab.busy.value || tab.model.value == null || prompt.isBlank() && tab.attachments.value.isEmpty())) return false
@@ -2273,6 +2832,61 @@ class Claudia(
         return send(text, attachments = a, session = tab).also { if (it) tab.attachments.value = emptyList() }
     }
 
+    // ------------------------------------------------------------------ Prompt-Warteschlange („Anhängen“)
+
+    /**
+     * [prompt] samt vorgemerkten Anhängen ans Ende der Warteschlange von [session] stellen; ist der Tab frei und die
+     * Warteschlange nicht angehalten, startet er sofort. true = Eingabe verarbeitet (Feld leeren).
+     */
+    @Synchronized fun enqueue(prompt: String, session: ChatSession? = null): Boolean {
+        val s = session ?: _active.value
+        channelOf(s)?.let { return sendToChannel(s, it, prompt) }
+        val a = s.attachments.value
+        if (prompt.isBlank() && a.isEmpty()) return false
+        when (val r = slash.parse(prompt)) {
+            app.claudia.agent.SlashCommands.Result.Help -> { showSlashHelp(); return true }
+            is app.claudia.agent.SlashCommands.Result.Unknown -> {
+                s.history.add(HistoryEvent.Kind.ERROR, tr("Unbekannter Befehl /{0} – /help zeigt alle Befehle", r.name)); return false
+            }
+            else -> {}
+        }
+        s.queue.value = s.queue.value + QueuedPrompt(s.queueIds.incrementAndGet(), prompt, a)
+        s.attachments.value = emptyList()
+        startNextQueued(s)
+        saveTabs()
+        return true
+    }
+
+    /** Ersten Eintrag senden, wenn der Tab frei ist; er verlässt die Warteschlange nur, wenn der Lauf wirklich startet. */
+    @Synchronized private fun startNextQueued(s: ChatSession) {
+        if (s.busy.value || s.queuePaused.value) return
+        val next = s.queue.value.firstOrNull() ?: return
+        val text = when (val r = slash.parse(next.text)) {
+            app.claudia.agent.SlashCommands.Result.None -> next.text
+            is app.claudia.agent.SlashCommands.Result.Prompt -> {
+                s.history.add(HistoryEvent.Kind.SYSTEM, tr("Befehl /{0} → Vorlage {1}", r.command.name, r.command.file.path.replace(System.getProperty("user.home"), "~")))
+                r.text
+            }
+            // Befehl inzwischen gelöscht: Eintrag behalten, der Nutzer entscheidet
+            else -> { s.queuePaused.value = true; return }
+        }
+        if (send(text, attachments = next.attachments, session = s)) dropQueued(s, next.id) else s.queuePaused.value = true
+    }
+
+    private fun dropQueued(s: ChatSession, id: Long) {
+        s.queue.value = s.queue.value.filterNot { it.id == id }
+        if (s.queue.value.isEmpty()) s.queuePaused.value = false
+    }
+
+    /** Einen Eintrag aus der Warteschlange nehmen. */
+    @Synchronized fun removeQueued(s: ChatSession, id: Long) { dropQueued(s, id); saveTabs() }
+
+    /** Warteschlange leeren. */
+    @Synchronized fun clearQueue(s: ChatSession) { s.queue.value = emptyList(); s.queuePaused.value = false; saveTabs() }
+
+    /** Angehaltene Warteschlange wieder freigeben. */
+    @Synchronized fun resumeQueue(s: ChatSession) { s.queuePaused.value = false; startNextQueued(s); saveTabs() }
+
     // ------------------------------------------------------------------ Eigene Nachricht bearbeiten & neu senden
 
     /**
@@ -2281,7 +2895,8 @@ class Claudia(
      */
     fun beginEdit(seq: Long): String? {
         val tab = _active.value
-        if (tab.busy.value) return null
+        // an den Raum Gesendetes lässt sich nicht nachträglich ersetzen
+        if (tab.busy.value || tab.channel != null) return null
         val e = tab.history.events.value.firstOrNull { it.seq == seq && it.kind == HistoryEvent.Kind.PROMPT && it.seq >= tab.chatFrom.value } ?: return null
         tab.editingSeq.value = seq
         return e.text.lineSequence().filterNot { it.startsWith("📎 ") }.joinToString("\n").trim()
@@ -2377,7 +2992,7 @@ class Claudia(
         j.cancel()
         s.history.add(HistoryEvent.Kind.SYSTEM, tr("Abgebrochen."))
         s.runResult?.invoke(null, reason)
-        finishRun(s)
+        finishRun(s, ok = false)
         // 3. Hinweis, falls ein Anbieter-Aufruf selbst darauf nicht reagiert (der nächste Auftrag wartet höchstens STOP_GRACE_MS)
         scope.launch {
             if (kotlinx.coroutines.withTimeoutOrNull(STOP_GRACE_MS) { j.join() } == null)
@@ -2385,15 +3000,20 @@ class Claudia(
         }
     }
 
-    private fun finishRun(s: ChatSession) {
+    /** [ok] = regulär beendet; nach Stopp oder Fehler wird die Warteschlange angehalten statt abgearbeitet. */
+    @Synchronized private fun finishRun(s: ChatSession, ok: Boolean) {
+        if (!ok && s.queue.value.isNotEmpty()) s.queuePaused.value = true
         s.runningDelegated = false; s.busy.value = false
+        flushInbound(s)
         // im Hintergrund fertig geworden → Tab zeigt „neu fertig“, bis er angesehen wird
         if (_active.value !== s && _sessions.value.any { it === s }) s.unseen.value = true
+        // eingereihte Aufträge zuerst (synchron, damit nichts dazwischenrutscht); Folgeaufträge danach
+        startNextQueued(s)
         saveTabs()
         scope.launch(CURRENT_SESSION.asContextElement(s)) {
             if (_active.value === s) runCatching { refreshWorkspace() }
             // Hintergrund-Tab (v0.9.37): ohne weitere Folgeaufträge ist er fertig → Ergebnis sichern
-            s.followUps.poll()?.let { send(it, session = s) } ?: run { if (!s.busy.value) finalizeBackground(s) }
+            if (!s.busy.value) s.followUps.poll()?.let { send(it, session = s) } ?: settleBackground(s)
         }
     }
 
@@ -2431,6 +3051,7 @@ class Claudia(
 
     /** Noch nicht archivierten Teil eines Tab-Gesprächs ins Archiv; [clear] = Gesprächskontext danach leeren. */
     @Synchronized private fun archiveTab(s: ChatSession, clear: Boolean): File? {
+        if (wiping) return null
         val conv = s.agent.conversation.toList()
         val f = runCatching { archive.save(conv.drop(s.archivedCount.coerceAtMost(conv.size)), s.workspace.value.path) }.getOrNull()
         if (clear) { s.agent.conversation.clear(); s.archivedCount = 0 } else s.archivedCount = conv.size
@@ -2469,8 +3090,14 @@ class Claudia(
         val base = if (toolsOn(s)) basePrompt() else chatPrompt()
         return (if (runningDelegated) delegatedPrompt() + "\n\n" + base else base) +
             roleOf(s).promptHint.let { if (it.isEmpty()) "" else "\n\n$it" } +
+            app.claudia.core.CloneDisplayName.promptHint(displayName).let { if (it.isEmpty()) "" else "\n\n$it" } +
+            (if (channelOf(s) == app.claudia.channel.ChannelType.MESHCORE) "\n\n" + meshcoreHint() else "") +
             s.prefs.value.systemPrompt.let { if (it.isBlank()) "" else "\n\nVorgaben für diesen Tab:\n$it" }
     }
+
+    /** Der vorangestellte Rufname zählt bei MeshCore zur Höchstlänge. */
+    private fun meshcoreHint(): String =
+        MESHCORE_HINT.replace("120", (120 - app.claudia.core.CloneDisplayName.sign(displayName, "").length).toString())
 
     /** Kurzer Prompt für den reinen Chat (Werkzeuge aus, v0.9.38). */
     private fun chatPrompt(): String = listOf(
@@ -2542,7 +3169,7 @@ class Claudia(
             Verbundene MCP-Server: $servers (Werkzeuge über mcp_list_tools / mcp_call).
             Nennt der Nutzer eine MCP-URL (z. B. meshchōsei Android im WLAN, http://<IP>:47913/mcp) samt Token, binde sie direkt mit
             mcp_add_server ein (CLAUDiA fragt den Nutzer selbst) und nutze die Werkzeuge danach über mcp_call.
-            Diese CLAUDiA-Instanz: ${instances.selfId} (MCP-Port ${server.actualPort}).
+            Diese CLAUDiA-Instanz: ${instances.selfId} (${if (server.running) "MCP-Port ${server.actualPort}" else "eigener MCP-Server aus"}).
             Klone / Schwestern (gleichwertige CLAUDiA-Instanzen auf diesem Rechner, im LAN oder remote):
             $sisters
             ${if (peers.peers.value.any { it.ready }) "Größere, unabhängige Teilaufgaben kannst du mit delegate_task an einen freien (ready) Klon übergeben (mehrere Klone parallel: instances) und das Ergebnis mit delegate_result abholen. " + DELEGATION_MERGE_RULES else ""}
@@ -2614,6 +3241,16 @@ class Claudia(
     private fun adminTools(): List<ServedTool> = listOf(
         ServedTool(app.claudia.peer.CloneAdmin.STATUS, "Server-Zustand dieses Klons: Hostname, OS, Uptime, CPU-Last, freier RAM und Speicherplatz, Arbeitsordner, Port, " +
             "Modell, Status und Restlaufzeit des Schlüssels.", JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { cloneStatusJson() },
+        ServedTool(app.claudia.channel.CloneChannelAdmin.GET_STATUS, "Live-Diagnose dieses Klons als JSON: Version, Rufname (displayName), Restlaufzeit (expiresAt), LLM (Modell, Profil, Anbieter-Keys maskiert, " +
+            "einsatzbereit ja/nein samt Grund) und je Nachrichtenkanal enabled, autoReplyWithAi, tokenSaverMode, Ziel (topic/roomId/username), Verbindung (verbunden/Fehler: …), " +
+            "Zähler empfangen/gesendet und die letzten 10 Protokollzeilen – damit sieht man, warum ein Kanal nicht antwortet.",
+            JSONObject().put("type", "object").put("properties", JSONObject()), readOnly = true) { cloneDiagnosisJson() },
+        ServedTool(app.claudia.channel.CloneChannelAdmin.UPDATE_CONFIG, "Ändert Kanal-Einstellungen dieses Klons live, speichert sie und wendet sie sofort an: changes = {\"ntfy.enabled\": true, " +
+            "\"ntfy.autoReplyWithAi\": true, \"ntfy.topic\": \"…\", \"channels.paused\": false, \"clone.displayName\": \"Bunker\"} (auch tokenSaverMode, serverUrl, roomId, allowedSenders, model, profile). " +
+            "Zugangsdaten sind nicht änderbar. test_channel=ntfy sendet eine Testnachricht über den laufenden Kanal.",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("changes", JSONObject().put("type", "object").put("description", "Schlüssel <kanal>.<feld>, channels.paused oder clone.displayName (leer = Klon-Name) → Wert"))
+                .put("test_channel", JSONObject().put("type", "string").put("description", "ntfy, matrix, email, telegram oder meshcore"))), readOnly = false) { a -> updateCloneConfig(a) },
         ServedTool(app.claudia.peer.CloneAdmin.EXEC, "Führt einen Administrationsbefehl (sh -c) auf dem Rechner dieses Klons aus und liefert exitCode, stdout und stderr. " +
             "Auf abgesicherten Klonen mit gültigem Schlüssel direkt erlaubt, sonst nur nach Freigabe durch den Menschen.",
             JSONObject().put("type", "object").put("properties", JSONObject()
@@ -2703,6 +3340,69 @@ class Claudia(
             }
         },
     )
+
+    /** LLM-Bereitschaft für `get_clone_status`; Anbieter nur als „name: aktiv“, nie der Key. */
+    private fun cloneLlmJson(): JSONObject {
+        val m = current().model.value
+        val set = providerStatusJson().getJSONArray("providers").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.optBoolean("set") }
+        val missing = app.claudia.core.CloneHandover.missingKeys(config.all(), config).filter { name ->
+            set.none { it.optString("id").equals(name, true) } && _models.value.firstOrNull { it.provider.name.equals(name, true) }?.cli != true }
+        val problem = when {
+            missing.isNotEmpty() -> "API-Key fehlt: " + missing.joinToString { it.lowercase() }
+            m == null && config.lastModel == null -> "Kein Modell gewählt"
+            m == null -> if (_discovering.value) "Modelle werden noch geladen" else "Modell ${config.lastModel} nicht verfügbar"
+            else -> null
+        }
+        return JSONObject().put("ready", problem == null).putOpt("problem", problem).putOpt("model", m?.id ?: config.lastModel)
+            .putOpt("provider", m?.provider?.name?.lowercase()).put("profile", _agentRole.value.name)
+            .put("providers", JSONArray(set.map { it.optString("id") + ": aktiv" })).put("missingKeys", JSONArray(missing.map { it.lowercase() }))
+    }
+
+    /** `get_clone_status`: echter Live-Zustand – Version, Laufzeit, LLM und alle Nachrichtenkanäle samt Protokoll. */
+    fun cloneDiagnosisJson(now: Long = System.currentTimeMillis()): JSONObject = JSONObject()
+        .put("version", AppVersion.NAME).put("instance_id", instances.selfId).put("secured", lock.active)
+        .put("displayName", displayName).put("cloneName", cloneName ?: JSONObject.NULL)
+        .put("expiresAt", if (lock.expiresAt > 0) Instant.ofEpochMilli(lock.expiresAt).toString() else JSONObject.NULL)
+        .put("remaining", app.claudia.peer.CloneAdmin.remaining(lock.expiresAt, now)?.let { app.claudia.peer.CloneAdmin.duration(it) } ?: "unbegrenzt")
+        .put("llm", cloneLlmJson())
+        .put("channelsPaused", app.claudia.channel.CloneChannelAdmin.paused(config))
+        .put("channels", app.claudia.channel.CloneChannelAdmin.channels(config, channels))
+        .put("generatedAt", Instant.ofEpochMilli(now).toString())
+
+    /** `update_clone_config`: prüfen, speichern, sofort anwenden; optional Testnachricht. Antwort = neuer Kanalzustand. */
+    private fun updateCloneConfig(a: JSONObject): JSONObject {
+        val plan = app.claudia.channel.CloneChannelAdmin.plan(a)
+        if (!adminAllowed(ConfirmRequest(app.claudia.channel.CloneChannelAdmin.UPDATE_CONFIG, tr("Kanal-Einstellungen ändern: {0}", plan.summary()), critical = false)))
+            error("abgelehnt (keine Freigabe)")
+        val out = JSONObject()
+        if (plan.changes.isNotEmpty()) {
+            config.update(plan.changes)
+            history.add(HistoryEvent.Kind.SYSTEM, tr("Fern-Einstellung der Kanäle: {0}", plan.summary()))
+            plan.types.forEach { t -> channels.note(t, "Einstellung geändert: " + plan.changes.filterKeys { it.startsWith(app.claudia.core.CloneHandover.prefix(t)) }
+                .entries.joinToString { it.key.substringAfterLast('.') + "=" + (it.value ?: "–") }) }
+            kotlinx.coroutines.runBlocking {
+                plan.types.forEach { t -> _sessions.value.filter { it.channel == t.name }.forEach(::applyChannelModel) }
+                if (plan.pausedChanged) applyChannels() else plan.types.forEach { applyChannels(it) }
+            }
+            if (plan.pausedChanged && wipePin() != null && app.claudia.channel.CloneChannelAdmin.paused(config))
+                out.put("warning", "Kanäle pausiert – /wipe per Nachricht ist bis zum Fortsetzen nicht erreichbar")
+        }
+        plan.test?.let { t ->
+            val sent = kotlinx.coroutines.runBlocking {
+                channels.send(t, app.claudia.channel.OutgoingMessage((if (displayName == app.claudia.core.CloneDisplayName.MAIN) displayName else "$displayName:") + " Testnachricht von ${instances.selfId} · ${Instant.now().toString().substringBefore('.')}Z"))
+            }
+            out.put("test", JSONObject().put("channel", t.name.lowercase()).put("ok", sent.isSuccess).putOpt("error", sent.exceptionOrNull()?.message))
+        }
+        return out.put("ok", true).put("displayName", displayName).put("channelsPaused", app.claudia.channel.CloneChannelAdmin.paused(config))
+            .put("channels", app.claudia.channel.CloneChannelAdmin.channels(config, channels))
+    }
+
+    /** Rufname auf dem Klon geändert: auch in den Bau-Angaben merken, sonst käme beim Bearbeiten oder Neustart der alte zurück. */
+    fun cloneRenamed(url: String, name: String) {
+        val c = secureClones.list.value.firstOrNull { it.url == url } ?: return
+        val spec = c.spec ?: return
+        secureClones.add(c.copy(spec = spec.copy(handover = spec.handover.copy(displayName = if (name == c.name) "" else name))))
+    }
 
     /** Antwort von `clone_status`. */
     fun cloneStatusJson(now: Long = System.currentTimeMillis()): JSONObject = app.claudia.peer.CloneAdmin.systemInfo(ws())
@@ -3139,6 +3839,9 @@ const val TUNNELS_CHILDREN_ONLY = "claudia.tunnels.childrenOnly"
 
 /** Schlüssel in `config.properties`: `false` = Werkzeuge global aus (v0.9.38). */
 const val TOOLS_KEY = "tools_enabled"
+/** Zusatz zum System-Prompt für Antworten über MeshCore. */
+const val MESHCORE_HINT = "MESHCORE: Deine Antwort geht über ein schmales Funknetz. Antworte extrem knapp in HÖCHSTENS 120 Zeichen, " +
+    "eine Zeile, ohne Anrede, Markdown oder Aufzählungen. Längeres wird abgeschnitten."
 
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost" || host == "::1"
 
@@ -3156,7 +3859,7 @@ const val SCHEDULE_LIST = "clone_list_schedules"
 const val SCHEDULE_SAVE = "clone_save_schedule"
 const val SCHEDULE_DELETE = "clone_delete_schedule"
 
-val HEADLESS_ADMIN_TOOLS = setOf("clone_services", "clone_logs", "clone_read_file", "clone_set_model", SCHEDULE_SAVE, SCHEDULE_DELETE,
+val HEADLESS_ADMIN_TOOLS = setOf(app.claudia.channel.CloneChannelAdmin.UPDATE_CONFIG, "clone_services", "clone_logs", "clone_read_file", "clone_set_model", SCHEDULE_SAVE, SCHEDULE_DELETE,
     app.claudia.peer.CloneTasks.ADD, app.claudia.peer.CloneTasks.UPDATE, app.claudia.peer.CloneTasks.REMOVE,
     app.claudia.peer.CloneAdmin.SET_PROVIDER_KEY, app.claudia.peer.CloneAdmin.DELETE_PROVIDER_KEY)
 

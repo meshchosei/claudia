@@ -130,22 +130,29 @@ internal fun CloneCheckButton(onClick: () -> Unit) {
 
 // ------------------------------------------------------------------ Arbeitsprofile
 
-/** Globaler Schalter „Werkzeuge: An / Aus“ (v0.9.38). */
-const val TOOLS_SWITCH = "Werkzeuge: "
+/** Bezeichnung des Sparmodus-Schalters (Einstellungen und Tab-Preferences). */
+const val TOKEN_SAVER_LABEL = "Token-Sparmodus (ohne Werkzeuge)"
+/** Globaler Sparmodus-Schalter unter den Modell-Einstellungen. */
+const val TOKEN_SAVER_GLOBAL = "Token-Sparmodus global"
+
+/** Standardvorgabe für alle Tabs; gespeichert wird weiterhin „Werkzeuge an/aus“ ([Claudia.setToolsEnabled]). */
+@Composable
+fun TokenSaverCard(app: Claudia) {
+    val b = LocalBauhaus.current
+    val tools by app.toolsEnabled.collectAsState()
+    Card("CHAT", b.blue) {
+        CheckRow(tr(TOKEN_SAVER_LABEL), TOKEN_SAVER_GLOBAL, tr("Standard für alle Tabs, spart ~6.000–8.000 Input-Tokens je Anfrage"), !tools) {
+            app.setToolsEnabled(!app.toolsEnabled.value)
+        }
+        Text(tr("Das Profil „Vorsichtiger Prüfer“ arbeitet automatisch ohne Werkzeuge."), fontSize = 12.sp, color = b.muted)
+    }
+}
 
 @Composable
 fun AgentProfilesPanel(app: Claudia) {
     val b = LocalBauhaus.current
     val active by app.agentRole.collectAsState()
-    val tools by app.toolsEnabled.collectAsState()
     SectionBlock("ARBEITSPROFILE", b.blue) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Werkzeuge"), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            PrefChoice(listOf(true to tr("An"), false to tr("Aus")), tools, { TOOLS_SWITCH + if (it) "an" else "aus" }) { app.setToolsEnabled(it) }
-        }
-        Text(tr("Aus = reiner Chat: Das Werkzeug-Schema wird nicht an das Modell gesendet (spart Tokens)."), fontSize = 12.sp, color = b.muted)
-        Spacer(Modifier.height(8.dp))
         Text(tr("Das Profil legt fest, welche freigabepflichtigen Werkzeuge überhaupt nachfragen dürfen. Lesende Werkzeuge laufen immer."),
             fontSize = 12.sp, color = b.muted)
         Spacer(Modifier.height(6.dp))

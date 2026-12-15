@@ -28,7 +28,9 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
                         * Paket mit selbststartendem install-service.sh (ab v0.9.18: `enable --now`, Health-Check, `--local-port`/
                         * `--tunnel-target`). Ältere Einträge (Feld fehlt in der JSON) bekommen weiter den alten Dienst-Befehl.
                         */
-                       val selfStart: Boolean = true) {
+                       val selfStart: Boolean = true,
+                       /** Wie der Klon gebaut wurde (Zeitlimit, .deb, Kanäle, Wipe-Regeln) – zum späteren Bearbeiten und Neu-Exportieren. */
+                       val spec: CloneSpec? = null) {
     val pkg: String get() = "claudia-clone-$name"
     val url: String get() = RemoteInstance(host, localPort, secret).url
     fun expired(now: Long = System.currentTimeMillis()) = expiresAt > 0 && now > expiresAt
@@ -69,6 +71,7 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
     fun toJson(): JSONObject = JSONObject().put("name", name).put("secret", secret).put("expires_at", expiresAt).put("arch", arch)
         .put("local_port", localPort).put("remote_port", remotePort).put("packages", JSONArray(packages)).put("created_ms", createdMs).put("host", host).put("local", local)
         .put("tunnel_target", tunnelTarget).put("ssh_port", sshPort).put("self_start", selfStart)
+        .apply { spec?.let { put("spec", it.toJson()) } }
 
     companion object {
         fun parse(o: JSONObject): SecureClone? = runCatching {
@@ -76,8 +79,21 @@ data class SecureClone(val name: String, val secret: String, val expiresAt: Long
                 o.optInt("remote_port", 47920), o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                 o.optLong("created_ms"), o.optString("host").ifBlank { "127.0.0.1" }, o.optBoolean("local"),
                 o.optString("tunnel_target").let { CloneBuild.sshTarget(it) ?: "" }, o.optInt("ssh_port").takeIf { it in 1..65535 } ?: 0,
-                o.optBoolean("self_start", false))
+                o.optBoolean("self_start", false), o.optJSONObject("spec")?.let(CloneSpec::fromJson))
         }.getOrNull()
+    }
+}
+
+/** Bau-Einstellungen eines Klons, damit er später wieder geöffnet, geändert und neu exportiert werden kann. */
+data class CloneSpec(val expiry: CloneBuild.Expiry = CloneBuild.Expiry.NEVER, val deb: Boolean = false,
+                     val handover: app.claudia.core.CloneHandover = app.claudia.core.CloneHandover(),
+                     /** Kanäle des Klons pausiert: Klon läuft, aber alle Nachrichtenkanäle sind abgeschaltet. */
+                     val paused: Boolean = false) {
+    fun toJson(): JSONObject = JSONObject().put("expiry", expiry.name).put("deb", deb).put("handover", handover.toJson()).put("paused", paused)
+
+    companion object {
+        fun fromJson(o: JSONObject) = CloneSpec(CloneBuild.Expiry.entries.firstOrNull { it.name == o.optString("expiry") } ?: CloneBuild.Expiry.NEVER,
+            o.optBoolean("deb"), app.claudia.core.CloneHandover.fromJson(o.optJSONObject("handover")), o.optBoolean("paused"))
     }
 }
 

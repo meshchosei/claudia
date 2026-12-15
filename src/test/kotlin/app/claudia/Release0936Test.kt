@@ -93,11 +93,11 @@ class Release0936Test {
     }
 
     @Test fun versionIs0936() {
-        assertEquals("1.1.1", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.1\""))
-        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.1"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.1.1_amd64.deb"))
+        assertEquals("1.5.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.0\""))
+        assertEquals("# CLAUDiA v1.5.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_1.5.0_amd64.deb"))
         assertTrue(File("src/main/kotlin/app/claudia/llm/TokenTracker.kt").isFile)
         assertTrue(File("src/main/kotlin/app/claudia/ui/TokenAndTabPanels.kt").isFile)
     }
@@ -107,8 +107,8 @@ class Release0936Test {
     @Test fun usageIsNormalizedAcrossBackends() {
         // OpenAI-kompatibel (OpenAI, OpenRouter, Ollama, Lemonade, FreeLLMAPI, Kilo …)
         assertEquals(TokenUsage(120, 30), Tokens.parse(JSONObject("""{"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150}}""")))
-        // Anthropic-Format: Cache-Tokens zählen zur Eingabe
-        assertEquals(TokenUsage(10 + 500 + 2000, 77), Tokens.parse(JSONObject(
+        // Anthropic-Format: Cache-Tokens werden getrennt erfasst (v1.5.0)
+        assertEquals(TokenUsage(10, 77, cacheRead = 2000, cacheWrite = 500), Tokens.parse(JSONObject(
             """{"usage":{"input_tokens":10,"cache_creation_input_tokens":500,"cache_read_input_tokens":2000,"output_tokens":77}}""")))
         // Gemini: usageMetadata inkl. Denk-Tokens
         assertEquals(TokenUsage(40, 25), Tokens.parse(JSONObject("""{"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":20,"thoughtsTokenCount":5}}""")))
@@ -123,7 +123,7 @@ class Release0936Test {
             """{"type":"system","subtype":"init","model":"sonnet"}""",
             """{"type":"assistant","message":{"content":[{"type":"text","text":"x"}],"usage":{"input_tokens":3,"output_tokens":4}}}""",
             """{"type":"result","result":"fertig","usage":{"input_tokens":5,"cache_read_input_tokens":100,"output_tokens":9}}""").joinToString("\n")
-        assertEquals(TokenUsage(105, 9), CliBackends.streamUsage(stream))
+        assertEquals(TokenUsage(5, 9, cacheRead = 100), CliBackends.streamUsage(stream))
         // ohne result-usage: Summe der Assistenten-Nachrichten; reiner Text → null (Schätzung)
         assertEquals(TokenUsage(3, 4), CliBackends.streamUsage(stream.lines().take(2).joinToString("\n")))
         assertNull(CliBackends.streamUsage("nur text"))
@@ -164,7 +164,7 @@ class Release0936Test {
         assertTrue(Tokens.crossed(90, 110, 100)); assertFalse(Tokens.crossed(110, 130, 100)); assertFalse(Tokens.crossed(10, 20, null))
         val tip = tabTokenTip("meshchosei", TokenCount(10_000, 2_437, 3, 1), 50_000)
         assertTrue(tip, tip.startsWith("meshchosei\n"))
-        assertTrue(tip, tip.contains("10.000 Eingabe / 2.437 Ausgabe / 12.437 gesamt"))
+        assertTrue(tip, tip.contains("10.000 Neu-Input / 0 Cache-Read / 2.437 Output / 12.437 gesamt"))
         assertTrue(tip, tip.contains("Warnlimit: 50.000 Tokens"))
         assertTrue(tip, tip.contains("1 von 3 Antworten geschätzt"))
     }

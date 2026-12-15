@@ -17,6 +17,14 @@ interface Http {
     fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 2500): HttpResult?
     fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000): HttpResult?
 
+    /** PUT (z. B. Matrix-Nachrichten); Standard = nicht unterstützt. */
+    fun put(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 15_000): HttpResult? = null
+
+    /** GET, der beim Abbruch der Coroutine sofort endet (Long-Polling); Standard wie [postAbortable]. */
+    suspend fun getAbortable(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 60_000): HttpResult? =
+        kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { get(url, headers, timeoutMs) }
+            .also { currentCoroutineContext().ensureActive() }
+
     /**
      * POST, der beim Abbruch der Coroutine (Abbrechen/Esc) **sofort** endet: Standard = blockierender [post] auf einem
      * IO-Thread, der per Interrupt abgebrochen wird; [JdkHttp] bricht die Verbindung selbst ab (`future.cancel(true)`).
@@ -51,6 +59,13 @@ class JdkHttp(followRedirects: Boolean = true) : Http {
     /** Asynchron senden; Abbruch der Coroutine → `cancel(true)` auf dem Future = Verbindung sofort abbrechen. */
     override suspend fun postAbortable(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? {
         val req = request(HttpRequest.newBuilder(URI(url)).POST(HttpRequest.BodyPublishers.ofString(body)), mapOf("Content-Type" to "application/json") + headers, timeoutMs)
+        return abortable(req)
+    }
+
+    override suspend fun getAbortable(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? =
+        abortable(request(HttpRequest.newBuilder(URI(url)).GET(), headers, timeoutMs))
+
+    private suspend fun abortable(req: HttpRequest): HttpResult? {
         val f = client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
         return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { if (f.cancel(true)) HttpAborts.count.incrementAndGet() }
@@ -59,6 +74,9 @@ class JdkHttp(followRedirects: Boolean = true) : Http {
     }
 
     override fun get(url: String, headers: Map<String, String>, timeoutMs: Long) = send(HttpRequest.newBuilder(URI(url)).GET(), headers, timeoutMs)
+
+    override fun put(url: String, body: String, headers: Map<String, String>, timeoutMs: Long) =
+        send(HttpRequest.newBuilder(URI(url)).PUT(HttpRequest.BodyPublishers.ofString(body)), mapOf("Content-Type" to "application/json") + headers, timeoutMs)
 
     override fun post(url: String, body: String, headers: Map<String, String>, timeoutMs: Long) =
         send(HttpRequest.newBuilder(URI(url)).POST(HttpRequest.BodyPublishers.ofString(body)), mapOf("Content-Type" to "application/json") + headers, timeoutMs)
@@ -77,6 +95,12 @@ object Redact {
         Regex("""(?i)(basic\s+)[A-Za-z0-9+/=]{12,}"""),
         // Keys in URL-Parametern (?key=…, &access_token=…)
         Regex("""(?i)([?&](?:key|token|api_key|apikey|access_token|auth)=)[^&\s"']{8,}"""),
+        // Telegram-Bot-Token (`123456789:AA…`)
+        Regex("""\b(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}"""),
+        // ntfy-Access-Token
+        Regex("""\btk_[A-Za-z0-9]{20,}"""),
+        // Matrix-Access-Token (Synapse/Tuwunel: syt_…, Matrix Authentication Service: mct_/mat_…)
+        Regex("""\b(?:syt|mct|mat)_[A-Za-z0-9_=-]{20,}"""),
         // private Schlüssel (PEM)
         Regex("""-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"""),
     )

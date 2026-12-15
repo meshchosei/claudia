@@ -38,12 +38,13 @@ class McpRegistry(private val http: Http, private val config: Config) {
         config[DEFAULTS_FLAG] = "true"
     }
 
-    enum class Status { CONNECTED, NEEDS_TOKEN, OFFLINE }
+    /** DISABLED = vom Nutzer pausiert, CHECKING = gerade wieder eingeschaltet, Prüfung läuft. */
+    enum class Status { CONNECTED, NEEDS_TOKEN, OFFLINE, DISABLED, CHECKING }
     data class Server(val name: String, val url: String, val status: Status, val tools: List<McpClient.RemoteTool> = emptyList(), val note: String? = null)
 
     private val _servers = MutableStateFlow<List<Server>>(emptyList())
     val servers: StateFlow<List<Server>> = _servers
-    private val clients = mutableMapOf<String, McpClient>()
+    private val clients = java.util.concurrent.ConcurrentHashMap<String, McpClient>()
 
     fun client(name: String): McpClient? = clients[name]
 
@@ -53,6 +54,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
 
     /** Werkzeug aufrufen → (Text, Fehler?). */
     suspend fun call(server: String, tool: String, args: JSONObject): Pair<String, Boolean> {
+        if (!config.serverEnabled(server)) return disabledText(server) to true
         val c = clients[server] ?: return "Unbekannter MCP-Server „$server“" to true
         // per Interrupt abbrechbar (Abbrechen/Esc): der blockierende HTTP-Aufruf endet sofort
         return kotlinx.coroutines.runInterruptible(Dispatchers.IO) { try { c.callTool(tool, args) } catch (e: Exception) { (e.message ?: "Fehler") to true } }
@@ -61,21 +63,46 @@ class McpRegistry(private val http: Http, private val config: Config) {
 
     private fun candidates(): List<Pair<String, String>> = config.externalServers().map { (n, v) -> n to v.first }
 
-    /** Alle Kandidaten prüfen (initialize + tools/list). */
+    /** Alle Kandidaten prüfen (initialize + tools/list); pausierte werden nicht angesprochen. */
     suspend fun refresh(): List<Server> = withContext(Dispatchers.IO) {
-        val list = candidates().map { (name, url) ->
-            val c = McpClient(http, name, url) { config.serverToken(name) }
-            clients[name] = c
-            try {
-                val tools = c.listTools()
-                Server(name, url, Status.CONNECTED, tools, c.serverName)
-            } catch (e: McpClient.McpError) {
-                Server(name, url, if (e.unauthorized) Status.NEEDS_TOKEN else Status.OFFLINE, note = e.message)
-            }
-        }
-        _servers.value = list
-        list
+        val list = candidates().map { (name, url) -> if (config.serverEnabled(name)) connect(name, url) else paused(name, url) }
+        // während der Prüfung pausiert → nicht wieder als verbunden eintragen
+        val result = list.map { if (config.serverEnabled(it.name)) it else paused(it.name, it.url) }
+        _servers.value = result
+        result
     }
+
+    private fun connect(name: String, url: String): Server {
+        val c = McpClient(http, name, url) { config.serverToken(name) }
+        clients[name] = c
+        return try {
+            val tools = c.listTools()
+            Server(name, url, Status.CONNECTED, tools, c.serverName)
+        } catch (e: McpClient.McpError) {
+            Server(name, url, if (e.unauthorized) Status.NEEDS_TOKEN else Status.OFFLINE, note = e.message)
+        }
+    }
+
+    private fun paused(name: String, url: String): Server { clients.remove(name); return Server(name, url, Status.DISABLED) }
+
+    private fun replace(s: Server) { _servers.value = _servers.value.map { if (it.name == s.name) s else it } }
+
+    /** Server pausieren bzw. wieder einschalten (URL und Token bleiben). Beim Einschalten folgt [check]. */
+    fun setEnabled(name: String, on: Boolean) {
+        val url = config.serverUrl(name) ?: return
+        config.setServerEnabled(name, on)
+        replace(if (on) Server(name, url, Status.CHECKING) else paused(name, url))
+    }
+
+    /** Nur diesen Server prüfen. */
+    suspend fun check(name: String) = withContext(Dispatchers.IO) {
+        val url = config.serverUrl(name) ?: return@withContext
+        if (!config.serverEnabled(name)) return@withContext
+        val s = connect(name, url)
+        replace(if (config.serverEnabled(name)) s else paused(name, url))
+    }
+
+    private fun disabledText(name: String) = "MCP-Server „$name“ ist deaktiviert (Einstellungen → MCP & Vernetzung)."
 
     fun setToken(name: String, token: String) { config.setServerToken(name, token.trim()) }
 
@@ -111,6 +138,8 @@ class McpRegistry(private val http: Http, private val config: Config) {
         val probe = probe(name, url, token)
         if (requireConnection && probe.status != Status.CONNECTED) return probe
         config.setServer(name, url.trim(), token)
+        // Einbinden durch das Modell-Werkzeug (nach Bestätigung) schaltet einen pausierten Eintrag wieder ein
+        if (requireConnection) config.setServerEnabled(name, true)
         return refresh().firstOrNull { it.name == name } ?: probe
     }
 
@@ -158,7 +187,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
         override fun confirmation(args: JSONObject): ConfirmRequest? {
             val sv = _servers.value.firstOrNull { it.name == args.optString("server") }
             val t = sv?.tools?.firstOrNull { it.name == args.optString("tool") }
-            return if (t?.readOnly == true) null
+            return if (t?.readOnly == true || !config.serverEnabled(args.optString("server"))) null
             // schreibende Hardware-/Geräte-Werkzeuge (set_…, send_…, flash_firmware …): immer einzeln bestätigen
             else if (app.claudia.tools.AutoAllow.hardwareTool(args.optString("tool"))) ConfirmRequest(name,
                 tr("MCP-Werkzeug aufrufen: {0} → {1}", args.optString("server"), args.optString("tool")),
@@ -167,6 +196,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
                 (args.optJSONObject("arguments") ?: JSONObject()).toString(2), grants = setOf("mcp_call:${args.optString("server")}/${args.optString("tool")}"))
         }
         override suspend fun run(args: JSONObject): ToolOutput = withContext(Dispatchers.IO) {
+            if (!config.serverEnabled(args.getString("server"))) return@withContext ToolOutput(disabledText(args.getString("server")), isError = true)
             val c = clients[args.getString("server")] ?: return@withContext ToolOutput("Unbekannter MCP-Server „${args.getString("server")}“", isError = true)
             try {
                 val (text, err) = c.callTool(args.getString("tool"), args.optJSONObject("arguments") ?: JSONObject())
@@ -211,6 +241,7 @@ class McpRegistry(private val http: Http, private val config: Config) {
                 Status.CONNECTED -> ToolOutput(clip("MCP-Server „$n“ ($u) eingebunden und gespeichert – ${s.tools.size} Werkzeuge" +
                     (s.note?.let { " (Server: $it)" } ?: "") + ". Aufruf mit mcp_call(server=\"$n\", tool=…):" +
                     s.tools.joinToString("") { "\n- ${it.name}${if (it.readOnly) " [lesend]" else " [schreibend]"}: ${it.description.take(160)}" }))
+                Status.DISABLED, Status.CHECKING -> ToolOutput(disabledText(n), isError = true)
                 Status.NEEDS_TOKEN -> ToolOutput("Nicht gespeichert: „$n“ verlangt ein (anderes) Token – ${s.note ?: "Zugriff verweigert"}.", isError = true)
                 Status.OFFLINE -> ToolOutput("Nicht gespeichert: „$n“ ist unter $u nicht erreichbar – ${s.note ?: "keine Antwort"}.", isError = true)
             }

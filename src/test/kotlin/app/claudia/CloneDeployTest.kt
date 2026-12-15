@@ -81,7 +81,7 @@ class CloneDeployTest {
     }
 
     @Test fun sshTargetIsValidatedAgainstOptionInjection() {
-        listOf("root@server", "server", "andreas@192.168.178.100", "hetzner-1", "u@[::1]".takeIf { false } ?: "u@host.example.org")
+        listOf("root@server", "server", "ich@192.168.178.100", "hetzner-1", "u@[::1]".takeIf { false } ?: "u@host.example.org")
             .forEach { assertEquals(it, CloneBuild.sshTarget(it)) }
         listOf("-oProxyCommand=touch /tmp/x", "root@server; rm -rf /", "a b", "", "root@-x", "\$(id)@h", "@host").forEach { assertNull(it, CloneBuild.sshTarget(it)) }
     }

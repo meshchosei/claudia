@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudia.Claudia
+import app.claudia.channel.CloneChannelAdmin
+import app.claudia.core.CloneDisplayName
 import app.claudia.i18n.tr
 import app.claudia.llm.LlmModel
 import app.claudia.peer.CloneAdmin
@@ -64,9 +66,17 @@ const val CONTROL_REVOKE = "Sofort widerrufen & beenden"
 const val TERMINAL_TOGGLE = "Experten-Terminal"
 const val TERMINAL_INPUT = "Terminal-Befehl"
 const val TERMINAL_RUN = "Terminal ausführen"
+const val DIAG_REFRESH = "Klon-Diagnose aktualisieren"
+const val DIAG_PAUSE = "Kanäle pausieren oder fortsetzen"
+const val DIAG_LLM = "Klon-LLM-Status"
+const val DIAG_CHANNEL = "Klon-Kanal: "
+const val DIAG_AUTO_REPLY = "Klon-KI-Antwort umschalten: "
+const val DIAG_TEST = "Klon-Testnachricht: "
+const val DIAG_NAME_APPLY = "Rufname übernehmen"
+const val DIAG_MESSAGE = "Klon-Diagnose-Meldung"
 
-/** Die vier Bereiche des Admin-Overlays. */
-enum class AdminTab(val label: String) { SYSTEM("System & Ressourcen"), SERVICES("Dienste & Prozesse"), LOGS("Logs & Remote-Dateien"), CONTROL("Klon-Steuerung") }
+/** Die fünf Bereiche des Admin-Overlays. */
+enum class AdminTab(val label: String) { SYSTEM("System & Ressourcen"), SERVICES("Dienste & Prozesse"), LOGS("Logs & Remote-Dateien"), CONTROL("Klon-Steuerung"), CHANNELS("Kanäle & Diagnose") }
 
 /** Rückfrage vor einer folgenreichen Aktion (Dienst stoppen, Neustart, Widerruf). */
 private data class Pending(val title: String, val text: String, val label: String, val danger: Boolean, val run: () -> Unit)
@@ -145,6 +155,7 @@ fun CloneAdminLayer(app: Claudia, target: Claudia.AdminTarget, modifier: Modifie
                     AdminTab.SERVICES -> ServicesTab(app, peer!!, confirm)
                     AdminTab.LOGS -> LogsTab(app, peer!!)
                     AdminTab.CONTROL -> ControlTab(app, target, peer, confirm)
+                    AdminTab.CHANNELS -> ChannelsTab(app, peer!!)
                 }
             }
             androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(scroll),
@@ -227,6 +238,134 @@ private fun SystemTab(app: Claudia, p: Peer) {
                 Text("%-6s %-22s %s".format(o.optInt("port"), o.optString("local"), o.optString("process", "")), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
         }
+    }
+}
+
+/**
+ * Tab 5: Kanäle & Diagnose – echter Live-Zustand des Klons (`get_clone_status`): LLM/API-Key, Kanäle mit Ziel, KI-Antwort und
+ * Verbindung, Zähler und Protokoll; dazu Pausieren/Fortsetzen, KI-Antwort An/Aus und Testnachricht (`update_clone_config`).
+ */
+@Composable
+private fun ChannelsTab(app: Claudia, p: Peer) {
+    val b = LocalBauhaus.current
+    val scope = rememberCoroutineScope()
+    var data by remember(p.id) { mutableStateOf<JSONObject?>(null) }
+    var msg by remember(p.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(p.id, reload) {
+        runCatching { app.cloneCall(p.id, CloneChannelAdmin.GET_STATUS) }
+            .onSuccess { data = it }.onFailure { msg = ("✕ " + (it.message ?: "")) to false }
+    }
+    /** Änderung oder Test auf dem Klon auslösen und danach neu laden. */
+    fun send(args: JSONObject, done: (JSONObject) -> Pair<String, Boolean>) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            msg = runCatching { app.cloneCall(p.id, CloneChannelAdmin.UPDATE_CONFIG, args, timeoutMs = 90_000) }
+                .fold({ r -> done(r) }, { ("✕ " + (it.message ?: "")) to false })
+            busy = false
+            reload++
+        }
+    }
+    val d = data
+    val paused = d?.optBoolean("channelsPaused") == true
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowButton(tr("Aktualisieren"), DIAG_REFRESH) { reload++ }
+        if (d != null) RowButton(tr(if (paused) "Kanäle fortsetzen" else "Kanäle pausieren"), DIAG_PAUSE, color = if (paused) b.green else b.yellow, enabled = !busy) {
+            send(JSONObject().put("changes", JSONObject().put(CloneChannelAdmin.PAUSED_KEY, !paused))) {
+                tr(if (paused) "✓ Kanäle laufen wieder" else "✓ Kanäle pausiert") to true
+            }
+        }
+    }
+    msg?.let { (t, ok) -> Text(t, fontSize = 12.sp, color = if (ok) b.green else b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = DIAG_MESSAGE }) }
+    if (d == null) { if (msg == null) Text(tr("Lade …"), fontSize = 12.sp, color = b.muted); return }
+
+    val llm = d.optJSONObject("llm") ?: JSONObject()
+    val ready = llm.optBoolean("ready")
+    AdminBlock(tr("LLM / API-KEY"), if (ready) b.green else b.red) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = DIAG_LLM + (if (ready) "bereit" else "nicht bereit") }) {
+            Box(Modifier.size(12.dp).border(1.dp, b.line).background(if (ready) b.green else b.red)); Spacer(Modifier.width(8.dp))
+            Text(if (ready) tr("bereit") else tr("nicht bereit") + (llm.optString("problem").takeIf { it.isNotBlank() }?.let { " – " + tr(it) } ?: ""),
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (ready) b.green else b.red)
+        }
+        KeyValue(tr("Modell"), llm.optString("model").ifBlank { "–" })
+        KeyValue(tr("Arbeitsprofil"), llm.optString("profile").ifBlank { "–" })
+        val providers = llm.optJSONArray("providers")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        KeyValue(tr("API-Keys"), providers.joinToString(" · ").ifBlank { tr("keine") })
+    }
+    AdminBlock(tr("KLON"), b.blue) {
+        KeyValue(tr("Version"), d.optString("version"))
+        if (d.has("displayName")) KeyValue(tr("Rufname"), d.optString("displayName"))
+        KeyValue(tr("Ablaufzeit"), if (d.isNull("expiresAt")) tr("unbegrenzt") else d.optString("expiresAt") + " · " + tr("noch {0}", d.optString("remaining")))
+        // ältere Klone kennen den Rufnamen noch nicht
+        if (d.has("displayName")) {
+            val secure by app.secureClones.list.collectAsState()
+            val current = d.optString("displayName")
+            val cloneName = secure.firstOrNull { it.url == p.url }?.name ?: d.optString("cloneName").takeIf { !d.isNull("cloneName") && it.isNotBlank() } ?: p.id
+            var choice by remember(p.id, current) { mutableStateOf(CloneDisplayName.choiceOf(current, cloneName)) }
+            var custom by remember(p.id, current) { mutableStateOf(if (choice == CloneDisplayName.Choice.CUSTOM) current else "") }
+            val wanted = CloneDisplayName.resolve(instanceName(choice, custom), cloneName)
+            Spacer(Modifier.height(8.dp))
+            InstanceNamePicker(choice, custom, cloneName, { choice = it }, { custom = it })
+            Spacer(Modifier.height(4.dp))
+            RowButton(tr("Übernehmen"), DIAG_NAME_APPLY, enabled = !busy && wanted != current && instanceNameProblem(choice, custom) == null) {
+                send(JSONObject().put("changes", JSONObject().put(CloneDisplayName.KEY, wanted))) { r ->
+                    app.cloneRenamed(p.url, wanted)
+                    tr("✓ Rufname: {0}", r.optString("displayName", wanted)) to true
+                }
+            }
+        }
+    }
+    val channels = d.optJSONObject("channels") ?: JSONObject()
+    val types = channels.keys().asSequence().toList()
+    AdminBlock(tr("NACHRICHTENKANÄLE"), b.yellow) {
+        val active = types.filter { channels.getJSONObject(it).optBoolean("enabled") }
+        if (active.isEmpty()) Text(tr("Keine Kanäle eingeschaltet."), fontSize = 12.sp, color = b.muted)
+        active.forEach { name ->
+            val c = channels.getJSONObject(name)
+            val state = c.optString("state")
+            val color = when (state) { "connected" -> b.green; "error" -> b.red; "connecting", "paused" -> b.yellow; else -> b.muted }
+            val detail = c.optString("connection").removePrefix("Fehler: ")
+            val stateText = when (state) {
+                "connected" -> tr("Verbunden"); "connecting" -> tr("Verbinde …"); "paused" -> tr("Pausiert"); "disconnected" -> tr("Getrennt")
+                "stopped" -> tr("Nicht gestartet"); "error" -> tr("Fehler") + ": " + detail; else -> tr("Aus")
+            }
+            val target = listOf("topic" to "Thema", "roomId" to "Raum", "username" to "Benutzer", "target" to "Ziel").firstNotNullOfOrNull { (k, l) ->
+                c.optString(k).takeIf { it.isNotBlank() }?.let { tr(l) + ": " + it }
+            }
+            val auto = c.optBoolean("autoReplyWithAi")
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = DIAG_CHANNEL + name + " " + state }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(12.dp).border(1.dp, b.line).background(color)); Spacer(Modifier.width(8.dp))
+                    Text(listOfNotNull(name, target, tr(if (auto) "KI-Antwort AN" else "KI-Antwort AUS"), stateText).joinToString(" · "),
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                }
+                Text(tr("empfangen {0} · gesendet {1} · Fehler {2}", c.optInt("received"), c.optInt("sent"), c.optInt("failed")) +
+                    " · " + tr(if (c.optBoolean("tokenSaverMode")) "Token-Sparmodus AN" else "Token-Sparmodus AUS"), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 20.dp))
+                Row(Modifier.padding(start = 20.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RowButton(tr(if (auto) "KI-Antwort ausschalten" else "KI-Antwort einschalten"), DIAG_AUTO_REPLY + name, enabled = !busy) {
+                        send(JSONObject().put("changes", JSONObject().put("$name.autoReplyWithAi", !auto))) {
+                            tr(if (auto) "✓ {0}: KI-Antwort aus" else "✓ {0}: KI-Antwort an", name) to true
+                        }
+                    }
+                    RowButton(tr("Testnachricht"), DIAG_TEST + name, enabled = !busy && state == "connected") {
+                        send(JSONObject().put("test_channel", name)) { r ->
+                            val t = r.optJSONObject("test")
+                            if (t?.optBoolean("ok") == true) tr("✓ Testnachricht über {0} gesendet", name) to true
+                            else tr("✕ Testnachricht über {0} fehlgeschlagen: {1}", name, t?.optString("error").orEmpty()) to false
+                        }
+                    }
+                }
+                val log = c.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                Column(Modifier.padding(start = 20.dp, top = 6.dp).fillMaxWidth().border(1.dp, b.muted).padding(6.dp)) {
+                    if (log.isEmpty()) Text(tr("Noch keine Ereignisse."), fontSize = 11.sp, color = b.muted)
+                    log.forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
+                }
+            }
+        }
+        val off = types.filterNot { it in active }
+        if (off.isNotEmpty()) Text(tr("Aus: {0}", off.joinToString(", ")), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

@@ -1,5 +1,24 @@
 package app.claudia
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.unit.dp
+import app.claudia.ui.TIP_TIMEOUT_MS
+import app.claudia.ui.Tip
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -71,5 +90,43 @@ class TooltipClickThroughTest {
         mainClock.advanceTimeBy(1000); waitForIdle()
         val tip = onNode(hasText("Seitenleiste ausklappen", substring = true), useUnmergedTree = true).getBoundsInRoot()
         assertFalse("Blase $tip verdeckt das Ordner-Symbol", overlaps(tip, onNodeWithContentDescription(FOLDER_BUTTON).getBoundsInRoot()))
+    }
+
+    /** Die Blase verschwindet sofort bei Maus-Exit, Klick, Scrollen und Fokusverlust und spätestens nach dem Timeout. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun bubbleDisappearsReliably() = runDesktopComposeUiTest(width = 400, height = 300) {
+        var focused by mutableStateOf(true)
+        var clicks = 0
+        var short by mutableStateOf(false)
+        setContent {
+            val window = object : WindowInfo { override val isWindowFocused get() = focused }
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                ClaudiaTheme(false) {
+                    Box(Modifier.padding(80.dp)) {
+                        Tip("Hinweis", timeoutMillis = if (short) 300L else TIP_TIMEOUT_MS) { Box(Modifier.size(40.dp).semantics { contentDescription = "Ziel" }.clickable { clicks++ }) }
+                    }
+                }
+            }
+        }
+        val target = onNodeWithContentDescription("Ziel")
+        fun bubbles() = onAllNodesWithText("Hinweis", useUnmergedTree = true).fetchSemanticsNodes().size
+        fun hover() {
+            target.performMouseInput { moveTo(Offset(-40f, -40f)); moveTo(center) }
+            mainClock.advanceTimeBy(1000); waitForIdle()
+            assertEquals("Blase erscheint", 1, bubbles())
+        }
+        fun gone(why: String) { mainClock.advanceTimeBy(50); waitForIdle(); assertEquals(why, 0, bubbles()) }
+
+        hover(); target.performMouseInput { exit() }; gone("Maus-Exit")
+        hover(); target.performMouseInput { press(); release() }; gone("Klick")
+        assertEquals("Klick erreicht das Element", 1, clicks)
+        target.performMouseInput { moveBy(Offset(2f, 2f)) }; mainClock.advanceTimeBy(1000); waitForIdle()
+        assertEquals("nach dem Klick bleibt sie weg", 0, bubbles())
+        hover(); target.performMouseInput { scroll(1f) }; gone("Scrollen")
+        hover(); focused = false; gone("Fokusverlust")
+        focused = true; waitForIdle()
+        // Standzeit läuft in echter Zeit ab
+        short = true; waitForIdle()
+        hover(); waitUntil(5_000) { bubbles() == 0 }
     }
 }

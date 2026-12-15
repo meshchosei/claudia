@@ -223,11 +223,32 @@ fi
 mkdir -p "$STATE/.config/claudia"
 chown -h claudia-clone:claudia-clone "$STATE" "$STATE/.config" "$STATE/.config/claudia"
 chmod 700 "$STATE" "$STATE/.config" "$STATE/.config/claudia"
+# Neuinstallation: Merker einer früheren Selbstbereinigung entfernen, sonst startet der Klon nicht
+rm -f "$STATE/.config/claudia/wiped"
 if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST"; mkdir -p "$DEST"; cp -a "$HERE/." "$DEST/"
 fi
 chown -R root:claudia-clone "$DEST"
 chmod -R u=rwX,g=rX,o= "$DEST"
+
+# Mitgegebene Kanäle/Selbstbereinigung in den Datenordner übernehmen (ersetzt dort channel.* und die Wipe-Regeln).
+# Danach bleibt im Paket keine Kopie: /opt gehört root, die Selbstbereinigung könnte sie dort nicht löschen.
+SEED="$DEST/config.properties"
+if [ -f "$SEED" ]; then
+  CONF="$STATE/.config/claudia/config.properties"
+  [ ! -L "$CONF" ] || { echo "FEHLER: ${CONF#"$ROOT"} ist ein symbolischer Link – bitte prüfen und entfernen" >&2; exit 1; }
+  NEW="$(mktemp "$STATE/.config/claudia/config.XXXXXX")"
+  # bringt das Paket nur den Rufnamen mit, bleibt alles andere stehen
+  DROP='^(channel\.|clone\.(expires\.at|wipe\.pin|displayName)=|last_model=|openrouter_api_key=|freellmapi_(key|url)=|agent_role=|provider\.)'
+  grep -Evq '^(#|[[:space:]]*$|clone\.displayName=)' "$SEED" || DROP='^clone\.displayName='
+  if [ -f "$CONF" ]; then grep -Ev "$DROP" "$CONF" > "$NEW" || true; fi
+  cat "$SEED" >> "$NEW"
+  chown -h claudia-clone:claudia-clone "$NEW"
+  chmod 600 "$NEW"
+  mv -f "$NEW" "$CONF"
+  rm -f "$SEED" "$HERE/config.properties"
+  echo "Kanäle/Selbstbereinigung aus dem Paket übernommen"
+fi
 
 UNIT="$ROOT/etc/systemd/system/$PKG.service"
 mkdir -p "$(dirname "$UNIT")"

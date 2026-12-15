@@ -1,6 +1,10 @@
 package app.claudia
 
+import app.claudia.channel.ChannelType
 import app.claudia.agent.HistoryEvent
+import app.claudia.core.CloneDisplayName
+import app.claudia.core.Config
+import app.claudia.core.SelfWipeService
 import app.claudia.core.SecureLock
 import app.claudia.mcp.McpServer
 import app.claudia.tools.ConfirmationGate
@@ -23,7 +27,9 @@ object Headless {
     data class Options(val port: Int = McpServer.DEFAULT_PORT, val name: String? = null, val lan: Boolean = true, val bindAll: Boolean = false,
                        val fixedPort: Boolean = false, val daemon: Boolean = false, val strictPort: Boolean = false,
                        /** `--no-auth`: im LAN ohne Bearer-Token (nur private Netze; öffentliche Absender strikt gesperrt). */
-                       val noAuth: Boolean = false)
+                       val noAuth: Boolean = false,
+                       /** `--config-dir <Ordner>`: eigener Konfigurations- und Datenordner (lokale Klone neben der Hauptinstanz). */
+                       val configDir: String? = null)
 
     /** Optionen aus der Kommandozeile; null = kein `--headless`. Ungültige Werte → [IllegalArgumentException]. */
     fun parse(args: Array<String>, implicit: Boolean = false): Options? {
@@ -40,8 +46,10 @@ object Headless {
                 "--no-auth" -> o = o.copy(noAuth = true)
                 "--port" -> o = o.copy(fixedPort = true, port = args.getOrNull(++i)?.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
                 "--name" -> o = o.copy(name = instanceId(args.getOrNull(++i) ?: throw IllegalArgumentException("--name braucht einen Namen")))
+                "--config-dir" -> o = o.copy(configDir = args.getOrNull(++i)?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("--config-dir braucht einen Ordner"))
                 else -> when {
                     a.startsWith("--port=") -> o = o.copy(fixedPort = true, port = a.substringAfter('=').toIntOrNull()?.takeIf { it in 0..65535 } ?: throw IllegalArgumentException("--port braucht eine Zahl 0–65535"))
+                    a.startsWith("--config-dir=") -> o = o.copy(configDir = a.substringAfter('=').takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("--config-dir braucht einen Ordner"))
                     a.startsWith("--name=") -> o = o.copy(name = instanceId(a.substringAfter('=')))
                     else -> throw IllegalArgumentException("Unbekannte Option „$a“ (siehe claudia --help)")
                 }
@@ -75,13 +83,24 @@ object Headless {
 
     /** Statuszeilen für das Terminal (Token nur als Fundort, nie im Klartext). */
     fun info(app: Claudia, o: Options): String = buildString {
-        append("CLAUDiA ${AppVersion.NAME} – Headless-Klon „${app.instances.selfId}“\n")
-        append(if (app.server.running) "MCP-Server: ${app.lanUrl() ?: app.server.url}\n" else "MCP-Server: NICHT gestartet (Port ${o.port} belegt?)\n")
+        append("CLAUDiA ${AppVersion.NAME} – Headless-Klon „${app.instances.selfId}“" +
+            (if (app.displayName == CloneDisplayName.MAIN) "" else " · Rufname „${app.displayName}“") + "\n")
+        append(if (!app.mcpServerWanted) "MCP-Server: aus (mcp.server.enabled=false)\n" else if (app.server.running) "MCP-Server: ${app.lanUrl() ?: app.server.url}\n" else "MCP-Server: NICHT gestartet (Port ${o.port} belegt?)\n")
         append("Bearer-Token: in ${app.config.dir.path}/config.properties (mcp_token)")
         append(if (app.team() != null) " · LAN-Team-Secret gesetzt (Team-Klone koppeln automatisch)\n" else "\n")
         append("Arbeitsordner: ${app.workspace.value.path}\n")
         append(if (o.lan) "LAN-Discovery: an\n" else "LAN-Discovery: aus (--local)\n")
         if (app.lanNoAuth) append("Zugang: ohne Token aus privaten Netzen (127.0.0.1, 10/8, 172.16/12, 192.168/16) – andere Absender gesperrt\n")
+        for (type in ChannelType.entries) app.channelConfig(type).takeIf { it.enabled && !app.lock.active }?.let {
+            append("${type.label}-Kanal: an" + (if (it.autoReplyWithAi) " (KI-Antwort" + (if (it.tokenSaver) ", ohne Werkzeuge)" else ")") else " (nur mitlesen)") +
+                (if (type == ChannelType.MATRIX && it.allowedSenders.isEmpty()) " · alle im Raum erlaubt" else "") +
+                (if (it.model.isEmpty()) "" else " · Modell " + it.model.substringAfter(':')) +
+                (it.profile?.let { p -> " · Profil " + p.label } ?: "") + "\n")
+        }
+        val wipe = SelfWipeService(app.config)
+        val until = wipe.expiresAt()?.let { java.time.Instant.ofEpochMilli(it).toString() }
+        if (until != null || wipe.pin() != null) append("Selbstbereinigung: " +
+            listOfNotNull(until?.let { "Ablauf $it" }, wipe.pin()?.let { "Fernbefehl /wipe über die Kanäle" }).joinToString(" · ") + "\n")
         append("Beenden mit Strg+C.\n")
     }
 
@@ -90,12 +109,20 @@ object Headless {
      * Abgesicherter Klon ([SecureLock.quiet]): im Terminal nur `CLAUDiA <version>` – keine Pfade, Tokens oder Optionen.
      */
     fun run(args: Array<String>, lock: SecureLock = EmbeddedSecurity.lock, out: (String) -> Unit = Banner::print,
+            configDir: () -> File = { Config().dir },
             spawner: (List<String>, File?) -> Pair<Int, Long?> = { c, log -> Daemon.spawn(c, log) }): Int {
         val o = try { parse(args, implicit = lock.active)!! } catch (e: IllegalArgumentException) {
             if (lock.quiet) out(Banner.quiet()) else System.err.println(e.message); return 2
         }
         if (lock.quiet) out(Banner.quiet()) else out(Banner.TEXT)
-        if (lock.expired()) return 0                          // abgelaufen: gar nicht erst starten
+        o.configDir?.let { System.setProperty(Config.DIR_PROPERTY, File(it).absolutePath) }
+        val data = configDir()
+        if (SelfWipeService.wiped(data)) {
+            if (!lock.quiet) System.err.println("Diese Instanz wurde bereinigt (${SelfWipeService.marker(data).path}) – kein Start.")
+            return 0
+        }
+        // abgelaufen: gar nicht erst starten – außer, es steht noch eine Bereinigung an
+        if (lock.expired() && !SelfWipeService(Config(data)).due()) return 0
         if (o.daemon) return spawner(Daemon.selfCommand(args), if (lock.quiet) null else Daemon.defaultLog()).let { (code, pid) ->
             if (!lock.quiet) out(if (pid != null) "Headless-Klon läuft im Hintergrund (PID $pid) · Log: ${Daemon.defaultLog().path} · Beenden: kill $pid\n"
                 else "Hintergrund-Start fehlgeschlagen (Exit-Code $code) – Log: ${Daemon.defaultLog().path}\n")
@@ -103,7 +130,7 @@ object Headless {
         }
         val app = start(o, lock)
         val explain = !lock.quiet || System.getenv("INVOCATION_ID") != null    // still im Terminal; im Journal (systemd) mit Grund
-        if ((o.fixedPort || o.strictPort) && !app.server.running) {   // Port (bzw. alle Ausweich-Ports) belegt → nicht still weiterlaufen
+        if ((o.fixedPort || o.strictPort) && app.mcpServerWanted && !app.server.running) {   // Port (bzw. alle Ausweich-Ports) belegt → nicht still weiterlaufen
             if (explain) System.err.println(if (o.strictPort) "MCP-Port ${o.port} belegt (--strict-port) – anderen Port wählen"
                 else "MCP-Ports ${app.server.candidates.first()}..${app.server.candidates.last()} alle belegt")
             runCatching { app.shutdown() }; return 1

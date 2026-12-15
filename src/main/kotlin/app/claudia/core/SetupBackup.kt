@@ -56,17 +56,19 @@ object SetupBackup {
     private fun allowed(name: String) = name in ALLOWED || COMMAND.matches(name)
 
     /** Nie exportiert und beim Import nie überschrieben. */
-    val LOCAL_ONLY = setOf("mcp_token", "workspace")
+    val LOCAL_ONLY = setOf("mcp_token", "workspace", SelfWipeService.EXPIRES_KEY, SelfWipeService.PIN_KEY, CloneDisplayName.KEY)
 
-    private val SECRET = Regex("""^(provider\..+\.key|openrouter_api_key|freellmapi_key|team_secret|mcp\.(server\.)?[a-z0-9_-]+\.token)$""")
+    private val SECRET = Regex("""^(provider\..+\.key|openrouter_api_key|freellmapi_key|team_secret|channel\.[a-z]+\.(access_token|token|password)|channel\.ntfy\.topic|mcp\.(server\.)?[a-z0-9_-]+\.token)$""")
     fun isSecret(key: String): Boolean = SECRET.matches(key)
 
     data class Summary(val settings: Int, val secrets: Int, val files: List<String>, val keyMode: KeyMode)
 
     /** Archiv schreiben. [password] ist bei [KeyMode.ENCRYPTED] Pflicht (mindestens 8 Zeichen). */
-    fun export(config: Config, target: File, mode: KeyMode, password: CharArray? = null): Summary {
+    fun export(config: Config, target: File, mode: KeyMode, password: CharArray? = null,
+               /** Nur diese Nachrichtenkanäle mitnehmen; null = alle. */ channels: Set<app.claudia.channel.ChannelType>? = null): Summary {
         if (mode == KeyMode.ENCRYPTED) require(password != null && password.size >= 8) { "Passwort mit mindestens 8 Zeichen nötig" }
-        val all = config.all()
+        val dropped = channels?.let { keep -> (app.claudia.channel.ChannelType.entries - keep).map(CloneHandover::prefix) }.orEmpty()
+        val all = config.all().filterKeys { k -> dropped.none(k::startsWith) }
         val plain = Properties(); val secret = Properties()
         all.forEach { (k, v) -> when { k in LOCAL_ONLY -> {}; isSecret(k) -> secret[k] = v; else -> plain[k] = v } }
         val files = FILES.filter { File(config.dir, it).isFile } +

@@ -46,11 +46,11 @@ object SystemDoctor {
         val servers = app.mcp.servers.value
         if (servers.isEmpty()) add(Check("MCP", "Externe Server", Level.OK, "keine eingetragen"))
         servers.forEach { s ->
-            add(Check("MCP", s.name, if (s.status == McpRegistry.Status.CONNECTED) Level.OK else Level.FAIL,
-                when (s.status) { McpRegistry.Status.CONNECTED -> "verbunden (${s.tools.size} Werkzeuge)"; McpRegistry.Status.NEEDS_TOKEN -> "Token fehlt"; else -> s.note ?: "offline" }))
+            add(Check("MCP", s.name, if (s.status == McpRegistry.Status.CONNECTED || s.status == McpRegistry.Status.DISABLED) Level.OK else Level.FAIL,
+                when (s.status) { McpRegistry.Status.CONNECTED -> "verbunden (${s.tools.size} Werkzeuge)"; McpRegistry.Status.NEEDS_TOKEN -> "Token fehlt"; McpRegistry.Status.DISABLED -> "deaktiviert"; else -> s.note ?: "offline" }))
         }
-        add(Check("MCP", "Eigener Server", if (app.server.running) Level.OK else Level.WARN,
-            if (app.server.running) "Port ${app.server.actualPort}" else "nicht gestartet"))
+        add(Check("MCP", "Eigener Server", if (app.server.running || !app.mcpServerWanted) Level.OK else Level.WARN,
+            if (app.server.running) "Port ${app.server.actualPort}" else if (app.mcpServerWanted) "nicht gestartet" else "aus"))
         // Klone: alle aus der Klon-Verwaltung (Remote/LAN, abgesichert, verbundene Schwestern) inkl. Versionsabgleich
         addAll(clones(app))
         // Schreibrechte

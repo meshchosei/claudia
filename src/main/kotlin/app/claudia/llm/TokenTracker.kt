@@ -7,24 +7,36 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Token-Verbrauch einer Modell-Antwort (v0.9.36). [estimated] = der Anbieter hat keine Zahlen geliefert, CLAUDiA hat aus der
- * Textlänge geschätzt (≈ 4 Zeichen je Token).
+ * Token-Verbrauch einer Modell-Antwort (v0.9.36). [input] = neu verarbeitete Eingabe **ohne** Cache; [cacheRead] = aus dem
+ * Prompt-Cache gelesen, [cacheWrite] = in den Cache geschrieben (v1.5.0, getrennt erfasst). [estimated] = der Anbieter hat
+ * keine Zahlen geliefert, CLAUDiA hat aus der Textlänge geschätzt (≈ 4 Zeichen je Token).
  */
-data class TokenUsage(val input: Long, val output: Long, val estimated: Boolean = false) {
-    val total: Long get() = input + output
+data class TokenUsage(val input: Long, val output: Long, val estimated: Boolean = false, val cacheRead: Long = 0, val cacheWrite: Long = 0) {
+    val total: Long get() = input + cacheRead + cacheWrite + output
 }
 
-/** Aufsummierter Stand (je Modell bzw. je Tab): Eingabe, Ausgabe, Anzahl Antworten, davon geschätzt. */
-data class TokenCount(val input: Long = 0, val output: Long = 0, val calls: Int = 0, val estimatedCalls: Int = 0) {
-    val total: Long get() = input + output
-    operator fun plus(u: TokenUsage) = TokenCount(input + u.input, output + u.output, calls + 1, estimatedCalls + if (u.estimated) 1 else 0)
+/** Aufsummierter Stand (je Modell bzw. je Tab): Eingabe (ohne Cache), Ausgabe, Antworten, davon geschätzt, Cache-Read/-Write. */
+data class TokenCount(val input: Long = 0, val output: Long = 0, val calls: Int = 0, val estimatedCalls: Int = 0,
+                      val cacheRead: Long = 0, val cacheWrite: Long = 0) {
+    val total: Long get() = input + cacheRead + cacheWrite + output
+    /** „Neu-Input“: alles, was neu verarbeitet wurde (auch das, was dabei in den Cache ging). */
+    val newInput: Long get() = input + cacheWrite
+    operator fun plus(u: TokenUsage) = TokenCount(input + u.input, output + u.output, calls + 1, estimatedCalls + if (u.estimated) 1 else 0,
+        cacheRead + u.cacheRead, cacheWrite + u.cacheWrite)
+    operator fun plus(o: TokenCount) = TokenCount(input + o.input, output + o.output, calls + o.calls, estimatedCalls + o.estimatedCalls,
+        cacheRead + o.cacheRead, cacheWrite + o.cacheWrite)
 
     fun toJson(): JSONObject = JSONObject().put("input", input).put("output", output).put("calls", calls).put("estimated_calls", estimatedCalls)
+        .put("cache_read_input_tokens", cacheRead).put("cache_creation_input_tokens", cacheWrite)
 
     companion object {
         val ZERO = TokenCount()
-        fun fromJson(o: JSONObject?): TokenCount = if (o == null) ZERO else
-            TokenCount(o.optLong("input").coerceAtLeast(0), o.optLong("output").coerceAtLeast(0), o.optInt("calls").coerceAtLeast(0), o.optInt("estimated_calls").coerceAtLeast(0))
+        fun fromJson(o: JSONObject?): TokenCount {
+            if (o == null) return ZERO
+            fun n(k: String) = o.optLong(k).coerceAtLeast(0)
+            return TokenCount(n("input"), n("output"), o.optInt("calls").coerceAtLeast(0), o.optInt("estimated_calls").coerceAtLeast(0),
+                n("cache_read_input_tokens"), n("cache_creation_input_tokens"))
+        }
     }
 }
 
@@ -35,7 +47,8 @@ enum class TokenLevel { NONE, OK, NEAR, OVER }
  * Einheitliche Token-Erfassung über alle Backends (v0.9.36):
  *  - OpenAI-kompatibel (OpenAI, OpenRouter, Ollama, LM Studio, Lemonade, FreeLLMAPI, Kilo, Katalog-Anbieter …): `usage`
  *    mit `prompt_tokens` / `completion_tokens` (bzw. `input_tokens` / `output_tokens` bei Responses-artigen Antworten),
- *  - Anthropic-Format und Claude CLI (`stream-json`, Ereignis `result`): `usage.input_tokens` + Cache-Tokens / `output_tokens`,
+ *  - Anthropic-Format und Claude CLI (`stream-json`, Ereignis `result`): `usage.input_tokens` / `output_tokens`,
+ *    Cache getrennt (`cache_read_input_tokens`, `cache_creation_input_tokens`; OpenAI: `prompt_tokens_details.cached_tokens`),
  *  - Gemini: `usageMetadata.promptTokenCount` / `candidatesTokenCount` (+ `thoughtsTokenCount`),
  *  - alles andere (CLI-Programme mit reiner Textausgabe, Server ohne `usage`): Schätzung aus der Textlänge.
  */
@@ -51,15 +64,23 @@ object Tokens {
         o.optJSONObject("usageMetadata")?.let { m ->
             val inp = m.optLong("promptTokenCount", -1)
             val out = m.optLong("candidatesTokenCount", 0) + m.optLong("thoughtsTokenCount", 0)
-            if (inp >= 0 || out > 0) return TokenUsage(inp.coerceAtLeast(0), out)
+            // Gemini zählt den Cache-Anteil in promptTokenCount mit
+            val cached = m.optLong("cachedContentTokenCount", 0).coerceIn(0, inp.coerceAtLeast(0))
+            if (inp >= 0 || out > 0) return TokenUsage(inp.coerceAtLeast(0) - cached, out, cacheRead = cached)
             val total = m.optLong("totalTokenCount", -1)
             if (total >= 0) return TokenUsage(total, 0)
         }
         val u = o.optJSONObject("usage") ?: o.takeIf { it.has("prompt_tokens") || it.has("input_tokens") || it.has("completion_tokens") || it.has("output_tokens") }
             ?: return null
+        val details = u.optJSONObject("prompt_tokens_details") ?: u.optJSONObject("input_tokens_details")
+        fun first(vararg values: Long?) = values.firstOrNull { it != null && it > 0 } ?: 0L
+        val cacheRead = first(u.optLong("cache_read_input_tokens"), details?.optLong("cached_tokens"), u.optLong("prompt_cache_hit_tokens"))
+        val cacheWrite = first(u.optLong("cache_creation_input_tokens"), details?.optLong("cache_write_tokens"))
+        // OpenAI-Format: die Gesamtzahl enthält den Cache-Anteil; Anthropic (`input_tokens` ohne Details): sie enthält ihn nicht
+        fun uncached(all: Long) = if (all >= cacheRead + cacheWrite) all - cacheRead - cacheWrite else all
         val input = when {
-            u.has("prompt_tokens") -> u.optLong("prompt_tokens")
-            u.has("input_tokens") -> u.optLong("input_tokens") + u.optLong("cache_creation_input_tokens") + u.optLong("cache_read_input_tokens")
+            u.has("prompt_tokens") -> uncached(u.optLong("prompt_tokens"))
+            u.has("input_tokens") -> if (u.has("input_tokens_details")) uncached(u.optLong("input_tokens")) else u.optLong("input_tokens")
             else -> -1
         }
         val output = when {
@@ -71,7 +92,7 @@ object Tokens {
             val total = u.optLong("total_tokens", -1)
             return if (total >= 0) TokenUsage(total, 0) else null
         }
-        return TokenUsage(input.coerceAtLeast(0), output.coerceAtLeast(0))
+        return TokenUsage(input.coerceAtLeast(0), output.coerceAtLeast(0), cacheRead = cacheRead, cacheWrite = cacheWrite)
     }
 
     /** Geschätzte Tokens für [chars] Zeichen (aufgerundet; leerer Text = 0). */
@@ -157,7 +178,7 @@ class TokenTracker(private val file: File?, private val now: () -> Long = System
 
     /** Summe je Backend (Anbieter-Teil des Schlüssels vor dem ersten `:`), z. B. alle Ollama-Modelle zusammen. */
     fun backendTotal(providerName: String): TokenCount = _stats.value.filterKeys { it.substringBefore(':') == providerName }.values
-        .fold(TokenCount.ZERO) { a, m -> TokenCount(a.input + m.count.input, a.output + m.count.output, a.calls + m.count.calls, a.estimatedCalls + m.count.estimatedCalls) }
+        .fold(TokenCount.ZERO) { a, m -> a + m.count }
 
     /** Antwort verbuchen; true = das Warnlimit dieses Modells wurde damit gerade erreicht. */
     @Synchronized fun record(model: LlmModel, usage: TokenUsage): Boolean {

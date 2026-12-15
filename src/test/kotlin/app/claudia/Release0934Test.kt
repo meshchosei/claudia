@@ -64,13 +64,13 @@ class Release0934Test {
     private fun clone(name: String, port: Int = 1) = SecureClone(name, "geheim-$name", Long.MAX_VALUE, "amd64", port)
 
     @Test fun versionIs0934() {
-        assertEquals("1.1.1", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.1.1\""))
-        assertEquals("# CLAUDiA v1.1.1", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.1.1"))
+        assertEquals("1.5.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.0\""))
+        assertEquals("# CLAUDiA v1.5.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.1.1\""))
-        assertTrue(page.contains("claudia_1.1.1_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"1.5.0\""))
+        assertTrue(page.contains("claudia_1.5.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Agenten-Profile
@@ -398,7 +398,7 @@ class Release0934Test {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun doctorRowsWrapInsteadOfEllipsis() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 400, height = 800) {
         val long = SystemDoctor.Check("Klone", "bunker", SystemDoctor.Level.WARN,
-            "192.168.178.20:47950 erreichbar (v0.9.31 – ältere Version, Update nötig) über einen sehr langen Pfad /home/andreas/.nvm/versions/node/v20.11.1/bin")
+            "192.168.178.20:47950 erreichbar (v0.9.31 – ältere Version, Update nötig) über einen sehr langen Pfad /home/nutzer/.nvm/versions/node/v20.11.1/bin")
         val short = SystemDoctor.Check("Klone", "kurz", SystemDoctor.Level.OK, "ok")
         setContent { ClaudiaTheme(false) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(220.dp)) {
             app.claudia.ui.DoctorRow(long); app.claudia.ui.DoctorRow(short) } } }
@@ -425,7 +425,7 @@ class Release0934Test {
         assertEquals("Suche News zu Kotlin", c.activeTab.value.draft)
 
         c.openSettings(SettingsPage.SYSTEM_DOCTOR); waitForIdle()
-        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "System-Check").assertIsDisplayed()
+        onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "System-Check").performScrollTo().assertIsDisplayed()
         onNodeWithContentDescription(DOCTOR_RUN).performClick()
         waitUntil(30_000) { onAllNodesWithContentDescription(DOCTOR_ROW + "Konfiguration: OK").fetchSemanticsNodes().isNotEmpty() }
     }

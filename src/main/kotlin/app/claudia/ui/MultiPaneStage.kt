@@ -200,6 +200,7 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
                     onClick = { open = false; newTabIn(app, pane, shown) }, modifier = Modifier.semantics { contentDescription = PANE_NEW_TAB + (pane + 1) })
             }
         }
+        QueueBadge(tab, title)
         SmallIcon(Icons.Filled.Edit, tr(TAB_RENAME_TIP), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_EDIT + title) {
             app.selectTab(tab.id); renaming = true
         }
@@ -303,6 +304,7 @@ fun SideRail(app: Claudia, pickFolder: () -> File?, modifier: Modifier = Modifie
                 FolderQuickButton(app, pickFolder)
                 Box(Modifier.width(22.dp).height(onePx).background(b.line))
                 StageControls(app, vertical = true)
+                ChannelRailIcons(app)
             }
         }
     }

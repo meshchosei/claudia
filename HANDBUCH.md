@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 1.1.1 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 1.5.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP. Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App
 eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit Suche).
 
@@ -27,6 +27,7 @@ eingebaut: **„?“** oben rechts oder **F1** → Abschnitt **Handbuch** (mit S
 19. Dateien und Orte
 20. Fehlerbehebung
 21. Bauen aus den Quellen
+22. Nachrichtenkanäle
 
 ---
 
@@ -55,7 +56,7 @@ exit
 - Das Paket bringt seine Java-Laufzeit mit; es läuft ab Linux Mint 20 / Ubuntu 20.04 / Debian 11 (`libc6 >= 2.31`).
 - Selbsttest der gebündelten Module: `/opt/claudia/bin/claudia --selftest` (Exit-Code 0 = alles da).
 - Deinstallation als root: `dpkg -r claudia`. Einstellungen in `~/.config/claudia/` bleiben erhalten.
-- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.1.1`, Banner, Disclaimer): CLAUDiA kann
+- Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.5.0`, Banner, Disclaimer): CLAUDiA kann
   Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden – also Backups anlegen, kritische Befehle
   prüfen, Klon-Pakete und Schlüssel nie weitergeben, Nutzungsbedingungen der KI-Anbieter beachten. Erst **„Verstanden &
   starten“** schließt den Start ab (`disclaimer_accepted_version`); wieder einsehbar über **Über** → **Disclaimer**.
@@ -98,7 +99,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.1.1`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.5.0`.
 
 ## 4. Die Oberfläche
 
@@ -128,8 +129,10 @@ Sitzungsarchiv. Offene Tabs (Titel, Ordner, Modell, Eingabe-Entwurf und das sich
 `~/.config/claudia/tabs.json` (0600) und stellt sie beim nächsten Start wieder her; das Modell bekommt die früheren Fragen
 und Antworten wieder als Kontext. Headless-Instanzen und abgesicherte Klone haben genau ein Gespräch und speichern keine Tabs.
 
-**Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit „Ordner wechseln …“ – fremde
-Git-Repositories der Festplatte werden nicht aufgelistet.
+**Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit dem Ordner-Symbol („Ordner
+wechseln …“) – fremde Git-Repositories der Festplatte werden nicht aufgelistet. Die Aktionen der Karten sind kleine
+Symbol-Knöpfe in der jeweiligen Zeile (Ordner, Sprechblase = Kanal-Chat, Zahnrad = Kanäle bzw. MCP, Knoten = Klone);
+was sie tun, steht im Tooltip. Nur diese Symbole sind klickbar – ein Klick auf Pfad, Namen oder Status löst nichts aus.
 
 **Karten:** Alle Karten und Abschnitte – Gespräch, Cockpit, Einstellungen, Admin-Overlay und Dialoge – haben denselben
 ruhigen Kartenkopf im Stil von meshchōsei: neutrale Fläche mit feinem Rahmen, links ein vertikaler 4-dp-Farbbalken in
@@ -141,6 +144,14 @@ alle Dialog-Knöpfe sind ruhige kantige Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen chronologisch; Text ist markierbar. Knöpfe zum
 Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“) und „Verlauf löschen“ (startet eine neue Sitzung,
 die alte wandert ins Sitzungsarchiv).
+
+**Neu in 1.5.0 – Kanäle, Klon-Admin, Sparmodus, Warteschlange.**
+Nachrichtenkanäle Matrix, Telegram, ntfy, E-Mail und MeshCore mit Status **KANÄLE** in der Seitenleiste (Kapitel 22).
+Klon-Admin mit Live-Status und Fernsteuerung über MCP, Kanal-Übergabe an Schwestern, Rufname, Ablaufzeit und `/wipe <PIN>`
+(Kapitel 15, 16 und 22). Token-Sparmodus ohne Werkzeug-Schema (global, je Tab, je Kanal) und getrennte Zähler für
+Neu-Input, Cache-Read und Output. Prompt-Warteschlange mit **Anhängen** (`Strg+Enter`), Einzel-Löschen und Schutzabfrage
+beim Schließen. Das Eingabefeld wächst nach oben über das Gespräch, die Seitenleisten-Symbole sind rahmenlos, der eigene
+MCP-Server hat einen Ein/Aus-Schalter.
 
 **Neu in 1.1.1 – Tooltips.**
 Tooltips erscheinen nach 600 ms unter ihrem Knopf, ohne Platz darüber (schmale Seitenleiste: links daneben), und
@@ -170,7 +181,7 @@ Die eingeklappte Seitenleiste zeigt nur noch Aufklappen und Arbeitsordner (seit 
 **Neu in 0.9.38 – Tab-Preferences, Werkzeuge An/Aus und Kacheln.**
 Tab-Namen ändert man direkt in der Leiste (Doppelklick oder Stift, `Enter`). Benannte Tabs haben ein **⚙** mit eigenen
 Einstellungen (Modell, Arbeitsordner, Arbeitsprofil, Werkzeuge, System-Prompt-Zusatz), die nur für diesen Tab gelten.
-**Werkzeuge: Aus** (Einstellungen → Profile & Sitzungen oder je Tab) und das Profil „Vorsichtiger Prüfer“ senden kein
+Der **Token-Sparmodus (ohne Werkzeuge)** (Einstellungen → Modelle & Katalog oder je Tab) und das Profil „Vorsichtiger Prüfer“ senden kein
 Werkzeug-Schema mit; das Modell kann dann weder lesen noch ausführen. Oben standen vier Layout-Symbole als Blatt-Umrisse
 (ein Blatt, zwei bzw. drei gestapelte Blätter, vier Quadrate). Das **Seitenleisten-Symbol** sitzt oben an der rechten
 Seitenleiste; eingeklappt bleibt eine schmale Symbol-Leiste (seit 0.9.39 nur Aufklappen und Arbeitsordner).
@@ -267,11 +278,22 @@ Korrektur-Schleifen (wie „Edit & Retry“ im Web). Das Claude-CLI-Backend ist 
 Gespräch des Tabs), trägt also nach dem Kürzen ebenfalls nichts Altes mehr mit. Bereits ausgeführte Werkzeug-Aktionen (Dateien, Befehle) werden
 dadurch **nicht** rückgängig gemacht. Das Sitzungsarchiv und der MCP-Verlauf früherer Gespräche bleiben unberührt.
 
-**Eingabe:** startet einzeilig und wächst mit mehrzeiligem Text nach oben; `Strg+Enter` sendet, `Esc` bricht eine laufende
+**Warteschlange („Anhängen“):** Arbeitet der Tab noch, steht neben **Stopp** der Knopf **Anhängen** (auch `Strg+Enter`). Er reiht
+den Text samt Anhängen ein; nach jedem regulär beendeten Lauf sendet CLAUDiA den nächsten Eintrag (der Reihe nach, je Tab).
+Über der Eingabe zeigt die Leiste **Warteschlange** die wartenden Aufträge: `×` entfernt einen, das gestreifte Mülleimer-Symbol leert sie; am
+Tab steht `+2` usw. Nach **Stopp**, einem Fehler oder einem Neustart ist die Warteschlange angehalten, nichts wird verworfen;
+**Warteschlange fortsetzen** lässt sie weiterlaufen. Wird ein Tab mit wartenden Aufträgen geschlossen (`×` oder
+`Strg+W`), fragt CLAUDiA vorher nach. Läuft ein geschlossener Tab im Hintergrund weiter und bleibt seine Warteschlange nach
+einem Fehler angehalten, kehrt er in die Tab-Leiste zurück.
+
+**Eingabe:** startet einzeilig und wächst mit mehrzeiligem Text nach oben. Der Eingabebereich (samt Warteschlange) legt
+sich dabei über den unteren Teil des Verlaufs, der seine Höhe behält; die Kopfleiste bleibt immer frei. Ab etwa 80 % der
+Verlaufsfläche wächst das Feld nicht weiter, sondern bekommt eine Bildlaufleiste. `Strg+Enter` sendet, `Esc` bricht eine laufende
 Antwort ab. Während einer Antwort zeigt eine kompakte Zeile über der Eingabe den aktuellen Schritt (`▸ Denke nach … (Schritt
 3/80)`, `▸ Lese …`, `▸ Bearbeite …`, `▸ Führe aus …`, `▸ Delegiere an Klon …`). Alle Eingabefelder der App sind einheitlich
 38–40 dp hoch, alle Knöpfe ruhig mit hauchfeiner 1-dp-Kontur und einer Füllung eine Nuance neben der Kartenfläche. Eine Eingabe, die mit `/` beginnt, ist ein eigener Befehl (Kapitel 7); passende
-Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an:
+Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & Drop hängen Dateien und Bilder an, auch
+während eines laufenden Auftrags (für den nächsten Eintrag der Warteschlange):
 
 - Text, Code, Logs (bis 5 MB, ab 100 000 Zeichen gekürzt) gehen als markierte Blöcke mit.
 - Bilder (`.png`, `.jpg`, `.webp`, `.gif`, bis 8 MB) gehen bei Modellen mit Kennzeichen „Vision“ als Bild mit; reine
@@ -279,7 +301,7 @@ Befehle erscheinen als Vorschläge über dem Feld. **Büroklammer** bzw. Drag & 
 - Höchstens 10 Anhänge je Nachricht. **Stopp** bricht eine laufende Aufgabe ab.
 
 **Cockpit (rechte Spalte):** reine Status- & Schnellzugriffsleiste ohne Einstellungs-Kasten (Einstellungen über das Zahnrad
-oben). Ein Klick in den MCP- bzw. Klon-Abschnitt springt direkt zum Reiter **MCP** bzw. **Klone**. Inhalt: Arbeitsordner (mit „Ordner wechseln“), MCP-Server (eingehend und extern), externe
+oben). Die Symbol-Knöpfe in den Karten MCP und Klone springen direkt zum Reiter **MCP** bzw. **Klone**. Inhalt: Arbeitsordner (mit Ordner-Symbol zum Wechseln), MCP-Server (eingehend und extern), externe
 Hinweise (`post_claudia_review`), CLAUDiA-Klone mit Mutter-Anzeige; unten Design (System/Hell/Dunkel), Paletten
 (Bauhaus, Tactical, Nordic, Stealth) und Sprache (DE/EN).
 
@@ -375,7 +397,7 @@ Aktion klicken („Taste drücken …“) und die neue Kombination drücken – 
 
 | Taste | Wirkung |
 |---|---|
-| `Strg+Enter` | Nachricht senden (auch mit der Enter-Taste des Ziffernblocks) |
+| `Strg+Enter` | Nachricht senden, bei laufendem Auftrag anhängen (auch mit der Enter-Taste des Ziffernblocks) |
 | `Enter` / `Umschalt+Enter` | Zeilenumbruch im Eingabefeld – `Enter` allein sendet nie |
 | `/` am Anfang der Eingabe | eigener Befehl, z. B. `/review` – `/help` listet alle |
 
@@ -642,6 +664,28 @@ ausgeschlossen“) mit Kennzeichen `Tools`, `Vision`, Kontext, `Anonym` bzw. `�
 Kleine lokale Modelle liefern Werkzeugaufrufe oft als Text: Ein JSON `{"name": …, "arguments": …}` (auch in
 ```` ```json ```` oder `<tool_call>`) wird wie ein echter Aufruf ausgeführt – mit derselben Freigabe-Prüfung.
 
+### Serverstandorte und Datenverarbeitung
+
+Bei einem Cloud-Modell verlassen deine Eingaben den Rechner – mitsamt Verlauf, Gedächtnis, gelesenen Dateiinhalten und
+Befehlsausgaben. Ist bei einem Nachrichtenkanal die KI-Auto-Antwort an, gilt das auch für eingehende Nachrichten.
+
+| Anbieter (Beispiele) | Wo verarbeitet wird |
+|---|---|
+| Anthropic (Claude), OpenAI | überwiegend USA |
+| DeepSeek, Qwen (beim Hersteller selbst) | überwiegend China |
+| Mistral | überwiegend Europa |
+| OpenRouter, FreeLLMAPI (auch als lokales Gateway) | je nach Routing |
+| Ollama, Lemonade auf diesem Rechner | vollständig auf deinem System (außer Cloud-Modellen in Ollama) |
+
+Entscheidend ist, wer das Modell betreibt, nicht wer es entwickelt hat. Gib keine ungeschützten sensiblen, vertraulichen
+oder personenbezogenen Daten und keine fremden Chat-Inhalte ohne Einwilligung an externe Modelle und prüfe vorher die
+Datenschutzbedingungen des Anbieters. Mehr dazu in [`DATENSCHUTZ.md`](DATENSCHUTZ.md).
+
+**In English:** with cloud models, your input (and, with AI auto-reply on, incoming channel messages) is processed on
+external servers, mostly in the USA, China or Europe. Only purely local backends keep it on your system. Do not send
+unprotected sensitive data, or other people's messages without consent, and check the provider's terms. See
+[`PRIVACY.md`](PRIVACY.md).
+
 ## 10. Werkzeuge der Schwester
 
 | Werkzeug | Zweck |
@@ -770,6 +814,15 @@ MCP-SERVER (EINGEHEND)“ zeigt URL und Token und kopiert eine `mcpServers`-JSON
 claude mcp add --transport http claudia http://127.0.0.1:47920/mcp --header "Authorization: Bearer <token>"
 ```
 
+**An/Aus:** In derselben Karte schaltet **Eigener MCP-Server aktiv** den Server ab (`mcp.server.enabled=false`; Standard
+`true`). Er fährt sofort herunter und gibt den Port frei; beim Einschalten startet er wieder. Die Seitenleiste zeigt
+dann **Aus** mit grauem Punkt, auch `--headless` beachtet die Einstellung. Solange er aus ist, erreichen Claude Code,
+andere Programme und andere CLAUDiA-Instanzen diese Instanz nicht. Abgesicherte Klone sind nur über den Server
+erreichbar und haben deshalb keinen Schalter.
+
+Ist der eigene Server aus **und** kein externer Server eingetragen (auch kein pausierter), blendet die rechte
+Seitenleiste den MCP-Block aus. Die Verwaltung bleibt über **Einstellungen → MCP & Vernetzung** erreichbar.
+
 | MCP-Werkzeug | Zweck |
 |---|---|
 | `get_claudia_status` | Status, Modell, Arbeitsordner |
@@ -785,10 +838,13 @@ und werden unter „Einstellungen → MCP & Vernetzung → MCP-SERVER (EXTERN)�
 
 - **+ MCP-Server (URL & Token)** – Name, URL, Token, **Testen**, **Speichern**.
 - Jeder Eintrag hat **Bearbeiten** und **Löschen**; Löschen fragt nach und entfernt URL und Token dauerhaft.
+- **Aktiv** pausiert einen Server, ohne ihn zu löschen (`mcp.server.<name>.enabled=false`): URL und Token bleiben, es
+  wird nicht verbunden und kein Werkzeug aufgerufen. Eine laufende befristete Beobachtung (`mcp_watch`) auf diesem
+  Server bricht nach fünf Fehlern in Folge ab.
 - Kein Server ist fest eingebaut. meshchōsei (`http://127.0.0.1:47913/mcp`) wird nur beim allerersten Start einmal als
   Vorlage eingetragen; danach steht `mcp_defaults_initialized=true` in `config.properties` und ein gelöschter Server
   kommt nie wieder. Bei meshchōsei hilft „Token aus meshchōsei übernehmen“.
-- Status je Server: verbunden (mit Werkzeuganzahl), Token nötig, nicht erreichbar.
+- Status je Server: verbunden (mit Werkzeuganzahl), Token nötig, nicht erreichbar, Aus.
 - Die Schwester kann Server selbst einbinden (`mcp_add_server`, gespeichert nur bei erfolgreicher Verbindung, nach
   Bestätigung) und nutzt sie über `mcp_list_tools`, `mcp_call` und `mcp_watch`.
 
@@ -929,7 +985,7 @@ einmalig geladen, auch ohne `--online`; `curl` nötig). Ein selbst gesetztes `cl
 nötig). arm64-Klone nutzen das Java des Servers.
 
 **Eigenschaften:** MCP nur mit dem eincompilierten Schlüssel (sonst 401), keine LAN-Discovery, nur `127.0.0.1`
-(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.1.1`. Nach Ablauf antwortet er mit
+(außer `--bind-all`), immer ohne Fenster, im Terminal nur `CLAUDiA 1.5.0`. Nach Ablauf antwortet er mit
 `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64),
@@ -1026,12 +1082,12 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_1.1.1_amd64.deb` bzw. `claudia-headless_1.1.1_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
+`claudia-headless_1.5.0_amd64.deb` bzw. `claudia-headless_1.5.0_amd64.tar.gz` – mit eigener Java-Laufzeit, Befehl
 `claudia-headless` und systemd-Dienst `claudia-headless.service` (installiert, nicht gestartet; Optionen in
 `/etc/default/claudia-headless`, beim `.tar.gz` über `sudo ./install-service.sh [--no-auth] [--port n]`).
 
 ```bash
-sudo dpkg -i claudia-headless_1.1.1_amd64.deb
+sudo dpkg -i claudia-headless_1.5.0_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -1060,9 +1116,9 @@ sudo systemctl enable --now claudia-headless
 - **Setup exportieren/importieren** („Klone → Setup umziehen“): `.zip` mit `config.properties`,
   `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`. Keys bleiben draußen – oder wandern mit „Keys
   verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen). Eigenes MCP-Token und Arbeitsordner bleiben lokal.
-- **Über** (Knopf oben rechts): `v1.1.1 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
+- **Über** (Knopf oben rechts): `v1.5.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`, mit Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“**
   (zeigt `THIRD-PARTY-LICENSES.md`), Repository https://github.com/meshchosei/claudia,
-  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.1.1 ist aktuell“, neuere Version mit
+  unten drei gleich breite Knöpfe in einer Reihe: **Updates** (Meldung „CLAUDiA v1.5.0 ist aktuell“, neuere Version mit
   Direktlink oder offline mit Grund), **Disclaimer** und **Schließen**. Die Fenster **Drittanbieter-Lizenzen** und
   **Datenschutz** haben rechts neben dem Text dieselbe schlanke Bildlaufleiste wie Chat, Einstellungen und Handbuch
   (zum Ziehen; beim Überfahren in der Akzentfarbe).
@@ -1123,7 +1179,7 @@ sudo systemctl enable --now claudia-headless
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_1.1.1_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_1.5.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 
@@ -1132,3 +1188,207 @@ Für ältere Zielsysteme stammt die gebündelte Laufzeit aus einem portablen JDK
 Ort: `CLAUDIA_BUILD_CACHE`). Bei direkten Gradle-Aufrufen selbst setzen:
 `claudia.jdk=/pfad/zum/jdk` in `~/.gradle/gradle.properties` (oder `-Pclaudia.jdk=…` / `CLAUDIA_JDK`). Gradle-Properties für Klone: `cloneName`,
 `cloneSecret`, `cloneExpiresAt`, `cloneStealth`, `cloneArch`, `clonePort` (Task `cloneDist`).
+
+## 22. Nachrichtenkanäle
+
+Über einen Nachrichtenkanal erreicht man CLAUDiA ohne Fenster, z. B. vom Telefon aus. Zur Wahl stehen **Matrix**,
+**Telegram**, **ntfy**, **E-Mail** und **MeshCore**. Einrichten unter **Einstellungen → Nachrichtenkanäle**: je Kanal eine
+Karte, eigener Tab, Statuspunkt in der Seitenleiste und ein **Test**-Knopf. Die folgenden Angaben zu Seitenleiste, Modell,
+Schreiben, Speichern und Verhalten gelten sinngemäß für alle Kanäle; Matrix dient als Beispiel.
+
+**Voraussetzungen:** ein eigenes Matrix-Konto für CLAUDiA (eigene Nachrichten werden ignoriert – mit deinem Konto würde
+nichts passieren) und ein **unverschlüsselter** Raum, in den dieses Konto eingeladen ist. Verschlüsselte Räume kann
+CLAUDiA nicht lesen; die Statusanzeige meldet das. Eine Einladung in den eingestellten Raum nimmt CLAUDiA selbst an.
+
+**Raum-ID:** `!abc123:matrix.org` oder (neuere Räume) ohne Serverteil, z. B. `!xYz9…`. Ein vollständiger
+`matrix.to`-Einladungslink kann direkt eingefügt werden; CLAUDiA übernimmt daraus die Raum-ID.
+
+**Seitenleiste:** Solange ein Kanal aktiv ist, steht über dem MCP-Status der Block **KANÄLE** mit Statuspunkt, bei
+ungelesenen Nachrichten mit **● Neu** und kurzer Vorschau. Das Sprechblasen-Symbol (**Chat öffnen**) zeigt den Tab „Matrix“ (im Arbeitsmodus in
+einer freien Kachel, sonst im aktiven Fenster). Ist der Tab schon zu sehen, ist das Symbol ausgegraut und nicht
+klickbar. Das Zahnrad daneben (**Kanäle verwalten**) öffnet **Einstellungen → Nachrichtenkanäle**. Bei eingeklappter
+Leiste erscheint stattdessen ein Kanal-Symbol.
+
+**Modell und Arbeitsprofil:** Der Tab „Matrix“ kann ein eigenes Modell und Arbeitsprofil haben, z. B.
+„Recherche & News“ für Web-Abfragen. Vorgabe ist „Standard (aktives Modell)“: Es gelten das globale Standard-Modell
+und -Profil. „Aktuelles Modell übernehmen“ hinterlegt das oben in der Hauptleiste gewählte Modell samt dem gerade
+geltenden Arbeitsprofil für den Kanal, `×` setzt beides auf Standard zurück. Die Wahl oben ist zugleich dein Standard
+für neue Tabs; soll der Kanal davon abweichen, nach dem Übernehmen oben wieder zurückwechseln.
+Ist das eigene Modell gerade nicht verfügbar, gilt solange das Standard-Modell. Wählt man
+im Tab „Matrix“ ein anderes Modell und ist für den Kanal ein eigenes eingestellt, ändert sich die Kanal-Einstellung, nicht
+der Standard. Tab-Preferences eines benannten Matrix-Tabs gehen vor.
+
+**Selbst schreiben:** Was du im Tab „Matrix“ eintippst und absendest, geht unverändert in den eingestellten Raum;
+CLAUDiA antwortet darauf nicht. Unter der Nachricht steht „✓ Gesendet“ oder „✗ Nicht gesendet“, bei einem Fehler folgt
+der Grund (z. B. Kanal nicht verbunden). Das geht auch, während dort gerade eine Antwort entsteht. Anhänge und eigene
+Befehle werden in diesem Tab nicht gesendet, gesendete Nachrichten lassen sich nicht bearbeiten. Für Aufgaben an die KI
+einen anderen Tab verwenden. Bei „KI-Auto-Antwort“ kennt die KI deine Nachrichten als Gesprächszusammenhang.
+
+**Speichern:** Die Seite speichert von selbst, einen Speichern-Knopf gibt es nicht. Schalter sowie Modell und
+Arbeitsprofil gelten sofort, Textfelder sobald du das Feld oder die Seite verlässt (z. B. mit „Fertig“).
+
+**Verbindung prüfen:** Der Knopf **Test** unter den Verbindungsdaten prüft Homeserver, Token und Raum. Bei Erfolg wird
+er grün und zeigt `✓ @konto:server`, bei einem Fehler rot mit dem Grund (z. B. „401 Ungültiger Token“, „Raum nicht
+gefunden“, „Server nicht erreichbar“). Eine noch offene Einladung in den Raum zählt als Erfolg. Sobald du URL, Token
+oder Raum-ID änderst, ist der Knopf wieder neutral.
+
+**Verhalten:**
+
+- Empfangen wird nur aus dem eingestellten Raum, nur Textnachrichten, erst ab dem Start (kein alter Verlauf).
+- Jede zugelassene Nachricht erscheint im Tab „Matrix“ als Chat-Blase mit `[Matrix · @absender:server]`, auch ohne
+  KI-Auto-Antwort. Läuft dort gerade ein Auftrag, erscheint sie danach.
+- „Erlaubte Absender“ leer = jedes Mitglied des Raums. Bei KI-Auto-Antwort unbedingt eintragen.
+- KI-Auto-Antwort mit Cloud-Modell: eingehende Nachrichten gehen an dessen Anbieter (siehe Abschnitt 9,
+  „Serverstandorte und Datenverarbeitung“). Andere Personen im Raum vorher informieren.
+- Aufträge laufen im eigenen Tab „Matrix“. Schreiben und nicht lesende Befehle brauchen dort **immer** eine Freigabe am
+  Rechner, auch wenn „Im Nutzerverzeichnis automatisch erlauben“ an ist; headless werden sie abgelehnt. Lesende Werkzeuge
+  laufen ohne Rückfrage. CLI-Modelle arbeiten dort ohne Werkzeuge, Aufträge werden nicht an Klone weitergegeben.
+- Antworten werden wie der Verlauf von Keys und Tokens bereinigt und auf 10 000 Zeichen gekürzt.
+- Laufen mehrere Instanzen mit derselben Konfiguration, empfängt nur eine.
+- Abgesicherte Headless-Klone haben keine Nachrichtenkanäle.
+
+**Headless** (ohne Oberfläche) in `config.properties`, danach neu starten:
+
+```properties
+channel.matrix.enabled=true
+channel.matrix.homeserver_url=https://matrix-client.matrix.org
+channel.matrix.access_token=<Token>
+channel.matrix.default_room_id=!abc123:matrix.org
+channel.matrix.allowed_senders=@ich:matrix.org
+channel.matrix.auto_reply=true
+```
+
+Der Token liegt wie die API-Keys in `config.properties` (Rechte 0600) und wird beim Setup-Export nur verschlüsselt
+mitgenommen.
+
+### Token-Sparmodus
+
+**Token-Sparmodus (ohne Werkzeuge)** lässt das Werkzeug-Schema weg (je Anfrage etwa 6.000–8.000 Input-Tokens weniger).
+Der Standard für alle Tabs steht unter *Einstellungen → Modelle & Katalog*, je benanntem Tab überschreibt ihn das `⚙`
+(Global / An / Aus). Das Profil „Vorsichtiger Prüfer“ arbeitet immer ohne Werkzeuge.
+
+### Token-Sparmodus je Kanal
+
+Jede Kanal-Karte hat den Schalter **Token-Sparmodus**: Die Antwort entsteht als reiner Text-Chat, das Werkzeug-Schema wird
+gar nicht erst mitgeschickt (spart je Anfrage mehrere tausend Eingabe-Tokens). Bei Telegram, ntfy, E-Mail und MeshCore ist
+er ab Werk **an**, bei Matrix aus. Tab-Preferences (`⚙`) des Kanal-Tabs gehen vor.
+
+### Telegram
+
+Bot bei @BotFather anlegen, **Bot-Token** eintragen, erlaubte **Chat- oder User-IDs** eintragen. Ohne Eintrag nimmt der
+Kanal nichts an (`*` = alle). Die eigene ID zeigt der Hinweis „Nachricht ignoriert“, sobald du dem Bot schreibst. Beim
+Start wartende Nachrichten werden verworfen.
+
+### ntfy
+
+**Server-URL** (Vorgabe `https://ntfy.sh`) und **Thema**, optional Access Token oder Benutzer/Passwort. Wer das Thema
+kennt, kann Aufträge geben: lang und zufällig wählen oder mit Zugang schützen. Eigene Antworten tragen das Schlagwort
+`claudia` und werden beim Empfang übergangen.
+
+### E-Mail (IMAP und SMTP)
+
+IMAP- und SMTP-Server mit Port, Benutzer, Passwort (möglichst ein App-Passwort), Ordner (`INBOX`), optional ein
+Betreff-Filter wie `[CLAUDiA]`, erlaubte Absender und das Abruf-Intervall. Verarbeitet und als gelesen markiert wird nur
+neue Post erlaubter Absender; eigene und maschinelle Post wird ignoriert. Antworten gehen mit `Re:` und `In-Reply-To` an
+die geprüfte Absenderadresse. Ohne TLS nur zum eigenen Rechner (127.0.0.1).
+
+Meldet der Test `No subject alternative DNS name matching …`, lautet das Zertifikat auf einen anderen Rechnernamen
+(häufig bei Shared Hosting: auf den des Providers). Am besten dort den Namen des Providers als IMAP-/SMTP-Server
+eintragen. Geht das nicht, hilft **„Abweichendes TLS-Zertifikat erlauben“** (Standard: aus). Nur für eigene bzw.
+Shared-Hosting-Mailserver: Der Rechnername wird dann nicht geprüft, wer sich in die Verbindung setzen kann und irgendein
+gültiges Zertifikat besitzt, könnte das Passwort mitlesen. Selbst ausgestellte oder abgelaufene Zertifikate bleiben
+abgelehnt.
+
+SMTP: Port 587 (und 25) verbindet mit STARTTLS, Port 465 und alle anderen direkt mit TLS. Angemeldet wird mit
+`AUTH PLAIN` oder `AUTH LOGIN`. Scheitert das Senden, steht im Tab „E-Mail“ eine Fehlerzeile mit der Antwort des
+Servers (z. B. `SMTP 535 …`), und der Kanal bleibt auf „Fehler“, bis wieder eine Mail hinausgeht. „Test“ prüft die
+Anmeldung und ob der Server die Absenderadresse annimmt, ohne etwas zu versenden.
+
+### MeshCore
+
+Nutzt den MCP-Server von meshchōsei (Name aus „MCP & Vernetzung“ oder Adresse mit Token), optional Kanal- oder
+Node-Filter und erlaubte Nodes. Antworten sind **höchstens 120 Zeichen** lang: Die KI bekommt den Hinweis, sich kurz zu
+fassen, was darüber hinausgeht, wird am Wortende abgeschnitten. Bietet der Server kein Sende-Werkzeug an, kann der Kanal
+nur mitlesen.
+
+Empfangen wird nur, was der Companion-Node selbst entschlüsselt. Ein Kanal wie `#test` muss deshalb **im Node**
+eingerichtet sein (genau mit `#`, daraus entsteht der Schlüssel); der Filter in CLAUDiA allein genügt nicht. Fehlt er,
+steht das beim Kanal, ebenso wenn meshchōsei keinen Node verbunden hat. Bei Kanalnachrichten ist der Absender der
+Node-Name, genau so muss er unter den erlaubten Absendern stehen.
+
+### Cache-Read im Token-Zähler
+
+Zähler und Tooltips weisen **Neu-Input**, **Cache-Read** und **Output** getrennt aus; `token_stats.json` speichert die
+Cache-Anteile als `cache_read_input_tokens` und `cache_creation_input_tokens`.
+
+### MCP-Block der Seitenleiste
+
+Ist der eigene MCP-Server ausgeschaltet und kein externer Server eingetragen, blendet die Seitenleiste den MCP-Block aus.
+
+
+## Rufname der Instanz
+
+Laufen mehrere Klone, zeigt der Rufname, wer antwortet. Auswahl beim Bauen und Bearbeiten eines Klons unter „Rufname der
+Instanz“: **Klon-Name** (Standard, z. B. `tochter` bei `claudia-clone-tochter`), **CLAUDiA** oder ein **eigener Name**
+(höchstens 40 Zeichen). Im laufenden Betrieb änderbar im Klon-Admin unter „Kanäle & Diagnose“, wirksam ab der nächsten
+Nachricht. Gespeichert wird er als `clone.displayName` in der `config.properties` des Klons.
+
+Das Modell erfährt den Namen im System-Prompt. In den Kanälen steht er bei ntfy als Titel und bei E-Mail als Anzeigename des
+Absenders; Matrix, Telegram und MeshCore haben kein solches Feld, dort steht er vor dem Text (`Bunker: …`). Bei MeshCore zählt
+er zu den 120 Zeichen. Heißt die Instanz CLAUDiA, wird nichts vorangestellt.
+
+Ein Paket, das nur den Rufnamen mitbringt, lässt Kanäle, Modell und Keys auf dem Server unverändert.
+
+## Selbstbereinigung (Wipe) für Klon- und Headless-Instanzen
+
+Ein Klon auf einem entfernten Server kann seine Daten selbst überschreiben und löschen: nach Ablauf einer Zeit oder auf
+Befehl. Ohne die folgenden Einträge ist die Funktion aus. Die Oberfläche löst sie **nie** aus. Die Einträge gehören in
+die `config.properties` des Klons (beim systemd-Klon `/var/lib/<paket>/.config/claudia/config.properties`), danach den
+Klon neu starten:
+
+```properties
+# ISO-Zeitpunkt (2026-12-31T23:00:00Z, ohne Zeitzone = Ortszeit) oder Laufzeit in Stunden (72 bzw. 72h)
+clone.expires.at=72h
+# Sicherheits-Code für den Fernbefehl, mindestens 8 Zeichen
+clone.wipe.pin=<langer-zufälliger-code>
+```
+
+- **Ablaufzeit:** Geprüft beim Start und im Betrieb (höchstens 30 s Verzug). Eine Laufzeit in Stunden wird beim ersten
+  Start als fester Zeitpunkt zurückgeschrieben, ein Neustart verlängert sie nicht.
+- **Fernbefehl:** Ein freigegebener Absender schickt über einen aktiven Kanal genau `/wipe <PIN>` (bei E-Mail als ganzen
+  Text oder ganzen Betreff, ohne Signatur). Der Befehl geht nie an das Modell. Nach fünf Fehlversuchen wird der Absender
+  15 Minuten ignoriert. Matrix ohne Absenderliste: jeder im Raum mit PIN. ntfy kennt keine Absender, dort schützen nur
+  Thema, Zugang und PIN. Die PIN steht im Klartext in der Nachricht und damit im Verlauf des Dienstes.
+- **Abgesicherte Klone** starten mit gesetzter PIN ihre eingerichteten Kanäle nur für diesen Befehl; alles andere wird
+  verworfen.
+
+**Beim Klon-Bau mitgeben** (*Abgesicherten Headless-Klon bauen*, nur Ziel „Server“): Unter „Nachrichtenkanäle“ die Kanäle
+anhaken (alle sind wählbar; vorgewählt sind die hier eingeschalteten außer MeshCore, weil es an der Hardware hängt) und
+bei Bedarf Ablaufzeit und Wipe-PIN eintragen. Unter jedem angehakten Kanal stehen die Ziel-Daten der Schwester (z. B.
+eigenes ntfy-Thema, eigene Matrix-Raum-ID, eigenes Postfach), vorausgefüllt mit den hiesigen Werten. Änderungen gelten nur
+für das Paket, die Einstellungen dieser Instanz bleiben unverändert. Wird beim ntfy-Server, beim Postfach-Benutzer oder beim
+MCP-Server etwas geändert, entfallen die dazugehörigen nicht geänderten Zugangsdaten bzw. die Absenderadresse. Fehlt ein
+Pflichtwert, wird nicht gebaut. Nur diese Werte kommen als `config.properties` ins Paket – samt Tokens und Passwörtern der
+gewählten Kanäle. `install-service.sh` übernimmt sie in den Datenordner (dort ersetzt sie vorhandene `channel.*`- und Wipe-Einträge)
+und löscht die Kopie im Paket. `start.sh` übernimmt sie nur, wenn noch keine `config.properties` da ist. Ohne Auswahl und
+ohne Wipe-Angaben bleibt die Konfiguration auf dem Server unberührt. Abgesicherte Klone nutzen die Kanäle nur für `/wipe`
+und die Bestätigung. Telegram: Einen Bot kann nur eine Instanz abfragen, für den Klon also einen eigenen nehmen.
+
+**Setup exportieren** hat ebenfalls eine Kanal-Auswahl (nur eingerichtete Kanäle, ohne eigene Ziel-Felder); nicht angehakte
+Kanäle fehlen im Archiv. MeshCore ist auch dort nicht vorgewählt. Ablaufzeit und PIN wandern nie über das Archiv.
+
+**Was gelöscht wird:** alles im Datenordner (Einstellungen, API-Keys, Tokens, Tabs, Verläufe, Gedächtnis, Vorlagen,
+Logs), Sitzungsarchiv und Scratch-Ordner. Jede Datei wird erst mit Zufallsbytes, dann mit Nullen überschrieben;
+symbolischen Links wird nicht gefolgt, der Arbeitsordner bleibt. Dazu, soweit schreibbar, die eigenen Jars sowie beim
+Klon-Paket `install-service.sh` (enthält das Token) und das `.tar.gz` daneben. Danach folgen die Bestätigung
+„Klon-Daten bereinigt. Instanz beendet.“ und das Prozessende. Zurück bleibt nur die Datei `wiped` (Zeitpunkt), die einen
+erneuten Start verhindert; zum Wiederverwenden löschen (`install-service.sh` tut das selbst).
+
+**Grenzen:**
+
+- Als **systemd-Dienst** liegt das Programm samt eingebautem Schlüssel unter `/opt/<paket>` und gehört `root`. Der Dienst
+  darf es nicht löschen; entfernt werden nur seine Daten. Den Rest löscht `sudo /opt/<paket>/uninstall-service.sh --purge`.
+- Journal-Einträge, `/etc/default/…`, Umgebungsvariablen, Sicherungen und Snapshots des Servers bleiben.
+- Auf SSDs und Copy-on-Write-Dateisystemen ist Überschreiben keine Garantie. Kompromittierte API-Keys zusätzlich beim
+  Anbieter sperren.
+- Läuft auf demselben Rechner die Oberfläche als Mutter mit demselben Datenordner, wird nichts gelöscht.

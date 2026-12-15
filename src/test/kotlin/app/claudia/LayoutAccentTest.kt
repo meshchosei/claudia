@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import app.claudia.ui.CLONES_MANAGE
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.getValue
@@ -186,7 +187,7 @@ class LayoutAccentTest {
         onNodeWithText("Kein LLM gefunden", substring = true).assertExists()
         onNodeWithText("Externer Hinweis: Zweiter Hinweis.", substring = true).assertExists()
         // „Verwalten“-Links führen direkt in die passende Kategorie
-        onNodeWithText("Klone verwalten …").performScrollTo().performClick(); waitForIdle()
+        onNodeWithContentDescription(CLONES_MANAGE).performScrollTo().performClick(); waitForIdle()
         assertEquals(Claudia.SettingsPage.CLONES, c.settings.value)
     }
 
@@ -205,7 +206,7 @@ class LayoutAccentTest {
         val flag0 = onNodeWithContentDescription("Sprache: English").getBoundsInRoot()
         val gear0 = onNodeWithContentDescription(SETTINGS_BUTTON).getBoundsInRoot()
         assertTrue("Einstellungen über den Karten", gear0.bottom <= cards.top + 1.dp)
-        onNodeWithText("Klone verwalten …").performScrollTo(); waitForIdle()
+        onNodeWithContentDescription(CLONES_MANAGE).performScrollTo(); waitForIdle()
         val head = onNodeWithContentDescription("Einklappen: EXTERNE HINWEISE").getBoundsInRoot()
         assertTrue("Karten weggescrollt: ${head.top}", head.top < cards.top)
         assertEquals("Fuß bleibt fest", copy0, onNodeWithText(COPYLEFT).getBoundsInRoot())

@@ -11,14 +11,30 @@ import java.util.Properties
 /** Schlüssel des Erststart-Merkers in `config.properties`. */
 const val DISCLAIMER_VERSION_KEY = "disclaimer_accepted_version"
 
-class Config(val dir: File = File(System.getProperty("user.home"), ".config/claudia")) {
+class Config(val dir: File = defaultDir()) {
     private val file = File(dir, "config.properties")
     private val p = Properties().apply { runCatching { file.inputStream().use { load(it) } } }
 
     operator fun get(key: String): String? = p.getProperty(key)?.takeIf { it.isNotEmpty() }
-    operator fun set(key: String, value: String?) {
-        if (value == null) p.remove(key) else p.setProperty(key, value)
-        runCatching { save() }
+    operator fun set(key: String, value: String?) = update(mapOf(key to value))
+
+    /** Stimmt die Datei mit dem Speicherstand überein? Nach einem Schreibfehler nicht mehr – dann gilt der Speicherstand. */
+    private var synced = true
+    private var sealed = false
+
+    /** Ab jetzt nichts mehr schreiben (Selbstbereinigung): sonst entstünde die gelöschte Datei aus dem Speicher neu. */
+    @Synchronized fun seal() { sealed = true }
+
+    /**
+     * Mehrere Werte in einem Schreibvorgang setzen (null = löschen). Vorher wird die Datei neu gelesen: eine zweite Instanz
+     * mit demselben Verzeichnis kann inzwischen geschrieben haben und darf nicht mit altem Stand überschrieben werden.
+     */
+    @Synchronized fun update(changes: Map<String, String?>) {
+        if (sealed) return
+        if (synced) runCatching { Properties().apply { file.inputStream().use { load(it) } } }
+            .onSuccess { disk -> p.putAll(disk); p.keys.retainAll(disk.keys) }
+        changes.forEach { (key, value) -> if (value == null) p.remove(key) else p.setProperty(key, value) }
+        synced = runCatching { save() }.isSuccess
     }
 
     /**
@@ -60,6 +76,8 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
     var language: String? get() = this["language"]; set(v) { this["language"] = v }
     /** MCP-Server im LAN erreichbar (0.0.0.0) statt nur 127.0.0.1. */
     var lanMode: Boolean get() = this["mcp_bind"] == "lan"; set(v) { this["mcp_bind"] = if (v) "lan" else "local" }
+    /** Eigener (eingehender) MCP-Server eingeschaltet (`mcp.server.enabled`, Standard an). */
+    var mcpServerEnabled: Boolean get() = this["mcp.server.enabled"] != "false"; set(v) { this["mcp.server.enabled"] = v.toString() }
     /** Gemeinsames LAN-Team-Secret (gleich auf allen Rechnern → automatische Kopplung). */
     var teamSecret: String? get() = this["team_secret"]; set(v) { this["team_secret"] = v?.takeIf { it.isNotBlank() } }
 
@@ -131,14 +149,24 @@ class Config(val dir: File = File(System.getProperty("user.home"), ".config/clau
         if (this["mcp.$name.url"] != null) this["mcp.$name.url"] = null
         this["mcp.server.$name.url"] = url.trim()
     }
+    /** Externer Server aktiv? Pausierte Einträge (`mcp.server.<name>.enabled=false`) behalten URL und Token. */
+    fun serverEnabled(name: String): Boolean = this["mcp.server.$name.enabled"] != "false"
+    fun setServerEnabled(name: String, on: Boolean) {
+        require(isValidServerName(name)) { "Ungültiger Servername „$name“" }
+        this["mcp.server.$name.enabled"] = if (on) null else "false"
+    }
     /** Server samt Token dauerhaft speichern (neues Schema). */
     fun setServer(name: String, url: String, token: String?) { setServerUrl(name, url); setServerToken(name, token) }
     /** Eintrag entfernen (beide Schemata) – dauerhaft, auch für die frühere Vorlage meshchosei. */
     fun removeServer(name: String) {
-        listOf("mcp.server.$name.url", "mcp.server.$name.token", "mcp.$name.url", "mcp.$name.token").forEach { if (this[it] != null) this[it] = null }
+        listOf("mcp.server.$name.url", "mcp.server.$name.token", "mcp.$name.url", "mcp.$name.token", "mcp.server.$name.enabled").forEach { if (this[it] != null) this[it] = null }
     }
 
     companion object {
+        /** Eigener Konfigurationsordner (`--config-dir`, Systemeigenschaft [DIR_PROPERTY]) bzw. `~/.config/claudia`. */
+        const val DIR_PROPERTY = "claudia.config.dir"
+        fun defaultDir(): File = System.getProperty(DIR_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
+            ?: File(System.getProperty("user.home"), ".config/claudia")
         /** Servername für Konfiguration und Werkzeuge: Kleinbuchstaben, Ziffern, `-` und `_`, 1–32 Zeichen. */
         fun isValidServerName(n: String): Boolean = Regex("^[a-z0-9][a-z0-9_-]{0,31}$").matches(n)
 

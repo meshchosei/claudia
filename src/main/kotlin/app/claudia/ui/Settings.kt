@@ -1,5 +1,16 @@
 package app.claudia.ui
 
+import app.claudia.channel.normalizeMatrixRoomId
+import app.claudia.Headless
+import app.claudia.core.CloneDisplayName
+import app.claudia.core.CloneExpiryParser
+import app.claudia.core.CloneHandover
+import app.claudia.channel.ChannelType
+import app.claudia.channel.ChannelKeys
+import app.claudia.channel.MatrixConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.claudia.KeyCombo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,10 +19,13 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Schedule
@@ -66,6 +80,7 @@ fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graph
     SettingsPage.COMMANDS -> Icons.Filled.Schedule to b.blue
     SettingsPage.INTERFACE -> Icons.Filled.Keyboard to b.yellow
     SettingsPage.MCP -> Icons.Filled.Hub to b.yellow
+    SettingsPage.CHANNELS -> Icons.Filled.Forum to b.green
     SettingsPage.CLONES -> Icons.Filled.Dns to b.red
     SettingsPage.SECURITY -> Icons.Filled.Security to b.green
     SettingsPage.AGENT_ROLES -> Icons.Filled.Person to b.blue
@@ -78,6 +93,7 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.COMMANDS -> "Geplante Aufgaben, eigene /befehle"
     SettingsPage.INTERFACE -> "Tastenkürzel"
     SettingsPage.MCP -> "Eingehender Server & externe Server"
+    SettingsPage.CHANNELS -> "Matrix, Telegram, ntfy, E-Mail, MeshCore"
     SettingsPage.CLONES -> "Klone, LAN, Team-Secret, Setup"
     SettingsPage.SECURITY -> "Freigaben & Regeln"
     SettingsPage.AGENT_ROLES -> "Profile, Gedächtnis, Sitzungssuche, Vorlagen"
@@ -89,7 +105,12 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
 @Composable
 fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.width(NAV_WIDTH).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), content = content)
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 8.dp), content = content)
+            androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(scroll),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bauhausScrollbarStyle())
+        }
     }
 }
 
@@ -101,8 +122,7 @@ fun NavColumn(content: @Composable ColumnScope.() -> Unit) {
 fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, subtitle: String, selected: Boolean,
             desc: String, iconDesc: String? = null, onClick: () -> Unit) {
     val b = LocalBauhaus.current
-    // Tooltip mit vollem Untertitel (in der Leiste oft gekürzt); klickdurchlässig wie alle Blasen ([Tip])
-    Tip("$title – $subtitle") {
+    // ohne Tooltip: Titel und Untertitel brechen um, statt gekürzt zu werden
     Row(Modifier.fillMaxWidth().background(if (selected) b.accent.copy(alpha = NAV_ACTIVE_ALPHA) else Color.Transparent)
         .semantics { contentDescription = desc; this.selected = selected }.clickable(onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -111,10 +131,9 @@ fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Black else FontWeight.Medium, color = if (selected) b.accent else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-    }
     }
 }
 val NAV_WIDTH = 240.dp
@@ -128,28 +147,41 @@ const val SETTINGS_NAV_ICON = "Kategorie-Icon: "
 @Composable
 private fun Dot(c: Color) = Box(Modifier.padding(top = 1.dp).size(8.dp).background(c))
 
-/** MCP-Status: eingehender Server und externe Server mit Status-Punkten; Verwalten im Overlay. */
+const val MCP_MANAGE = "MCP verwalten"
+/** Kennung der Statusangabe des eingehenden Servers in der Seitenleiste. */
+const val MCP_INCOMING_STATE = "MCP eingehend: Status"
+const val CLONES_MANAGE = "Klone verwalten"
+
+/**
+ * MCP-Status: eingehender Server und externe Server mit Status-Punkten; Verwalten im Overlay. Ohne eingeschalteten
+ * eigenen Server und ohne eingetragenen externen Server unsichtbar.
+ */
 @Composable
 fun McpStatusCard(app: Claudia) {
     val b = LocalBauhaus.current
     val servers by app.mcp.servers.collectAsState()
     val needsToken = servers.count { it.status == McpRegistry.Status.NEEDS_TOKEN }
-    Card("MCP-SERVER", b.red, initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.MCP) }) {
+    val serverOn by app.mcpServerOn.collectAsState()
+    // Die Liste füllt sich erst nach der Prüfung – bis dahin zählt, was eingetragen ist
+    if (!serverOn && servers.isEmpty() && app.config.externalServers().isEmpty()) return
+    Card("MCP-SERVER", b.red, initiallyOpen = true, alert = needsToken > 0, alertKey = needsToken) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(if (app.server.running) b.green else b.red); Spacer(Modifier.width(6.dp))
+            Dot(if (!serverOn) b.muted else if (app.server.running) b.green else b.red); Spacer(Modifier.width(6.dp))
             Text(tr("Eingehend"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("  " + (if (app.server.running) ":${app.server.actualPort}" + (if (app.server.boundLan) " · LAN" else "") else tr("aus")),
-                fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.muted)
+            Text("  " + (if (app.server.running) ":${app.server.actualPort}" + (if (app.server.boundLan) " · LAN" else "") else if (serverOn) tr("nicht gestartet") else tr("Aus")),
+                fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { contentDescription = MCP_INCOMING_STATE })
+            SideIconButton(Icons.Filled.Settings, if (needsToken > 0) tr("Token eintragen …") else tr("MCP verwalten …"), MCP_MANAGE,
+                alert = b.yellow.takeIf { needsToken > 0 }) { app.openSettings(SettingsPage.MCP) }
         }
         servers.forEach { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(when (s.status) { McpRegistry.Status.CONNECTED -> b.green; McpRegistry.Status.NEEDS_TOKEN -> b.yellow; else -> b.muted }); Spacer(Modifier.width(6.dp))
                 Text(s.name, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> tr("verbunden · {0} Werkzeuge", s.tools.size); McpRegistry.Status.NEEDS_TOKEN -> tr("Token nötig"); else -> tr("nicht erreichbar") },
+                Text("  " + when (s.status) { McpRegistry.Status.CONNECTED -> tr("verbunden · {0} Werkzeuge", s.tools.size); McpRegistry.Status.NEEDS_TOKEN -> tr("Token nötig"); McpRegistry.Status.DISABLED -> tr("Aus"); McpRegistry.Status.CHECKING -> tr("prüfe …"); else -> tr("nicht erreichbar") },
                     fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        EditLink(if (needsToken > 0) tr("Token eintragen …") else tr("MCP verwalten …")) { app.openSettings(SettingsPage.MCP) }
     }
 }
 
@@ -197,13 +229,15 @@ fun ClonesStatusCard(app: Claudia) {
     // gezählt werden nur andere Instanzen – nie die Mutter selbst
     val clones = CloneList.of(peers, remotes, secure)
     val (monitor, checkClones) = rememberCloneMonitor(app)
-    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true, onOpen = { app.closeHelp(); app.openSettings(SettingsPage.CLONES) },
+    Card(cloneCardTitle(clones.size), b.green, key = "CLAUDiA-KLONE", initiallyOpen = true,
         trailing = if (secure.isEmpty()) null else { { CloneCheckButton(checkClones) } }) {
         // Mutter zweizeilig wie die Klon-Einträge darunter
         val role by app.role.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = MOTHER_LINE }) {
             Dot(if (role == Role.MOTHER) b.green else b.yellow); Spacer(Modifier.width(6.dp))
-            Text(tr(if (role == Role.MOTHER) "Mutter" else "Schwester"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(tr(if (role == Role.MOTHER) "Mutter" else "Schwester"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.weight(1f))
+            SideIconButton(Icons.Filled.Hub, tr("Klone verwalten …"), CLONES_MANAGE) { app.openSettings(SettingsPage.CLONES) }
         }
         Text(tr("diese Instanz · Port {0}", app.server.actualPort), fontSize = 11.sp, color = b.muted, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
@@ -233,7 +267,6 @@ fun ClonesStatusCard(app: Claudia) {
         if (offline > 0) Text(tr("{0} eingetragen, nicht verbunden", offline), fontSize = 11.sp, color = b.muted)
         val unpaired = found.count { f -> peers.none { it.id == f.id } }
         if (unpaired > 0) Text(tr("{0} im LAN gefunden, nicht gekoppelt", unpaired), fontSize = 11.sp, color = b.yellow)
-        EditLink(tr("Klone verwalten …")) { app.openSettings(SettingsPage.CLONES) }
     }
 }
 
@@ -249,7 +282,9 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
-        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { runCatching { focus.requestFocus() } }
+        // Klick auf freie Fläche holt den Fokus (für Esc) zurück. Bewusst kein clickable: das fasste das ganze Overlay zu EINEM
+        // Semantik-Knoten zusammen, dessen Scroll-Aktion dann vom Menü statt vom Inhalt kam.
+        .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() } } }
         // Tasten-Handler VOR focusable(): sonst liegt er unterhalb des fokussierten Knotens und bekommt Esc nie
         .onPreviewKeyEvent { e -> if (!app.shortcutRecording && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.closeSettings(); true } else false }
         .focusRequester(focus).focusable()
@@ -286,10 +321,11 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
                     .semantics { contentDescription = SETTINGS_CONTENT }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     CompositionLocalProvider(LocalCardSection provides true) {
                         when (page) {
-                            SettingsPage.MODELS -> ModelNotesCard(app)
+                            SettingsPage.MODELS -> { TokenSaverCard(app); ModelNotesCard(app) }
                             SettingsPage.COMMANDS -> CommandsPage(app)
                             SettingsPage.INTERFACE -> InterfacePage(app)
                             SettingsPage.MCP -> { IncomingMcpCard(app); McpServersCard(app) }
+                            SettingsPage.CHANNELS -> ChannelsPage(app)
                             SettingsPage.CLONES -> { InstancesCard(app); SetupSection(app) }
                             SettingsPage.SECURITY -> SecuritySection(app)
                             SettingsPage.AGENT_ROLES -> { AgentProfilesPanel(app); TabManagerPanel(app); MemoryCard(app); SessionToolsPanel(app) }
@@ -387,6 +423,7 @@ internal fun SetupSection(app: Claudia) {
     var withKeys by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var channels by remember { mutableStateOf(CloneHandover.preselected(app.config)) }
     SectionBlock("SETUP UMZIEHEN", b.yellow) {
         Text(tr("Sichert Einstellungen, externe MCP-Server, Katalog-Quellen, CLI-Backends und das globale Gedächtnis in einer .zip – zum Wiederherstellen auf einem anderen Rechner oder Klon. Eigenes MCP-Token und Arbeitsordner bleiben auf diesem Rechner."),
             fontSize = 12.sp, color = b.muted)
@@ -403,13 +440,16 @@ internal fun SetupSection(app: Claudia) {
             modifier = Modifier.width(320.dp).semantics { contentDescription = SETUP_PASSWORD })
         Text(tr("Beim Export nur mit „Keys verschlüsselt mitnehmen“, beim Import nur für verschlüsselte Keys nötig."), fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(8.dp))
+        ChannelPicker(app, channels, SETUP_CHANNEL) { channels = it; msg = null }
+        Text(tr("Nicht angehakte Kanäle fehlen im Archiv."), fontSize = 11.sp, color = b.muted)
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (withKeys && password.length < 8) { msg = tr("Passwort mit mindestens 8 Zeichen nötig") to false }
                 else FilePickers.saveZip("claudia-setup-${java.time.LocalDate.now()}.zip")?.let { target ->
                     msg = runCatching {
                         val s = app.exportSetup(target, if (withKeys) SetupBackup.KeyMode.ENCRYPTED else SetupBackup.KeyMode.OMIT,
-                            password.toCharArray().takeIf { withKeys })
+                            password.toCharArray().takeIf { withKeys }, channels)
                         tr("Exportiert nach {0}: {1} Einstellungen, {2} Keys, {3} Dateien.", target.path, s.settings, s.secrets, s.files.size) to true
                     }.getOrElse { tr("Export fehlgeschlagen: {0}", tr(it.message ?: "")) to false }
                 }
@@ -431,7 +471,148 @@ internal fun SetupSection(app: Claudia) {
     }
 }
 
+/** Kennungen der Kanal-Auswahl (+ Kanalname) und der Wipe-Felder. */
+const val SETUP_CHANNEL = "Setup-Kanal: "
+const val CLONE_CHANNEL = "Klon-Kanal: "
+const val CLONE_WIPE_EXPIRY = "Ablaufzeit der Selbstbereinigung"
+const val CLONE_WIPE_EXPIRY_HINT = "Ablaufzeit-Vorschau"
+const val CLONE_WIPE_PIN = "Notfall-Wipe-PIN"
+const val CLONE_KEY_WARNING = "Klon-Key-Warnung"
+
+/** Eingabefeld für ein eigenes Ziel der Schwester. */
+private class TargetField(val key: String, val label: String, val hint: String, val secret: Boolean = false)
+
+private fun targetFields(type: ChannelType): List<TargetField> = when (type) {
+    ChannelType.MATRIX -> listOf(TargetField("homeserver_url", "Homeserver-URL", "https://matrix-client.matrix.org"),
+        TargetField("default_room_id", "Raum-ID", "!abc123:matrix.org oder matrix.to-Link"),
+        TargetField("access_token", "Access Token", "syt_… / mct_…", secret = true),
+        TargetField("allowed_senders", "Erlaubte Absender", "@ich:matrix.org, … (leer = alle im Raum)"))
+    ChannelType.TELEGRAM -> listOf(TargetField("token", "Bot-Token", "123456789:AA… (von @BotFather)", secret = true),
+        TargetField("allowed_senders", "Erlaubte Chat- oder User-IDs", "123456789, -100…"))
+    ChannelType.NTFY -> listOf(TargetField("topic", "Thema", "claudia-schwester-…"),
+        TargetField("server_url", "Server-URL", "https://ntfy.sh"),
+        TargetField("token", "Access Token", "tk_… (optional)", secret = true))
+    ChannelType.EMAIL -> listOf(TargetField("user", "Benutzername / E-Mail", "claudia@example.org"),
+        TargetField("password", "Passwort", "möglichst ein App-Passwort", secret = true),
+        TargetField("subject_filter", "Betreff-Filter", "optional, z. B. [CLAUDiA]"),
+        TargetField("imap_host", "IMAP-Server", "imap.example.org"), TargetField("imap_port", "IMAP-Port", "993"),
+        TargetField("smtp_host", "SMTP-Server", "smtp.example.org"), TargetField("smtp_port", "SMTP-Port", "465 oder 587"),
+        TargetField("allowed_senders", "Erlaubte Absender", "ich@example.org, …"))
+    ChannelType.MESHCORE -> listOf(TargetField("target", "Kanal- oder Node-Filter", "Kanal-Index, Kanalname oder Node (leer = alles)"),
+        TargetField("server", "MCP-Server", "meshchosei oder http://…/mcp"),
+        TargetField("allowed_senders", "Erlaubte Nodes", "Name oder Schlüsselpräfix, …"))
+}
+
+/** Schalter je Kanal in der Schwester: Schlüssel, Beschriftung, Standard (null = Wert dieser Instanz). */
+private class TargetSwitch(val key: String, val label: String, val default: Boolean?)
+
+private fun targetSwitches(type: ChannelType): List<TargetSwitch> = buildList {
+    add(TargetSwitch(ChannelKeys.AUTO_REPLY, MATRIX_AUTO_REPLY, true))
+    add(TargetSwitch(ChannelKeys.TOKEN_SAVER, CHANNEL_SAVER, null))
+    if (type == ChannelType.EMAIL) {
+        add(TargetSwitch("imap_tls", "IMAP mit TLS", null)); add(TargetSwitch("smtp_tls", "SMTP mit TLS", null))
+        add(TargetSwitch("allow_invalid_tls_cert", "Abweichendes TLS-Zertifikat erlauben", null))
+    }
+}
+
+/** Kennung des Test-Knopfs eines Kanals in der Schwester. */
+fun cloneTestButton(type: ChannelType) = "Klon-Test: ${type.label}"
+const val CLONE_MODEL = "Modell der Schwester"
+
+/** Kennung eines Ziel-Felds der Schwester. */
+fun cloneTargetField(type: ChannelType, label: String) = "Klon-Ziel: ${type.label} · $label"
+
+/** Ziel-Daten der Schwester für einen Kanal, vorausgefüllt mit denen dieser Instanz; [edits] hält nur Geändertes. */
+@Composable
+private fun CloneTargets(app: Claudia, type: ChannelType, edits: MutableMap<Pair<ChannelType, String>, String>) {
+    val b = LocalBauhaus.current
+    val main = remember(type) { app.channelConfig(type).values() + mapOf(ChannelKeys.MODEL to app.channelConfig(type).model,
+        ChannelKeys.PROFILE to app.channelConfig(type).profile?.name.orEmpty()) }
+    val scope = rememberCoroutineScope()
+    val models by app.models.collectAsState()
+    val tabModel by app.model.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<TestResult?>(null) }
+    Column(Modifier.padding(top = 6.dp).border(1.dp, b.line).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(type.label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        targetFields(type).forEach { f ->
+            val id = type to f.key
+            Field(tr(f.label), cloneTargetField(type, f.label), edits[id] ?: main[f.key].orEmpty(), tr(f.hint),
+                { if (f.key == "default_room_id") edits[id]?.let { edits[id] = normalizeMatrixRoomId(it) } },
+                secret = f.secret) { edits[id] = it; result = null }
+        }
+        // KI-Antwort (Standard: an – sonst bleibt die Schwester stumm), Sparmodus und Verbindungsschalter
+        targetSwitches(type).forEach { sw ->
+            val id = type to sw.key
+            val on = (edits[id] ?: sw.default?.toString() ?: main[sw.key]) == "true"
+            CheckRow(tr(sw.label), cloneTargetField(type, sw.label), "", on) { edits[id] = (!on).toString(); result = null }
+        }
+        // eigenes Modell und Arbeitsprofil der Schwester für diesen Kanal (leer = Standard-Modell des Klons)
+        val modelId = type to ChannelKeys.MODEL
+        val profileId = type to ChannelKeys.PROFILE
+        val model = edits[modelId] ?: main[ChannelKeys.MODEL].orEmpty()
+        val profile = edits[profileId] ?: main[ChannelKeys.PROFILE].orEmpty()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(listOfNotNull(model.ifEmpty { tr("Standard-Modell des Klons") }.let { if (model.isEmpty()) it else model.substringAfter(':') },
+                MatrixConfig.parseProfile(profile)?.let { tr(it.label) }).joinToString("  ·  "), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).semantics { contentDescription = cloneTargetField(type, CLONE_MODEL) })
+            val current = models.firstOrNull { it.key == tabModel?.key }
+            NeutralButton(tr(MATRIX_TAKE_MODEL), Modifier.semantics { contentDescription = cloneTargetField(type, MATRIX_TAKE_MODEL) }, enabled = current != null) {
+                current?.let { edits[modelId] = it.key; edits[profileId] = app.roleOf(app.activeTab.value)?.name.orEmpty() }
+            }
+            if (model.isNotEmpty() || profile.isNotEmpty()) IconButtonQuiet("×", tr("Auf Standard zurücksetzen"), cloneTargetField(type, "Modell zurücksetzen")) {
+                edits[modelId] = ""; edits[profileId] = ""
+            }
+        }
+        // Zugang der Schwester vor dem Ausrollen prüfen – mit den hier eingetragenen Werten
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TestButton(cloneTestButton(type), result, busy) {
+                busy = true; result = null
+                val own = edits.filter { it.key.first == type }.mapKeys { it.key.second }
+                scope.launch {
+                    result = withContext(Dispatchers.IO) { CloneHandover(setOf(type), overrides = mapOf(type to own)).test(type, app.config, app.scope) }
+                        .fold({ TestResult(true, it) }, { TestResult(false, it.message ?: it.javaClass.simpleName) })
+                    busy = false
+                }
+            }
+            result?.let { Text((if (it.ok) "✓ " else "✕ ") + it.text.lineSequence().first().take(140), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = if (it.ok) b.green else b.red, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { contentDescription = cloneTestButton(type) + " · Ergebnis" }) }
+        }
+        // zwei Empfänger am selben Ziel stören sich (Telegram) bzw. diese Instanz liest „/wipe PIN“ mit
+        val key = when (type) { ChannelType.TELEGRAM -> "token"; ChannelType.NTFY -> "topic"; ChannelType.MATRIX -> "default_room_id"; else -> null }
+        val shared = key != null && type in CloneHandover.configured(app.config) && main[key].orEmpty().isNotBlank() &&
+            (edits[type to key] ?: main[key]) == main[key]
+        if (shared) Text(tr(if (type == ChannelType.TELEGRAM) "Telegram: Einen Bot kann nur eine Instanz abfragen – für den Klon besser einen eigenen Bot."
+            else "Gleiches Ziel wie hier – diese Instanz liest „/wipe PIN“ mit. Besser ein eigenes Ziel."), fontSize = 11.sp, color = b.red)
+    }
+}
+
+/** Eckige Kästchen je Nachrichtenkanal. Ohne [anyChannel] sind nicht eingerichtete abgeblendet und nicht wählbar. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChannelPicker(app: Claudia, selection: Set<ChannelType>, prefix: String, anyChannel: Boolean = false,
+                          onChange: (Set<ChannelType>) -> Unit) {
+    val b = LocalBauhaus.current
+    val configured = if (anyChannel) ChannelType.entries.toSet() else CloneHandover.configured(app.config)
+    Text(tr("Nachrichtenkanäle"), fontSize = 11.sp, color = b.muted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+        ChannelType.entries.forEach { type ->
+            val usable = type in configured
+            val on = usable && type in selection
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alpha(if (usable) 1f else 0.4f)
+                .semantics { contentDescription = prefix + type.label; selected = on }
+                .clickable(enabled = usable) { onChange(if (on) selection - type else selection + type) }.padding(vertical = 4.dp)) {
+                Box(Modifier.padding(end = 6.dp).size(14.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
+                Text(type.label, fontSize = 13.sp)
+            }
+        }
+    }
+    if (configured.size < ChannelType.entries.size) Text(tr("Abgeblendet = nicht eingerichtet."), fontSize = 11.sp, color = b.muted)
+}
+
 const val CLONE_NAME = "Klon-Name"
+const val CLONE_EDIT_TITLE = "Klon bearbeiten"
 const val CLONE_BUILD = "Abgesicherten Headless-Klon bauen"
 const val CLONE_DEB = "Zusätzlich .deb"
 /** Präfixe der Auswahl-Chips (Zeitlimit/Architektur) für Tests. */
@@ -451,6 +632,38 @@ private fun PickChip(text: String, selected: Boolean, desc: String, enabled: Boo
     }
 }
 
+const val INSTANCE_NAME = "Rufname der Instanz"
+/** Präfix der drei Auswahl-Chips (für Tests). */
+const val INSTANCE_NAME_CHOICE = "Rufname: "
+const val INSTANCE_NAME_CUSTOM = "Eigener Rufname"
+const val INSTANCE_NAME_HINT = "Rufname-Vorschau"
+
+/** Gewählter Rufname als Wert: leer = Klon-Name. */
+internal fun instanceName(choice: CloneDisplayName.Choice, custom: String): String = when (choice) {
+    CloneDisplayName.Choice.CLONE -> ""
+    CloneDisplayName.Choice.MAIN -> CloneDisplayName.MAIN
+    CloneDisplayName.Choice.CUSTOM -> custom.trim()
+}
+
+/** Was an der Auswahl nicht stimmt; null = in Ordnung. */
+internal fun instanceNameProblem(choice: CloneDisplayName.Choice, custom: String): String? =
+    if (choice == CloneDisplayName.Choice.CUSTOM) CloneDisplayName.problem(custom) else null
+
+/** Rufname einer Klon-Instanz: Klon-Name, CLAUDiA oder eigener Name (Klon-Dialog und Klon-Admin). */
+@Composable
+internal fun InstanceNamePicker(choice: CloneDisplayName.Choice, custom: String, cloneName: String, onChoice: (CloneDisplayName.Choice) -> Unit, onCustom: (String) -> Unit) {
+    val b = LocalBauhaus.current
+    Text(tr(INSTANCE_NAME), fontSize = 11.sp, color = b.muted)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        CloneDisplayName.Choice.entries.forEach { c -> PickChip(tr(c.label), choice == c, INSTANCE_NAME_CHOICE + c.label) { onChoice(c) } }
+    }
+    if (choice == CloneDisplayName.Choice.CUSTOM) CompactField(custom, onCustom, singleLine = true, shape = Square, colors = fieldColors(),
+        placeholder = { Text(tr("z. B. Bunker"), fontSize = 12.sp) }, modifier = Modifier.width(320.dp).semantics { contentDescription = INSTANCE_NAME_CUSTOM })
+    val problem = instanceNameProblem(choice, custom)
+    Text(problem ?: tr("Meldet sich als: {0}", CloneDisplayName.resolve(instanceName(choice, custom), cloneName.ifBlank { "…" })), fontSize = 11.sp,
+        color = if (problem != null) b.red else b.muted, modifier = Modifier.semantics { contentDescription = INSTANCE_NAME_HINT })
+}
+
 /**
  * „+ Abgesicherten Headless-Klon bauen“ (in der Klon-Karte): Name, Zeitlimit, Architektur → Paket mit eincompiliertem
  * 256-Bit-Schlüssel (MCP nur damit, nur 127.0.0.1, keine LAN-Discovery, stille Ausgabe). Der fertige Klon erscheint in der Liste.
@@ -463,20 +676,31 @@ const val CLONE_SSH_PORT = "SSH-Port (optional, Standard 22)"
 const val CLONE_SSH_KEY = "SSH-Schlüssel (optional, z. B. ~/.ssh/id_ed25519)"
 
 @Composable
-internal fun SecureCloneBuildForm(app: Claudia) {
+internal fun SecureCloneBuildForm(app: Claudia, edit: SecureClone? = null) {
     val b = LocalBauhaus.current
-    var name by remember { mutableStateOf("") }
-    var expiry by remember { mutableStateOf(CloneBuild.Expiry.NEVER) }
-    var arch by remember { mutableStateOf("amd64") }
-    var deb by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf(CloneBuild.Target.SERVER) }
-    var sshTarget by remember { mutableStateOf("") }
-    var sshPort by remember { mutableStateOf("") }
+    val spec = edit?.spec
+    var name by remember { mutableStateOf(edit?.name.orEmpty()) }
+    var expiry by remember { mutableStateOf(spec?.expiry ?: CloneBuild.Expiry.NEVER) }
+    var arch by remember { mutableStateOf(edit?.arch ?: "amd64") }
+    var deb by remember { mutableStateOf(spec?.deb ?: false) }
+    var target by remember { mutableStateOf(if (edit?.local == true) CloneBuild.Target.LOCAL else CloneBuild.Target.SERVER) }
+    var sshTarget by remember { mutableStateOf(edit?.tunnelTarget.orEmpty()) }
+    var sshPort by remember { mutableStateOf(edit?.sshPort?.takeIf { it > 0 }?.toString().orEmpty()) }
     var sshKey by remember { mutableStateOf("") }
     var deploy by remember { mutableStateOf(false) }
     var cleanOld by remember { mutableStateOf(false) }
+    var channels by remember { mutableStateOf(spec?.handover?.channels ?: CloneHandover.preselected(app.config)) }
+    val savedName = spec?.handover?.displayName.orEmpty()
+    var nameChoice by remember { mutableStateOf(CloneDisplayName.choiceOf(savedName, edit?.name)) }
+    var customName by remember { mutableStateOf(savedName.takeIf { nameChoice == CloneDisplayName.Choice.CUSTOM }.orEmpty()) }
+    var wipeExpiry by remember { mutableStateOf(spec?.handover?.expiresAt.orEmpty()) }
+    var wipePin by remember { mutableStateOf(spec?.handover?.wipePin.orEmpty()) }
+    val targets = remember { mutableStateMapOf<Pair<ChannelType, String>, String>().apply {
+        spec?.handover?.overrides?.forEach { (type, values) -> values.forEach { (k, v) -> put(type to k, v) } } } }
     val state by app.cloneBuild.collectAsState()
     Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
+        if (edit != null) Text(tr("Klon ‚{0}‘ bearbeiten – beim Bauen entsteht ein neues Paket mit neuem Schlüssel.", edit.name), fontSize = 12.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.semantics { contentDescription = CLONE_EDIT_TITLE })
         Text(tr("Für Mietserver: Paket mit eincompiliertem 256-Bit-Schlüssel – MCP nur mit diesem Schlüssel, nur 127.0.0.1 (Zugriff per SSH-Tunnel), keine LAN-Discovery, im Terminal nur die Versionsnummer. Nach Ablauf des Zeitlimits lehnt der Klon alles mit 403 ab und beendet sich."),
             fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(4.dp))
@@ -484,8 +708,10 @@ internal fun SecureCloneBuildForm(app: Claudia) {
             fontSize = 11.sp, color = b.red)
         Spacer(Modifier.height(6.dp))
         CompactField(name, { name = it }, singleLine = true, shape = Square, colors = fieldColors(),
-            label = { Text(tr(CLONE_NAME), fontSize = 12.sp) }, placeholder = { Text("hetzner-1", fontSize = 12.sp) },
+            enabled = edit == null, label = { Text(tr(CLONE_NAME), fontSize = 12.sp) }, placeholder = { Text("hetzner-1", fontSize = 12.sp) },
             modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_NAME })
+        Spacer(Modifier.height(6.dp))
+        InstanceNamePicker(nameChoice, customName, runCatching { Headless.instanceId(name) }.getOrDefault(""), { nameChoice = it }, { customName = it })
         Spacer(Modifier.height(6.dp))
         Text(tr("Zeitlimit"), fontSize = 11.sp, color = b.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
@@ -530,9 +756,61 @@ internal fun SecureCloneBuildForm(app: Claudia) {
                     fontSize = 11.sp, color = b.muted)
             }
         }
+        run {
+            Spacer(Modifier.height(8.dp))
+            ChannelPicker(app, channels, CLONE_CHANNEL, anyChannel = true) { channels = it }
+            Text(tr("Eigene Werte gelten nur für die Schwester – hier bleiben die Einstellungen unverändert."), fontSize = 11.sp, color = b.muted)
+            ChannelType.entries.filter { it in channels }.forEach { type -> key(type) { CloneTargets(app, type, targets) } }
+            Text(tr("Die Schwester beantwortet Nachrichten der gewählten Kanäle mit KI (Standard: KI-Auto-Antwort an) und nimmt darüber /wipe an. Tokens und Passwörter der gewählten Kanäle kommen ins Paket."),
+                fontSize = 11.sp, color = b.muted)
+            Spacer(Modifier.height(6.dp))
+            if (target == CloneBuild.Target.LOCAL) Text(tr("Lokaler Klon: eigener Konfigurationsordner, Start und Pause in der Klon-Liste. Selbstbereinigung gibt es nur für Server-Klone."), fontSize = 11.sp, color = b.muted)
+            if (target == CloneBuild.Target.SERVER) {
+            Text(tr("Selbstbereinigung (optional)"), fontSize = 11.sp, color = b.muted)
+            CompactField(wipeExpiry, { wipeExpiry = it }, singleLine = true, shape = Square, colors = fieldColors(),
+                label = { Text(tr(CLONE_WIPE_EXPIRY), fontSize = 12.sp) }, placeholder = { Text(tr("72, 72h, 3d oder 2027-01-31 23:00"), fontSize = 12.sp) },
+                modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_WIPE_EXPIRY })
+            // dieselbe Auswertung wie beim Bauen (CloneExpiryParser): zeigt, was aus der Eingabe wird
+            if (wipeExpiry.isNotBlank()) {
+                val parsed = CloneExpiryParser.parse(wipeExpiry)
+                val limit = expiry.at(0L).takeIf { expiry.ms > 0 }
+                val late = limit != null && when (parsed) {
+                    is CloneExpiryParser.Result.Relative -> parsed.ms >= limit
+                    is CloneExpiryParser.Result.At -> parsed.epochMs >= System.currentTimeMillis() + limit
+                    else -> false
+                }
+                val (hint, bad) = when (parsed) {
+                    CloneExpiryParser.Result.Invalid -> tr("Ablaufzeit nicht erkannt – erlaubt: {0}", CloneExpiryParser.FORMATS) to true
+                    CloneExpiryParser.Result.Unlimited -> tr("Selbstbereinigung: unbegrenzt") to false
+                    is CloneExpiryParser.Result.Relative -> tr("Selbstbereinigung: {0} ab dem ersten Start", CloneExpiryParser.describe(wipeExpiry).orEmpty()) to false
+                    is CloneExpiryParser.Result.At -> tr("Selbstbereinigung: {0}", CloneExpiryParser.describe(wipeExpiry).orEmpty()) to false
+                }
+                Text(hint, fontSize = 11.sp, color = if (bad) b.red else b.muted, modifier = Modifier.semantics { contentDescription = CLONE_WIPE_EXPIRY_HINT })
+                if (late) Text(tr("Liegt nicht vor dem Zeitlimit – wird beim Bauen auf eine Minute vor dem Zeitlimit vorgezogen"), fontSize = 11.sp, color = b.muted)
+            }
+            CompactField(wipePin, { wipePin = it }, singleLine = true, shape = Square, colors = fieldColors(),
+                label = { Text(tr(CLONE_WIPE_PIN), fontSize = 12.sp) }, placeholder = { Text(tr("mindestens 8 Zeichen"), fontSize = 12.sp) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.width(320.dp).semantics { contentDescription = CLONE_WIPE_PIN })
+            Text(tr("Löscht alle Daten des Klons: nach Ablauf (Stunden zählen ab dem ersten Start) bzw. auf „/wipe PIN“. Leer = aus."), fontSize = 11.sp, color = b.muted)
+            }
+        }
+        if (channels.isNotEmpty()) {
+            val chosen = CloneHandover(channels, overrides = targets.entries.filter { it.key.first in channels }
+                .groupBy({ it.key.first }, { it.key.second to it.value }).mapValues { it.value.toMap() })
+            val taken = remember(channels, targets.toMap(), app.config.lastModel) { chosen.settings(app.config) }
+            val missing = CloneHandover.missingKeys(taken, app.config)
+            val noModel = taken["last_model"].isNullOrBlank()
+            if (missing.isNotEmpty() || noModel) Text(
+                if (noModel) tr("Kein Modell gewählt – die Schwester könnte über die Kanäle nicht antworten") else tr("API-Key fehlt für {0} – die Schwester könnte über die Kanäle nicht antworten", missing.joinToString(", ")),
+                fontSize = 11.sp, color = b.red, modifier = Modifier.semantics { contentDescription = CLONE_KEY_WARNING })
+        }
         Spacer(Modifier.height(6.dp))
         Button(onClick = { app.buildSecureClone(name, expiry, arch, deb, target = target,
-            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }, sshPort = sshPort, sshKey = sshKey, cleanOld = cleanOld) }, enabled = !state.running, shape = Square,
+            deployTo = sshTarget.takeIf { deploy && it.isNotBlank() && target == CloneBuild.Target.SERVER }, sshPort = sshPort, sshKey = sshKey, cleanOld = cleanOld,
+            handover =
+                CloneHandover(channels, if (target == CloneBuild.Target.SERVER) wipeExpiry.trim() else "", if (target == CloneBuild.Target.SERVER) wipePin.trim() else "", targets.entries.filter { it.key.first in channels }
+                    .groupBy({ it.key.first }, { it.key.second to it.value }).mapValues { it.value.toMap() }, instanceName(nameChoice, customName))) }, enabled = !state.running && instanceNameProblem(nameChoice, customName) == null, shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = CLONE_BUILD }) { Text(tr(if (state.running) "Baue …" else CLONE_BUILD), fontSize = 12.sp) }
         if (state.running || state.error != null) {

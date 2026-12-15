@@ -118,11 +118,15 @@ fun tokenColor(level: TokenLevel): Color {
 /** Tooltip-Text eines Tabs: voller Name, exakte Tokens (Eingabe / Ausgabe / Gesamt) und das Limit. */
 fun tabTokenTip(title: String, c: TokenCount, limit: Long?): String = buildString {
     append(title).append('\n')
-    append(tr("Tokens: {0} Eingabe / {1} Ausgabe / {2} gesamt", Tokens.exact(c.input), Tokens.exact(c.output), Tokens.exact(c.total)))
+    append(tokenBreakdown(c))
     append('\n').append(limit?.let { tr("Warnlimit: {0} Tokens", Tokens.exact(it)) } ?: tr("Kein Warnlimit"))
     if (Tokens.level(c.total, limit) == TokenLevel.OVER) append('\n').append(tr("⚠ Warnlimit erreicht"))
     if (c.estimatedCalls > 0) append('\n').append(tr("{0} von {1} Antworten geschätzt (Anbieter ohne Token-Angabe)", c.estimatedCalls, c.calls))
 }
+
+/** „Tokens: … Neu-Input / … Cache-Read / … Output / … gesamt“ (Tab- und Modell-Tooltip, v1.5.0). */
+fun tokenBreakdown(c: TokenCount): String =
+    tr("Tokens: {0} Neu-Input / {1} Cache-Read / {2} Output / {3} gesamt", Tokens.exact(c.newInput), Tokens.exact(c.cacheRead), Tokens.exact(c.output), Tokens.exact(c.total))
 
 /**
  * Hover-Tooltip eines Tabs – dieselbe Blase in der Tab-Leiste und in der Kachel-Titelleiste; [show] = false, solange
@@ -184,13 +188,13 @@ fun TinyButton(text: String, desc: String, color: Color? = null, enabled: Boolea
     }
 }
 
-/** Einzeiliges Eingabefeld (Bauhaus-Rahmen); Enter = [onEnter]. */
+/** Einzeiliges Eingabefeld (Bauhaus-Rahmen); Enter = [onEnter]. [wrap]: lange Werte und Hinweise umbrechen statt abschneiden. */
 @Composable
-fun TinyField(value: String, onChange: (String) -> Unit, desc: String, width: Dp, hint: String = "", onEnter: () -> Unit = {}) {
+fun TinyField(value: String, onChange: (String) -> Unit, desc: String, width: Dp, hint: String = "", wrap: Boolean = false, onEnter: () -> Unit = {}) {
     val b = LocalBauhaus.current
     Box(Modifier.width(width).border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface).padding(horizontal = 6.dp, vertical = 4.dp)) {
-        if (value.isEmpty() && hint.isNotEmpty()) Text(hint, fontSize = 12.sp, color = b.muted, maxLines = 1)
-        BasicTextField(value, onChange, singleLine = true,
+        if (value.isEmpty() && hint.isNotEmpty()) Text(hint, fontSize = 12.sp, color = b.muted, maxLines = if (wrap) Int.MAX_VALUE else 1)
+        BasicTextField(value, onChange, singleLine = !wrap,
             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = desc }.onPreviewKeyEvent { e ->
@@ -219,7 +223,8 @@ fun TokenSection(key: String, count: TokenCount, limit: Long?, onLimit: (Long?) 
             Text(Tokens.exact(v), fontSize = 12.sp, fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
                 color = if (strong && level == TokenLevel.OVER) b.red else MaterialTheme.colorScheme.onSurface)
         }
-        line(tr("Eingabe"), count.input); line(tr("Ausgabe"), count.output); line(tr("Gesamt"), count.total, strong = true)
+        line(tr("Neu-Input"), count.newInput); line(tr("Cache-Read"), count.cacheRead); line(tr("Output"), count.output)
+        line(tr("Gesamt"), count.total, strong = true)
         Text(tr("{0} Antworten", count.calls) + if (count.estimatedCalls > 0) " · " + tr("{0} geschätzt", count.estimatedCalls) else "",
             fontSize = 11.sp, color = b.muted)
         Spacer(Modifier.height(2.dp))
@@ -315,8 +320,9 @@ const val PREFS_MODEL_STATUS = "Pref-Modell-Stand"
 const val PREFS_OWN = "eigen"
 const val PREFS_WORKSPACE = "Pref-Arbeitsordner"
 const val PREFS_PICK_FOLDER = "Pref-Ordner wählen"
+const val PREFS_WORKSPACE_RESET = "Pref-Ordner zurücksetzen"
 const val PREFS_ROLE = "Pref-Profil: "
-const val PREFS_TOOLS = "Pref-Werkzeuge: "
+const val PREFS_SAVER = "Pref-Sparmodus: "
 const val PREFS_PROMPT = "Pref-Systemprompt"
 const val PREFS_ERROR = "Pref-Fehler"
 const val PREFS_GLOBAL = "global"
@@ -335,6 +341,8 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
     val models by app.models.collectAsState()
     val globalRole by app.agentRole.collectAsState()
     val globalTools by app.toolsEnabled.collectAsState()
+    // was ohne eigene Festlegung gilt (in Kanal-Tabs auch der Sparmodus des Kanals)
+    val inherited = remember(globalTools) { app.inheritedSaver(s) }
     val start = remember { s.prefs.value }
     var model by remember { mutableStateOf(start.model) }
     var workspace by remember { mutableStateOf(start.workspace.orEmpty()) }
@@ -344,6 +352,9 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
     var query by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val active by s.model.collectAsState()
+    val current by s.workspace.collectAsState()
+    // der Ordner, der ohne eigene Festlegung gilt
+    val globalDir = remember(current) { app.inheritedWorkspace(s) }
     val routerOn by s.routerOn.collectAsState()
     // Modell ohne eigene Festlegung bzw. mit der aktuellen Auswahl – es ist in der Liste immer markiert
     val globalKey = app.globalModelKey(s)
@@ -387,15 +398,25 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
                 }
                 head("ARBEITSORDNER")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TinyField(workspace, { workspace = it; error = null }, PREFS_WORKSPACE, 340.dp, hint = tr("leer = global"))
+                    Box(Modifier.weight(1f)) {
+                        TinyField(workspace, { workspace = it; error = null }, PREFS_WORKSPACE, 520.dp,
+                            hint = tr("Global: {0}", globalDir.path), wrap = true)
+                    }
+                    if (workspace.isNotEmpty()) Tip(tr("Auf Global zurücksetzen")) {
+                        Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = PREFS_WORKSPACE_RESET }
+                            .clickable { workspace = ""; error = null }.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
                     TinyButton(tr("Wählen …"), PREFS_PICK_FOLDER) { pickFolder()?.let { workspace = it.path } }
                 }
                 head("ARBEITSPROFIL")
                 PrefChoice(listOf<Pair<AgentRole?, String>>(null to tr("Global")) + AgentRole.entries.map { it to tr(it.label) }, role,
                     { PREFS_ROLE + (it?.name ?: PREFS_GLOBAL) }) { role = it }
-                head("WERKZEUGE")
-                PrefChoice(listOf<Pair<Boolean?, String>>(null to tr("Global") + " (" + tr(if (globalTools) "An" else "Aus") + ")", true to tr("An"), false to tr("Aus")),
-                    tools, { PREFS_TOOLS + when (it) { null -> PREFS_GLOBAL; true -> "an"; false -> "aus" } }) { tools = it }
+                head(TOKEN_SAVER_LABEL.uppercase())
+                Text(tr("Lässt das Werkzeug-Schema weg: ~6.000–8.000 Input-Tokens weniger bei reinen Chat-Fragen."), fontSize = 11.sp, color = b.muted,
+                    modifier = Modifier.padding(bottom = 4.dp))
+                // gespeichert wird „Werkzeuge an/aus“: Sparmodus An = tools false
+                PrefChoice(listOf<Pair<Boolean?, String>>(null to tr("Global") + " (" + tr(if (inherited) "An" else "Aus") + ")", false to tr("An"), true to tr("Aus")),
+                    tools, { PREFS_SAVER + when (it) { null -> PREFS_GLOBAL; false -> "an"; true -> "aus" } }) { tools = it }
                 if ((role ?: globalRole) == AgentRole.CAREFUL_REVIEWER)
                     Text(tr("„Vorsichtiger Prüfer“ arbeitet immer ohne Werkzeuge."), fontSize = 11.sp, color = b.muted)
                 head("EIGENES SYSTEM-PROMPT (ZUSATZ)")
@@ -417,7 +438,7 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
 }
 
 @Composable
-private fun PrefModelRow(name: String, provider: String, on: Boolean, desc: String, onClick: () -> Unit) {
+internal fun PrefModelRow(name: String, provider: String, on: Boolean, desc: String, onClick: () -> Unit) {
     val b = LocalBauhaus.current
     Row(Modifier.fillMaxWidth().background(if (on) b.blue.copy(alpha = 0.18f) else Color.Transparent)
         .semantics { contentDescription = desc; selected = on }.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -454,7 +475,8 @@ fun ModelTokenBadge(app: Claudia, m: LlmModel, open: Boolean, onClick: () -> Uni
     val level = t?.level ?: TokenLevel.NONE
     val b = LocalBauhaus.current
     val over = level == TokenLevel.OVER
-    Tip(tr("Token-Verbrauch: Reset und Warnlimit"), show = !open) {
+    val tip = tr("Token-Verbrauch: Reset und Warnlimit") + (t?.count?.takeIf { it.total > 0 }?.let { "\n" + tokenBreakdown(it) } ?: "")
+    Tip(tip, show = !open) {
         Text(tokenBadgeText(total, suffix = true), fontSize = 11.sp, maxLines = 1, softWrap = false,
             fontWeight = if (over || open) FontWeight.Bold else FontWeight.Normal,
             color = when { over -> Color.White; total == 0L && t?.limit == null -> b.muted.copy(alpha = 0.6f); else -> tokenColor(level).takeIf { level != TokenLevel.OK && level != TokenLevel.NONE } ?: MaterialTheme.colorScheme.onSurface },
@@ -573,8 +595,9 @@ const val TAB_DELETE_CONFIRM = "Endgültig löschen bestätigen"
 const val TAB_DELETE_CANCEL = "Löschen abbrechen"
 
 /**
- * 4-Wege-Schutzabfrage beim Schließen eines arbeitenden Tabs (× oder Strg+W, siehe [Claudia.requestCloseTab]):
- * so lassen · im Hintergrund fertig laufen lassen · beenden & schließen · beenden & endgültig löschen.
+ * Schutzabfrage beim Schließen eines Tabs (× oder Strg+W, siehe [Claudia.requestCloseTab]). Arbeitet er: so lassen ·
+ * im Hintergrund fertig laufen lassen · beenden & schließen · beenden & endgültig löschen. Warten nur Aufträge in der
+ * Warteschlange: so lassen · schließen · endgültig löschen.
  */
 @Composable
 fun CloseBusyTabDialog(app: Claudia) {
@@ -586,25 +609,38 @@ fun CloseBusyTabDialog(app: Claudia) {
     val named by s.named.collectAsState()
     val model by s.model.collectAsState()
     val pending by s.pending.collectAsState()
+    val busy by s.busy.collectAsState()
+    val queue by s.queue.collectAsState()
+    val working = busy || pending != null
     fun choose(c: Claudia.CloseChoice) { app.resolveCloseTab(s.id, c) }
     BauhausDialog(onDismissRequest = { choose(Claudia.CloseChoice.KEEP) }, confirmButton = {}, color = b.red, maxWidth = 560.dp,
         modifier = Modifier.semantics { contentDescription = CLOSE_DIALOG + title },
-        title = { Text(tr("TAB ARBEITET NOCH"), fontWeight = FontWeight.Black, letterSpacing = 1.sp) },
+        title = { Text(tr(if (working) "TAB ARBEITET NOCH" else "WARTESCHLANGE NICHT LEER"), fontWeight = FontWeight.Black, letterSpacing = 1.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("In „{0}“ läuft gerade ein Auftrag{1}. Was soll passieren?", title, model?.let { " (" + it.id + ")" } ?: ""), fontSize = 13.sp)
+                Text(if (working) tr("In „{0}“ läuft gerade ein Auftrag{1}. Was soll passieren?", title, model?.let { " (" + it.id + ")" } ?: "")
+                    else tr("Wartende Aufträge in „{0}“: {1}. Was soll passieren?", title, queue.size), fontSize = 13.sp)
+                if (working && queue.isNotEmpty()) Text(tr("Wartende Aufträge in der Warteschlange: {0}", queue.size), fontSize = 12.sp, color = b.red)
                 if (pending != null) Text(tr("Der Auftrag wartet auf eine Freigabe."), fontSize = 12.sp, color = b.red)
-                CloseOption("1", tr(CLOSE_KEEP) + " " + tr("(Abbrechen)"), tr("Dialog schließen – Tab und laufendes LLM bleiben unverändert."),
+                CloseOption("1", tr(CLOSE_KEEP) + " " + tr("(Abbrechen)"),
+                    if (working) tr("Dialog schließen – Tab und laufendes LLM bleiben unverändert.") else tr("Dialog schließen – Tab und Warteschlange bleiben unverändert."),
                     b.line, CLOSE_KEEP) { choose(Claudia.CloseChoice.KEEP) }
-                CloseOption("2", tr(CLOSE_BACKGROUND),
+                if (working) CloseOption("2", tr(CLOSE_BACKGROUND),
                     if (named) tr("Tab verschwindet aus der Leiste, der Auftrag läuft im Hintergrund fertig; das Ergebnis landet im benannten Tab (wiederherstellbar).")
                     else tr("Tab verschwindet aus der Leiste, der Auftrag läuft im Hintergrund fertig; das Ergebnis landet im Sitzungsarchiv."),
                     b.blue, CLOSE_BACKGROUND) { choose(Claudia.CloseChoice.BACKGROUND) }
-                CloseOption("3", tr(CLOSE_STOP),
-                    if (named) tr("Bricht den Auftrag sofort ab; der bisherige Stand bleibt zum Wiederherstellen erhalten.")
-                    else tr("Bricht den Auftrag sofort ab; das bisherige Gespräch landet im Sitzungsarchiv."),
+                CloseOption(if (working) "3" else "2", tr(if (working) CLOSE_STOP else "Tab schließen"),
+                    when {
+                        !working && named -> tr("Die wartenden Aufträge bleiben im benannten Tab erhalten (wiederherstellbar).")
+                        !working -> tr("Die wartenden Aufträge werden verworfen; das Gespräch landet im Sitzungsarchiv.")
+                        named -> tr("Bricht den Auftrag sofort ab; der bisherige Stand bleibt zum Wiederherstellen erhalten.")
+                        queue.isNotEmpty() -> tr("Bricht den Auftrag sofort ab und verwirft die Warteschlange; das Gespräch landet im Sitzungsarchiv.")
+                        else -> tr("Bricht den Auftrag sofort ab; das bisherige Gespräch landet im Sitzungsarchiv.")
+                    },
                     b.yellow, CLOSE_STOP) { choose(Claudia.CloseChoice.STOP_CLOSE) }
-                CloseOption("4", tr(CLOSE_DELETE), tr("Bricht den Auftrag sofort ab und entfernt den Tab vollständig – auch aus named_tabs.json."),
+                CloseOption(if (working) "4" else "3", tr(if (working) CLOSE_DELETE else "Tab endgültig löschen"),
+                    if (working) tr("Bricht den Auftrag sofort ab und entfernt den Tab vollständig – auch aus named_tabs.json.")
+                    else tr("Entfernt den Tab samt Warteschlange vollständig – auch aus named_tabs.json."),
                     b.red, CLOSE_DELETE) { choose(Claudia.CloseChoice.STOP_DELETE) }
             }
         })

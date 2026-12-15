@@ -8,7 +8,10 @@ import kotlinx.coroutines.flow.update
 /** Ein Eintrag im Verlauf (Oberfläche, MCP `get_claudia_history`). Texte sind von Geheimnissen bereinigt. */
 data class HistoryEvent(val timeMs: Long, val kind: Kind, val text: String, val tool: String? = null, val file: String? = null, val severity: String? = null,
                         /** Laufende Nummer (stabil, auch wenn alte Einträge wegfallen). */
-                        val seq: Long = 0) {
+                        val seq: Long = 0,
+                        /** Versandstand einer eigenen Nachricht an einen Nachrichtenkanal; sonst null. */
+                        val delivery: Delivery? = null) {
+    enum class Delivery { SENDING, SENT, FAILED }
     enum class Kind { PROMPT, TOOL_CALL, TOOL_RESULT, FILE_CHANGE, ANSWER, ERROR, REVIEW, SYSTEM }
 }
 
@@ -21,18 +24,24 @@ class History(private val max: Int = 1000, private val now: () -> Long = System:
     val nextSeq: Long @Synchronized get() = counter + 1
 
     @Synchronized
-    fun add(kind: HistoryEvent.Kind, text: String, tool: String? = null, file: String? = null, severity: String? = null): HistoryEvent {
-        val e = HistoryEvent(now(), kind, Redact.text(text), tool, file, severity, seq = ++counter)
+    fun add(kind: HistoryEvent.Kind, text: String, tool: String? = null, file: String? = null, severity: String? = null,
+            delivery: HistoryEvent.Delivery? = null): HistoryEvent {
+        val e = HistoryEvent(now(), kind, Redact.text(text), tool, file, severity, seq = ++counter, delivery = delivery)
         _events.update { (it + e).takeLast(max) }
         return e
     }
 
     /** Gespeicherten Eintrag wiederherstellen (Tabs nach Neustart) – mit ursprünglicher Zeit, neuer laufender Nummer. */
     @Synchronized
-    fun restore(kind: HistoryEvent.Kind, text: String, timeMs: Long, tool: String? = null, file: String? = null): HistoryEvent {
-        val e = HistoryEvent(timeMs, kind, Redact.text(text), tool, file, seq = ++counter)
+    fun restore(kind: HistoryEvent.Kind, text: String, timeMs: Long, tool: String? = null, file: String? = null, delivery: HistoryEvent.Delivery? = null): HistoryEvent {
+        val e = HistoryEvent(timeMs, kind, Redact.text(text), tool, file, seq = ++counter, delivery = delivery)
         _events.update { (it + e).takeLast(max) }
         return e
+    }
+
+    /** Versandstand des Eintrags [seq] nachtragen. */
+    fun setDelivery(seq: Long, delivery: HistoryEvent.Delivery) {
+        _events.update { list -> list.map { if (it.seq == seq) it.copy(delivery = delivery) else it } }
     }
 
     fun clear() { _events.value = emptyList() }

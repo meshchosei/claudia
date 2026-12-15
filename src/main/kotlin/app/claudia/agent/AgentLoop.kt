@@ -124,8 +124,10 @@ class AgentLoop(
         return conversation.size
     }
 
-    suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList()): String {
-        history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) prompt else (prompt.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
+    suspend fun run(prompt: String, model: LlmModel, onChange: () -> Unit = {}, attachments: List<Attachment> = emptyList(),
+                    /** Text der Chat-Blase, falls er vom Auftrag an das Modell abweicht (Nachrichtenkanäle). */
+                    shown: String = prompt): String {
+        history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) shown else (shown.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
         taskGrants.clear(); blockedCalls.clear(); signals.reset()
         conversation += Attachments.userMessage(prompt, attachments)
         onChange()

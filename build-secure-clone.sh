@@ -9,11 +9,11 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Aufruf: ./build-secure-clone.sh --name <name> [--expires never|1h|24h|7d|30d|<n>h|<n>d|<epochMillis>]
+Aufruf: ./build-secure-clone.sh --name <name> [--expires never|<n>|<n>m|<n>h|<n>d|<n>w|<datum>|<epochMillis>]
                                 [--arch amd64|arm64] [--deb] [--out <ordner>] [--port <n>] [--online] [--dry-run]
 
   --name      Klon-Name (3–40 Zeichen a–z, 0–9, -) → claudia-clone-<name>.tar.gz
-  --expires   Zeitlimit (Standard: never = unbegrenzt)
+  --expires   Zeitlimit (Standard: never = unbegrenzt; 72 = 72 Stunden, 30m, 3d, 1w, 2030-01-31 18:30, ISO-8601)
   --arch      amd64 (mit gebündelter Java-Laufzeit, Rückfall System-Java) oder arm64 (System-Java ≥ 17)
   --deb       zusätzlich claudia-clone-<name>.deb (nur amd64)
   --out       Zielordner (Standard: ~/claudia-clones)
@@ -24,6 +24,8 @@ Aufruf: ./build-secure-clone.sh --name <name> [--expires never|1h|24h|7d|30d|<n>
 Java-Laufzeit (amd64): selbst gesetztes claudia.jdk (CLAUDIA_JDK oder gradle.properties), sonst portables Temurin 21 aus
 ~/.cache/claudia-build/ (einmaliger Download, auch ohne --online). Verlangt sie mehr als glibc 2.31, bricht der Bau ab.
 
+Kanäle/Selbstbereinigung/Rufname (clone.displayName): Umgebungsvariable CLONE_CONFIG = Pfad einer config.properties,
+die ins Paket kommt. Ohne Eintrag ist der Rufname der Klon-Name.
 Schlüssel: Umgebungsvariable CLONE_SECRET (32–128 Zeichen A–Z a–z 0–9 _ -), sonst neu erzeugt (64 Hex = 256 Bit).
 EOF
 }
@@ -59,14 +61,29 @@ NAME="$(printf '%s' "$NAME" | tr 'A-Z_ ' 'a-z--')"
 [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fail "--port: 1–65535"
 
 NOW_MS=$(( $(date +%s) * 1000 ))
-case "$EXPIRES" in
-  never|0|"") EXPIRES_AT=0 ;;
-  [0-9]*h) EXPIRES_AT=$(( NOW_MS + ${EXPIRES%h} * 3600000 )) ;;
-  [0-9]*d) EXPIRES_AT=$(( NOW_MS + ${EXPIRES%d} * 86400000 )) ;;
-  *) [[ "$EXPIRES" =~ ^[0-9]{12,}$ ]] || fail "--expires: never, 1h, 24h, 7d, 30d, <n>h, <n>d oder Epoch-Millisekunden"
-     EXPIRES_AT="$EXPIRES"
-     [ "$EXPIRES_AT" -gt "$NOW_MS" ] || fail "--expires liegt in der Vergangenheit" ;;
-esac
+# Gleiche Regeln wie CloneExpiryParser in der App: leer/never/0 = unbegrenzt, reine Zahl = Stunden, <n>m/h/d/w,
+# Datum/Uhrzeit (2030-01-31 18:30) oder ISO-8601, ab 12 Ziffern Epoch-Millisekunden
+RAW_EXPIRES="$(printf '%s' "$EXPIRES" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
+EXPIRES="$(printf '%s' "$RAW_EXPIRES" | tr 'A-Z' 'a-z' | tr -d ' ')"
+EXPIRES_FORMATS="never, <n> (Stunden), <n>m, <n>h, <n>d, <n>w, YYYY-MM-DD HH:mm, ISO-8601 oder Epoch-Millisekunden"
+DATE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}([ Tt][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?$'
+if [[ "$EXPIRES" =~ ^[0-9]{1,7}$ && "$EXPIRES" =~ [1-9] ]]; then EXPIRES="${EXPIRES}h"; fi   # reine Zahl = Stunden
+if [[ "$EXPIRES" =~ ^(never|none|nie|unbegrenzt|unlimited|0+)?$ ]]; then
+  EXPIRES_AT=0
+elif [[ "$EXPIRES" =~ ^([0-9]{1,7})(m|min|h|std|d|t|w)$ ]]; then
+  N=$(( 10#${BASH_REMATCH[1]} ))
+  case "${BASH_REMATCH[2]}" in m|min) UNIT=60000 ;; h|std) UNIT=3600000 ;; d|t) UNIT=86400000 ;; *) UNIT=604800000 ;; esac
+  [ "$N" -gt 0 ] && [ $(( N * UNIT )) -le $(( 87600 * 3600000 )) ] || fail "--expires: Dauer 1 Minute bis 10 Jahre"
+  EXPIRES_AT=$(( NOW_MS + N * UNIT ))
+elif [[ "$EXPIRES" =~ ^[0-9]{12,}$ ]]; then
+  EXPIRES_AT="$EXPIRES"
+elif [[ "$RAW_EXPIRES" =~ $DATE_RE ]]; then
+  S="$(date -d "$(printf '%s' "$RAW_EXPIRES" | sed -E 's/^([0-9-]+)[Tt]/\1 /; s/z$/Z/')" +%s 2>/dev/null)" || fail "--expires: Datum nicht lesbar ($EXPIRES_FORMATS)"
+  EXPIRES_AT=$(( S * 1000 ))
+else
+  fail "--expires: $EXPIRES_FORMATS"
+fi
+[ "$EXPIRES_AT" = 0 ] || [ "$EXPIRES_AT" -gt "$NOW_MS" ] || fail "--expires liegt in der Vergangenheit"
 
 GENERATED=0
 SECRET="${CLONE_SECRET:-}"
@@ -76,6 +93,13 @@ if [ -z "$SECRET" ]; then
 fi
 [[ "$SECRET" =~ ^[A-Za-z0-9_-]{32,128}$ ]] || fail "CLONE_SECRET: 32–128 Zeichen A–Z a–z 0–9 _ -"
 
+# optional: config.properties (Kanäle, Selbstbereinigung), die ins Paket kommt
+CONFIG="${CLONE_CONFIG:-}"
+if [ -n "$CONFIG" ]; then
+  [ -f "$CONFIG" ] || fail "CLONE_CONFIG: Datei nicht gefunden"
+  CONFIG="$(readlink -f "$CONFIG")"
+fi
+
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="claudia-clone-${NAME}"
 TASKS="cloneDist"; [ "$DEB" = 1 ] && TASKS="cloneDist packageDeb"
@@ -83,6 +107,7 @@ TASKS="cloneDist"; [ "$DEB" = 1 ] && TASKS="cloneDist packageDeb"
 if [ "$DRY" = 1 ]; then
   echo "PLAN: ${PKG} arch=${ARCH} expiresAt=${EXPIRES_AT} deb=${DEB} port=${PORT} out=${OUT} tasks=${TASKS}"
   echo "PLAN: Schlüssel gesetzt (${#SECRET} Zeichen), Quellen ${SRC}"
+  [ -z "$CONFIG" ] || echo "PLAN: config.properties kommt ins Paket"
   exit 0
 fi
 
@@ -109,7 +134,8 @@ tar -C "$SRC" --exclude=./build --exclude=./.gradle --exclude=./.git --exclude=.
 echo "Baue ${PKG} (${ARCH}$( [ "$EXPIRES_AT" = 0 ] && echo ", unbegrenzt" || echo ", Ablauf $(date -d "@$(( EXPIRES_AT / 1000 ))" '+%Y-%m-%d %H:%M')" )) …"
 # Schlüssel über die Umgebung (nicht in der Prozessliste); Gradle liest ORG_GRADLE_PROJECT_* als Project-Property
 ( cd "$WORK" && ORG_GRADLE_PROJECT_cloneSecret="$SECRET" ./gradlew $OFFLINE -q --console=plain "${JDK_ARGS[@]}" \
-    -PcloneName="$NAME" -PcloneExpiresAt="$EXPIRES_AT" -PcloneStealth=true -PcloneArch="$ARCH" -PclonePort="$PORT" $TASKS )
+    -PcloneName="$NAME" -PcloneExpiresAt="$EXPIRES_AT" -PcloneStealth=true -PcloneArch="$ARCH" -PclonePort="$PORT" \
+    ${CONFIG:+"-PcloneConfig=$CONFIG"} $TASKS )
 
 mkdir -p "$OUT"
 umask 077

@@ -22,4 +22,24 @@ if command -v systemctl >/dev/null 2>&1; then
     exit 1
   fi
 fi
+# Mitgegebene Kanäle/Modell/Selbstbereinigung in den Datenordner übernehmen (ersetzt dort channel.*, die Wipe-Regeln
+# und Modell/Anbieter-Keys – wie install-service.sh). Danach bleibt im Paket keine Kopie.
+SEED="$D/config.properties"
+if [ -f "$SEED" ]; then
+  C="$HOME/.config/claudia"
+  CONF="$C/config.properties"
+  if [ -L "$CONF" ]; then echo "FEHLER: $CONF ist ein symbolischer Link – bitte prüfen und entfernen" >&2; exit 1; fi
+  (
+    umask 077; mkdir -p "$C"
+    NEW="$(mktemp "$C/config.XXXXXX")"
+    # bringt das Paket nur den Rufnamen mit, bleibt alles andere stehen
+    DROP='^(channel\.|clone\.(expires\.at|wipe\.pin|displayName)=|last_model=|openrouter_api_key=|freellmapi_(key|url)=|agent_role=|provider\.)'
+    grep -Evq '^(#|[[:space:]]*$|clone\.displayName=)' "$SEED" || DROP='^clone\.displayName='
+    if [ -f "$CONF" ]; then grep -Ev "$DROP" "$CONF" > "$NEW" || true; fi
+    cat "$SEED" >> "$NEW"
+    mv -f "$NEW" "$CONF"
+  ) || exit 1
+  rm -f "$SEED"
+  echo "Kanäle/Modell/Selbstbereinigung aus dem Paket übernommen"
+fi
 exec "$D/bin/@PKG@" --port @PORT@ --daemon "$@"

@@ -5,11 +5,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -96,8 +98,8 @@ class SettingsOverlayTest {
         onNodeWithText("IMMER MIT DIALOG").assertExists()
         onNodeWithContentDescription(SECTION_PREFIX + "ARBEITSORDNER").assertDoesNotExist()   // Arbeitsordner nur im Cockpit
         onNodeWithText("sudo, su, pkexec, doas – jeder Aufruf", substring = true).assertExists()
-        // nur vier Kategorien: Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
-        assertEquals(listOf("Modelle & Katalog", "Befehle & Zeitplan", "MCP & Vernetzung", "Oberfläche & Darstellung", "Klone", "Sicherheit",
+        // Kategorien-Liste; Darstellung & Sprache gibt es nur im Fuß, nicht im Overlay
+        assertEquals(listOf("Modelle & Katalog", "Befehle & Zeitplan", "MCP & Vernetzung", "Nachrichtenkanäle", "Oberfläche & Darstellung", "Klone", "Sicherheit",
             "Profile & Sitzungen", "Backup & Restore", "System-Check"), SettingsPage.values().map { it.title })
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Darstellung & Sprache").assertDoesNotExist()
         onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Sicherheit & Arbeitsordner").assertDoesNotExist()
@@ -151,5 +153,34 @@ class SettingsOverlayTest {
         input.performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.Comma); keyUp(Key.CtrlLeft) }
         waitForIdle()
         assertEquals(SettingsPage.SECURITY, c.settings.value)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun navigationScrollsInLowWindowWithoutStealingContentScroll() = runDesktopComposeUiTest(width = 1360, height = 520) {
+        val c = claudia()
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
+        val last = SETTINGS_NAV_PREFIX + "System-Check"
+        onNodeWithContentDescription(last).assertIsNotDisplayed()
+        // Inhalt scrollt selbst (nicht das Menü)
+        onNodeWithContentDescription("✎ Projekt: 0/40 Fakten").performScrollTo().assertIsDisplayed()
+        // unterster Menüpunkt ist erreichbar und anklickbar
+        onNodeWithContentDescription(last).performScrollTo().assertIsDisplayed().performClick(); waitForIdle()
+        assertEquals(SettingsPage.SYSTEM_DOCTOR, c.settings.value)
+    }
+
+    /** Menüpunkte zeigen ihren Text selbst – beim Überfahren erscheint keine Blase, die ihn wiederholt. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun navigationItemsHaveNoRedundantTooltip() = runDesktopComposeUiTest(width = 1360, height = 860) {
+        val c = claudia()
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        waitForIdle()
+        c.openSettings(SettingsPage.MODELS); waitForIdle()
+        val item = onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Klone")
+        item.performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1500); waitForIdle()
+        onNodeWithText("Klone – ", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("Klone, LAN, Team-Secret, Setup", useUnmergedTree = true).assertExists()
     }
 }

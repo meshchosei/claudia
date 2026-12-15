@@ -51,7 +51,9 @@ private suspend fun follow(net: PeerNetwork, peer: String, first: JSONObject, wa
  * denn die Empfängerin lässt jede schreibende Aktion von ihrem Menschen bestätigen. Teilaufträge werden nicht
  * weiterdelegiert (keine Kreise, keine Ketten).
  */
-class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> String, private val inDelegatedRun: () -> Boolean) : Tool {
+class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> String, private val inDelegatedRun: () -> Boolean,
+    /** Auftrag aus einem Nachrichtenkanal: nicht an Klone weitergeben (dort gälten deren automatische Freigaben). */
+    private val fromChannel: () -> Boolean = { false }) : Tool {
     override val name = "delegate_task"
     override val description = "Übergibt einen in sich geschlossenen Teilauftrag an einen freien Klon (Schwester-Instanz) von CLAUDiA (eigenes Modell, eigener " +
         "Arbeitsordner, läuft parallel) und wartet auf ihr Ergebnis. Ohne instance wird die erste freie (ready) Instanz gewählt. " +
@@ -70,6 +72,7 @@ class DelegateTaskTool(private val net: PeerNetwork, private val selfId: () -> S
         .put("from_chain", JSONArray(listOf(selfId()))).put("wait_seconds", minOf(wait, SLICE_S)).apply { if (model != null) put("model", model) }
 
     override suspend fun run(args: JSONObject): ToolOutput {
+        if (fromChannel()) return ToolOutput("Aufträge aus einem Nachrichtenkanal werden nicht an Klone weitergegeben – bitte selbst erledigen.", isError = true)
         if (inDelegatedRun()) return ToolOutput("Dies ist selbst ein Teilauftrag – bitte selbst erledigen, nicht weiterdelegieren.", isError = true)
         val task = args.optString("task").trim()
         if (task.isEmpty()) return ToolOutput("task fehlt", isError = true)
