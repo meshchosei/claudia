@@ -62,6 +62,7 @@ Du kannst diese Ordner jederzeit ansehen, sichern oder löschen.
 | **ntfy-Kanal** (ntfy.sh oder dein Server) | nur wenn du ihn aktivierst oder testest | Zugang, Thema, Antworten und deine Nachrichten; wer das Thema kennt und Zugriff hat, kann mitlesen |
 | **E-Mail-Kanal** (dein IMAP-/SMTP-Anbieter) | nur wenn du ihn aktivierst oder testest | Anmeldung, Abruf neuer Post im eingestellten Ordner, Versand der Antworten |
 | **MeshCore-Kanal** (dein meshchōsei) | nur wenn du ihn aktivierst oder testest | Abruf und Versand über den MCP-Server; die Nachrichten gehen anschließend per Funk und können mitgehört werden |
+| **Git-Monitor** (GitHub, Codeberg, GitLab oder dein Server) | nur wenn du ihn aktivierst oder testest | regelmäßige Leseanfragen zu den eingetragenen Repositories, dazu der API-Token des jeweiligen Servers, falls eingetragen. Mit Weiterleitung gehen Meldungen samt Text auch an den gewählten Kanal, mit KI-Auto-Antwort an das Modell |
 
 **Frische Installation:** CLAUDiA startet „nackt“ – es nutzt nur lokale LLMs und Anbieter, für die du in CLAUDiA selbst
 einen Key einträgst. Keys aus Umgebungsvariablen oder Shell-Dateien (z. B. `~/.bashrc`) und anonyme Online-Anbieter

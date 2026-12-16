@@ -99,6 +99,8 @@ class MeshCoreMessageChannel(
         else ChannelManager.fit(flat, MAX_LENGTH)
     }
 
+    override fun noticeTarget(): String? = config.target.trim().toIntOrNull()?.let { "channel:$it" }
+
     override suspend fun send(message: OutgoingMessage): Result<Unit> = attempt {
         val text = shorten(message.text)
         runInterruptible(Dispatchers.IO) {

@@ -63,7 +63,7 @@ class LocalClones(
         fun channelSummary(c: SecureClone): List<String> {
             val h = c.spec?.handover ?: return emptyList()
             return h.channels.sorted().map { t ->
-                val auto = h.overrides[t]?.get(ChannelKeys.AUTO_REPLY)?.takeIf { it.isNotEmpty() } ?: "true"
+                val auto = h.overrides[t]?.get(ChannelKeys.AUTO_REPLY)?.takeIf { it.isNotEmpty() } ?: (!t.receiveOnly).toString()
                 "${t.label} · " + if (auto == "true") "KI-Antwort AN" else "KI-Antwort AUS"
             }
         }

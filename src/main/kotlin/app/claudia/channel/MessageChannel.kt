@@ -3,9 +3,13 @@ package app.claudia.channel
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Unterstützte bzw. vorgesehene Nachrichtenkanäle. [label] ist ein Eigenname und wird nicht übersetzt. */
-enum class ChannelType(val label: String) {
-    MATRIX("Matrix"), TELEGRAM("Telegram"), EMAIL("E-Mail"), NTFY("ntfy"), MESHCORE("MeshCore")
+/**
+ * Unterstützte bzw. vorgesehene Nachrichtenkanäle. [label] ist ein Eigenname und wird nicht übersetzt.
+ * [receiveOnly]: Der Kanal liest nur mit; KI-Antworten bleiben als Entwurf im Tab, und Befehle nimmt er keine an.
+ */
+enum class ChannelType(val label: String, val receiveOnly: Boolean = false) {
+    MATRIX("Matrix"), TELEGRAM("Telegram"), EMAIL("E-Mail"), NTFY("ntfy"), MESHCORE("MeshCore"),
+    GIT("Git-Monitor", receiveOnly = true)
 }
 
 /** Eingegangene Nachricht, kanalunabhängig. [conversationId] = Raum, Chat, Thread oder Gegenstelle. */
@@ -55,6 +59,12 @@ interface MessageChannel {
 
     /** Ausgehenden Text auf die Grenzen des Kanals bringen. */
     fun shorten(text: String): String = ChannelManager.fit(text, maxLength)
+
+    /**
+     * Festes Ziel für weitergeleitete Meldungen; null = das übliche Ziel von [send]. Wirft, wenn keins eingestellt ist: eine
+     * Meldung (womöglich aus einem privaten Repository) darf nicht bei dem landen, der zufällig zuletzt geschrieben hat.
+     */
+    fun noticeTarget(): String? = null
 
     suspend fun connect()
     suspend fun disconnect()

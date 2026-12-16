@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -188,16 +189,140 @@ private fun SearchResults(sections: List<Help.Section>, handbook: String?, q: St
             hits += found.size + blockLines.size
         }
     }
-    val paras = handbook?.split(Regex("\n\\s*\n"))?.filter { it.contains(q, true) }.orEmpty()
-    if (paras.isNotEmpty()) {
+    val found = handbook?.let { handbookHits(handbookBlocks(it), q) }.orEmpty()
+    if (found.isNotEmpty()) {
         Text(tr(HELP_HANDBOOK).uppercase(), fontWeight = FontWeight.Black, fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 6.dp))
-        paras.take(30).forEach { Text(it.trim(), fontSize = 12.sp) }
-        hits += paras.size
+        found.take(30).forEach { HandbookBlock(it) }
+        hits += found.size
     }
     if (hits == 0) Text(tr("Keine Treffer für „{0}“", q), fontSize = 12.sp, color = b.muted)
 }
 
-/** HANDBUCH.md gesetzt: Überschriften, Absätze mit **fett** und `Code`, Tabellen als Spalten, Code-Blöcke in Festbreite. */
+/** Ein Block des Handbuchs: was im Markdown durch Leerzeilen, Listenzeichen o. Ä. getrennt ist. */
+internal sealed interface HbBlock {
+    data class Heading(val level: Int, val text: String) : HbBlock
+    data class Paragraph(val text: String, val indented: Boolean = false) : HbBlock
+    /** Listenpunkt; [marker] ist „•“ oder „1.“, [depth] die Einrückungstiefe. */
+    data class Item(val marker: String, val text: String, val depth: Int) : HbBlock
+    data class Quote(val text: String) : HbBlock
+    data class Code(val lines: List<String>) : HbBlock
+    /** Erste Zeile = Kopfzeile. */
+    data class Table(val rows: List<List<String>>) : HbBlock
+    data object Rule : HbBlock
+}
+
+private val HB_HEADING_RE = Regex("""^(#{1,3}) (.+)$""")
+private val HB_ITEM_RE = Regex("""^(\s*)([-*]|\d+\.)\s+(.*)$""")
+private val HB_TABLE_RULE_RE = Regex("""^\|[\s:|-]+\|$""")
+
+/** Markdown in Blöcke zerlegen; im Quelltext umbrochene Zeilen gehören zum selben Absatz bzw. Listenpunkt. */
+internal fun handbookBlocks(text: String): List<HbBlock> {
+    val blocks = mutableListOf<HbBlock>()
+    var open = false            // der letzte Block nimmt noch Folgezeilen auf
+    var code: MutableList<String>? = null
+    var table: MutableList<List<String>>? = null
+    text.lines().forEach { l ->
+        val t = l.trim()
+        // nur eine reine Zaun-Zeile („```“ bzw. „```bash“) öffnet/schließt Code – nicht Inline-Code am Zeilenanfang
+        val fence = HANDBOOK_FENCE_RE.matches(t)
+        code?.let { c ->
+            if (fence) { blocks += HbBlock.Code(c); code = null } else c += l
+            return@forEach
+        }
+        if (!t.startsWith("|")) table?.let { blocks += HbBlock.Table(it); table = null }
+        val heading = HB_HEADING_RE.find(l)?.groupValues
+        val item = HB_ITEM_RE.find(l)?.groupValues
+        val last = blocks.lastOrNull()
+        when {
+            fence -> { code = mutableListOf(); open = false }
+            t.isEmpty() -> open = false
+            heading != null -> { blocks += HbBlock.Heading(heading[1].length, heading[2].trim()); open = false }
+            t == "---" -> { blocks += HbBlock.Rule; open = false }
+            t.startsWith("|") -> {
+                open = false
+                if (!HB_TABLE_RULE_RE.matches(t)) {
+                    val cells = t.removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|""")).map { it.trim().replace("\\|", "|") }
+                    (table ?: mutableListOf<List<String>>().also { table = it }).add(cells)
+                }
+            }
+            t.startsWith(">") -> {
+                val q = t.removePrefix(">").trim()
+                if (open && last is HbBlock.Quote) blocks[blocks.lastIndex] = HbBlock.Quote(last.text + " " + q) else blocks += HbBlock.Quote(q)
+                open = true
+            }
+            // wie in CommonMark: eine umbrochene Zeile „2. …“ unterbricht keinen Absatz
+            item != null && !(open && last is HbBlock.Paragraph && item[2].first().isDigit() && item[2] != "1.") -> {
+                blocks += HbBlock.Item(if (item[2].first().isDigit()) item[2] else "•", item[3].trim(), (item[1].length + 1) / 3)
+                open = true
+            }
+            open && last is HbBlock.Paragraph -> blocks[blocks.lastIndex] = last.copy(text = last.text + " " + t)
+            open && last is HbBlock.Item -> blocks[blocks.lastIndex] = last.copy(text = last.text + " " + t)
+            else -> { blocks += HbBlock.Paragraph(t, indented = l.startsWith("  ")); open = true }
+        }
+    }
+    table?.let { blocks += HbBlock.Table(it) }
+    code?.let { blocks += HbBlock.Code(it) }
+    return blocks
+}
+
+/** Suchtreffer: passende Blöcke; bei Tabellen nur die Kopfzeile und die passenden Zeilen. */
+internal fun handbookHits(blocks: List<HbBlock>, q: String): List<HbBlock> = blocks.mapNotNull { block ->
+    fun hit(s: String) = s.contains(q, true)
+    when (block) {
+        is HbBlock.Heading -> block.takeIf { hit(block.text) }
+        is HbBlock.Paragraph -> block.takeIf { hit(block.text) }
+        is HbBlock.Item -> block.takeIf { hit(block.text) }
+        is HbBlock.Quote -> block.takeIf { hit(block.text) }
+        is HbBlock.Code -> block.takeIf { block.lines.any(::hit) }
+        is HbBlock.Table -> {
+            val rows = block.rows.drop(1).filter { r -> r.any(::hit) }
+            if (rows.isEmpty() && block.rows.first().none(::hit)) null else HbBlock.Table(block.rows.take(1) + rows)
+        }
+        HbBlock.Rule -> null
+    }
+}
+
+/** Zeilenlänge für Fließtext: angenehm lesbar auch im breiten Fenster. */
+private val HB_TEXT_WIDTH = 720.dp
+
+/** Ein Block mit seinem Abstand zum Vorgänger (zusätzlich zum Zeilenabstand der umgebenden Spalte). */
+@Composable
+private fun HandbookBlock(block: HbBlock, modifier: Modifier = Modifier) {
+    val b = LocalBauhaus.current
+    when (block) {
+        is HbBlock.Heading -> {
+            val size = when (block.level) { 1 -> 20.sp; 2 -> 16.sp; else -> 13.sp }
+            val top = when (block.level) { 1 -> 8.dp; 2 -> 20.dp; else -> 12.dp }
+            Text(inline(block.text), fontSize = size, fontWeight = if (block.level < 3) FontWeight.Black else FontWeight.Bold,
+                modifier = Modifier.padding(top = top, bottom = 2.dp).then(modifier))
+        }
+        is HbBlock.Paragraph -> Text(inline(block.text), fontSize = 12.sp, lineHeight = 18.sp,
+            modifier = Modifier.widthIn(max = HB_TEXT_WIDTH).padding(start = if (block.indented) 24.dp else 0.dp, top = 6.dp))
+        is HbBlock.Item -> Row(Modifier.widthIn(max = HB_TEXT_WIDTH).padding(start = 4.dp + 20.dp * block.depth, top = 1.dp)) {
+            Text(block.marker, fontSize = 12.sp, lineHeight = 18.sp, color = b.muted, modifier = Modifier.width(20.dp))
+            Text(inline(block.text), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f, fill = false))
+        }
+        is HbBlock.Quote -> Row(Modifier.widthIn(max = HB_TEXT_WIDTH).padding(vertical = 6.dp).height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(b.blue))
+            Text(inline(block.text), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 10.dp))
+        }
+        is HbBlock.Code -> Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(b.line.copy(alpha = 0.25f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            block.lines.forEach { Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 17.sp, color = b.ink) }
+        }
+        is HbBlock.Table -> Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            block.rows.forEachIndexed { row, cells ->
+                Row(Modifier.fillMaxWidth().border(0.5.dp, b.line).background(if (row == 0) b.line.copy(alpha = 0.2f) else Color.Transparent)
+                    .padding(horizontal = 8.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    cells.forEachIndexed { i, c -> Text(inline(c), fontSize = 12.sp, lineHeight = 17.sp, fontWeight = if (row == 0) FontWeight.Bold else null,
+                        modifier = Modifier.weight(if (i == 0 && cells.size > 1) 0.8f else 1.2f)) }
+                }
+            }
+        }
+        HbBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(b.line))
+    }
+}
+
+/** HANDBUCH.md gesetzt: Überschriften, Absätze, Listen, Tabellen und Code-Blöcke mit sichtbarem Abstand. */
 @Composable
 internal fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollState? = null) {
     val b = LocalBauhaus.current
@@ -206,58 +331,48 @@ internal fun Handbook(text: String?, scroll: androidx.compose.foundation.ScrollS
     // Position jedes Kapitels („## 7. …“) im Scroll-Inhalt – Ziel der anklickbaren Einträge im Inhaltsverzeichnis.
     // Schlüssel ist die Kapitelnummer als Text (robust auch für „5a“), zusätzlich der Titel als Rückfallebene.
     val chapterY = remember { mutableMapOf<String, Int>() }
-    var code = false
+    val blocks = remember(text) { handbookBlocks(text) }
     var inToc = false
-    text.lines().forEach { l ->
-        // nur eine reine Zaun-Zeile („```“ bzw. „```bash“) öffnet/schließt Code – nicht Inline-Code am Zeilenanfang
-        val fence = HANDBOOK_FENCE_RE.matches(l.trim())
-        val chapter = if (code || fence) null else HANDBOOK_CHAPTER_RE.find(l)?.groupValues
-        val tocEntry = if (inToc && !code && !fence) HANDBOOK_TOC_RE.find(l.trim())?.groupValues else null
+    blocks.forEach { block ->
+        val chapter = (block as? HbBlock.Heading)?.takeIf { it.level == 2 }?.let { HANDBOOK_CHAPTER_RE.find("## " + it.text)?.groupValues }
+        if (block is HbBlock.Heading) inToc = block.level == 2 && block.text == "Inhalt"
         when {
-            fence -> code = !code
-            code -> Text(l, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp, color = b.ink,
-                modifier = Modifier.fillMaxWidth().background(b.line.copy(alpha = 0.25f)).padding(horizontal = 8.dp))
-            l.startsWith("## ") && l.removePrefix("## ").trim() == "Inhalt" -> { inToc = true
-                Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)) }
-            tocEntry != null -> {
-                val (n, title) = tocEntry[1] to tocEntry[2].trim()
+            inToc && block is HbBlock.Item -> {
+                val n = block.marker.removeSuffix(".")
+                val title = block.text
                 // ganze Zeile klickbar (Hand-Zeiger), Ziel über Nummer, sonst über den Titel
-                Text("$n. $title", fontSize = 12.sp, lineHeight = 17.sp, color = b.blue,
+                Text("$n. $title", fontSize = 12.sp, lineHeight = 18.sp, color = b.blue,
                     modifier = Modifier.fillMaxWidth().pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
                         .semantics { contentDescription = HANDBOOK_TOC + n }.clickable {
                             (chapterY[n] ?: chapterY["t:$title"])?.let { y -> scope.launch { scroll?.animateScrollTo(y) } }
                         })
             }
-            chapter != null -> { inToc = false
+            chapter != null -> {
                 val (n, title) = chapter[1] to chapter[2].trim()
-                Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp)
-                    .semantics { contentDescription = HANDBOOK_CHAPTER + n }
-                    .onGloballyPositioned { val y = it.positionInParent().y.toInt(); chapterY[n] = y; chapterY["t:$title"] = y }) }
-            l.startsWith("# ") -> Text(l.removePrefix("# "), fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
-            l.startsWith("## ") -> Text(l.removePrefix("## "), fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 12.dp))
-            l.startsWith("### ") -> Text(l.removePrefix("### "), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-            l.trim() == "---" -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(b.line))
-            Regex("""^\|[\s:|-]+\|$""").matches(l.trim()) -> {}                                // Tabellen-Trennzeile
-            l.trimStart().startsWith("|") -> {
-                val cells = l.trim().removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|""")).map { it.trim().replace("\\|", "|") }
-                Row(Modifier.fillMaxWidth().border(0.5.dp, b.line).padding(horizontal = 6.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    cells.forEachIndexed { i, c -> Text(inline(c), fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.weight(if (i == 0 && cells.size > 1) 0.8f else 1.2f)) }
-                }
+                HandbookBlock(block, Modifier.semantics { contentDescription = HANDBOOK_CHAPTER + n }
+                    .onGloballyPositioned { val y = it.positionInParent().y.toInt(); chapterY[n] = y; chapterY["t:$title"] = y })
             }
-            l.isBlank() -> {}
-            else -> Text(inline(l), fontSize = 12.sp, lineHeight = 17.sp)
+            else -> HandbookBlock(block)
         }
     }
 }
 
-/** Inline-Markdown: **fett** und `Code` (Festbreite); die Markierungszeichen verschwinden. */
-private fun inline(s: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+/** Inline-Markdown: **fett**, *kursiv*, `Code` (Festbreite) und [Links](…) als ihr Text; die Markierungszeichen verschwinden. */
+private fun inline(s: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString { appendInline(s) }
+
+private val HB_INLINE_RE = Regex("""(`+)(.+?)\1|\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])|\[([^\]]+)]\([^)]*\)""")
+
+private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInline(s: String) {
     var i = 0
-    val re = Regex("""\*\*(.+?)\*\*|`([^`]+)`""")
-    re.findAll(s).forEach { m ->
+    HB_INLINE_RE.findAll(s).forEach { m ->
         append(s.substring(i, m.range.first))
-        if (m.groupValues[1].isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)) { append(m.groupValues[1]) }
-        else withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x22888888))) { append(m.groupValues[2]) }
+        val (_, code, bold, italic, link) = m.destructured
+        when {
+            code.isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x22888888))) { append(code.trim()) }
+            bold.isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)) { appendInline(bold) }
+            italic.isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { appendInline(italic) }
+            else -> appendInline(link)
+        }
         i = m.range.last + 1
     }
     append(s.substring(i))

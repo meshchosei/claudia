@@ -93,7 +93,7 @@ fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.COMMANDS -> "Geplante Aufgaben, eigene /befehle"
     SettingsPage.INTERFACE -> "Tastenkürzel"
     SettingsPage.MCP -> "Eingehender Server & externe Server"
-    SettingsPage.CHANNELS -> "Matrix, Telegram, ntfy, E-Mail, MeshCore"
+    SettingsPage.CHANNELS -> "Matrix, Telegram, ntfy, E-Mail, MeshCore, Git-Monitor"
     SettingsPage.CLONES -> "Klone, LAN, Team-Secret, Setup"
     SettingsPage.SECURITY -> "Freigaben & Regeln"
     SettingsPage.AGENT_ROLES -> "Profile, Gedächtnis, Sitzungssuche, Vorlagen"
@@ -501,13 +501,16 @@ private fun targetFields(type: ChannelType): List<TargetField> = when (type) {
     ChannelType.MESHCORE -> listOf(TargetField("target", "Kanal- oder Node-Filter", "Kanal-Index, Kanalname oder Node (leer = alles)"),
         TargetField("server", "MCP-Server", "meshchosei oder http://…/mcp"),
         TargetField("allowed_senders", "Erlaubte Nodes", "Name oder Schlüsselpräfix, …"))
+    ChannelType.GIT -> listOf(TargetField("repos", "Überwachte Repositories", "github:owner/repo, https://codeberg.org/owner/repo …"),
+        TargetField("own_users", "Eigene Benutzernamen ignorieren", "optional, durch Komma getrennt"),
+        TargetField("token", "API-Token", "optional; je Server: github.com=…, codeberg.org=…", secret = true))
 }
 
 /** Schalter je Kanal in der Schwester: Schlüssel, Beschriftung, Standard (null = Wert dieser Instanz). */
 private class TargetSwitch(val key: String, val label: String, val default: Boolean?)
 
 private fun targetSwitches(type: ChannelType): List<TargetSwitch> = buildList {
-    add(TargetSwitch(ChannelKeys.AUTO_REPLY, MATRIX_AUTO_REPLY, true))
+    add(TargetSwitch(ChannelKeys.AUTO_REPLY, MATRIX_AUTO_REPLY, !type.receiveOnly))
     add(TargetSwitch(ChannelKeys.TOKEN_SAVER, CHANNEL_SAVER, null))
     if (type == ChannelType.EMAIL) {
         add(TargetSwitch("imap_tls", "IMAP mit TLS", null)); add(TargetSwitch("smtp_tls", "SMTP mit TLS", null))

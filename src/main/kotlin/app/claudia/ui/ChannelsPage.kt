@@ -28,6 +28,7 @@ import app.claudia.Claudia
 import app.claudia.channel.ChannelKeys
 import app.claudia.channel.ChannelStatus
 import app.claudia.channel.ChannelType
+import app.claudia.channel.GitMonitorConfig
 import app.claudia.channel.MatrixConfig
 import app.claudia.channel.normalizeMatrixRoomId
 import app.claudia.i18n.tr
@@ -86,9 +87,9 @@ internal fun CheckRow(label: String, desc: String, hint: String, on: Boolean, to
 }
 
 @Composable
-internal fun Field(label: String, desc: String, value: String, hint: String, onLeave: () -> Unit, secret: Boolean = false, set: (String) -> Unit) {
+internal fun Field(label: String, desc: String, value: String, hint: String, onLeave: () -> Unit, secret: Boolean = false, multiline: Boolean = false, set: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    CompactField(value, set, singleLine = true, shape = Square, colors = fieldColors(),
+    CompactField(value, set, singleLine = !multiline, shape = Square, colors = fieldColors(),
         label = { Text(label, fontSize = 12.sp) }, placeholder = { Text(hint, fontSize = 12.sp) },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().semantics { contentDescription = desc }
@@ -113,7 +114,7 @@ internal fun TestButton(desc: String, result: TestResult?, busy: Boolean, onClic
 }
 
 private class Input(val key: String, val label: String, val hint: String, val secret: Boolean = false,
-                    val note: String? = null, val normalize: (String) -> String = { it.trim() })
+                    val note: String? = null, val multiline: Boolean = false, val normalize: (String) -> String = { it.trim() })
 private class Switch(val key: String, val label: String, val hint: String = "", val note: String? = null)
 private class Layout(val inputs: List<Input>, val senders: Input?, val replyHint: String, val footnote: String, val switches: List<Switch> = emptyList())
 
@@ -162,12 +163,24 @@ private fun layoutOf(type: ChannelType): Layout = when (type) {
         Input(ChannelKeys.SENDERS, "Erlaubte Nodes", "Name oder Schlüsselpräfix, …"),
         "Nachrichten beantworten (höchstens 120 Zeichen)",
         "Antworten werden auf 120 Zeichen gekürzt. Namen im Funknetz lassen sich fälschen. meshchōsei kann vor dem Senden eine Bestätigung verlangen.")
+    ChannelType.GIT -> Layout(
+        listOf(Input("repos", "Überwachte Repositories", "github:owner/repo, https://codeberg.org/owner/repo …", multiline = true,
+                note = "Je Zeile oder durch Komma getrennt: github:, codeberg: oder gitlab: mit owner/repo oder die volle Adresse, auch eigene Server mit Gitea, Forgejo oder GitLab.",
+                normalize = { it }),       // eine beim Verlassen gekürzte Leerzeile verschöbe den Test-Knopf unter dem Mauszeiger
+            Input("own_users", "Eigene Benutzernamen ignorieren", "optional, durch Komma getrennt"),
+            Input("token", "API-Token", "optional; je Server: github.com=…, codeberg.org=…", secret = true,
+                note = "Öffentliche Repositories gehen ohne Token. GitHub erlaubt ohne Token nur 60 Abrufe je Stunde (bis zu zwei je Repository und Durchgang). Ein Token nur mit Leserecht genügt."),
+            Input("poll_seconds", "Abruf-Intervall (Sekunden)", "300")),
+        null,
+        "Antwort-Entwurf nur im Tab „Git-Monitor“ – veröffentlicht wird nie etwas",
+        "Der Git-Monitor liest nur mit. Beim ersten Abruf merkt er sich den Stand, gemeldet wird, was danach neu ist.",
+        listOf(Switch("events_issues", "Issues"), Switch("events_comments", "Kommentare"), Switch("events_pulls", "Pull/Merge Requests")))
 }
 
 private fun defaultOf(type: ChannelType, key: String): String? = when (key) {
     ChannelKeys.ENABLED, ChannelKeys.AUTO_REPLY -> "false"
     ChannelKeys.TOKEN_SAVER -> ChannelKeys.tokenSaverDefault(type).toString()
-    "imap_tls", "smtp_tls" -> "true"
+    "imap_tls", "smtp_tls", "events_issues", "events_comments", "events_pulls" -> "true"
     "allow_invalid_tls_cert" -> "false"
     else -> null
 }
@@ -251,7 +264,7 @@ private fun ChannelForm(app: Claudia, type: ChannelType) {
     Spacer(Modifier.height(6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         layout.inputs.forEach { f ->
-            Field(tr(f.label), channelField(type, f.label), value(f.key), tr(f.hint), ::commit, secret = f.secret) { form[f.key] = it; connectionEdited() }
+            Field(tr(f.label), channelField(type, f.label), value(f.key), tr(f.hint), ::commit, secret = f.secret, multiline = f.multiline) { form[f.key] = it; connectionEdited() }
             f.note?.let { Text(tr(it), fontSize = 11.sp, color = b.muted, modifier = Modifier.widthIn(max = 520.dp)) }
         }
         layout.switches.forEach { s ->
@@ -278,10 +291,13 @@ private fun ChannelForm(app: Claudia, type: ChannelType) {
     CheckRow(tr(CHANNEL_SAVER), CHANNEL_SAVER, tr("Reiner Chat ohne Werkzeuge (kein Werkzeug-Schema, spart Tokens)"), on(ChannelKeys.TOKEN_SAVER)) {
         toggle(ChannelKeys.TOKEN_SAVER)
     }
+    if (type == ChannelType.GIT) ForwardRow(app, value(GitMonitorConfig.FORWARD_TO)) { form[GitMonitorConfig.FORWARD_TO] = it; commit() }
     val everyone = senders().contains("*")
     val warning = when {
         type == ChannelType.MATRIX -> "Achtung: Ohne erlaubte Absender kann jedes Mitglied des Raums CLAUDiA Aufträge geben."
             .takeIf { on(ChannelKeys.AUTO_REPLY) && senders().isEmpty() }
+        type == ChannelType.GIT -> "Achtung: Fremde Texte erreichen so eine KI mit Werkzeugen. Den Token-Sparmodus hier besser anlassen."
+            .takeIf { on(ChannelKeys.AUTO_REPLY) && !on(ChannelKeys.TOKEN_SAVER) }
         layout.senders == null -> null
         senders().isEmpty() -> "Ohne Eintrag nimmt der Kanal keine Nachrichten an („*“ = alle)."
         everyone && on(ChannelKeys.AUTO_REPLY) -> "Achtung: Mit „*“ kann jeder CLAUDiA Aufträge geben."
@@ -290,6 +306,35 @@ private fun ChannelForm(app: Claudia, type: ChannelType) {
     warning?.let { Text(tr(it), fontSize = 12.sp, color = b.red) }
     ChannelModelRow(app, type)
     Text(tr(layout.footnote), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** Kennung der Weiterleitungs-Auswahl, + Kanalname bzw. „Keine“. */
+const val GIT_FORWARD = "Weiterleiten an: "
+const val GIT_FORWARD_NONE = "Keine"
+
+/** Ziel der Weiterleitung: eingeschaltete Kanäle; ein gewähltes, inzwischen ausgeschaltetes Ziel bleibt sichtbar. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ForwardRow(app: Claudia, selection: String, choose: (String) -> Unit) {
+    val b = LocalBauhaus.current
+    val active = ChannelType.entries.filter { !it.receiveOnly && app.channelConfig(it).enabled }
+    val chosen = ChannelType.entries.firstOrNull { it.name.equals(selection, ignoreCase = true) }
+    Text(tr("Neue Meldungen weiterleiten an"), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        (listOf<ChannelType?>(null) + ChannelType.entries.filter { it in active || it == chosen }).forEach { t ->
+            val on = t == chosen
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier
+                .semantics { contentDescription = GIT_FORWARD + (t?.label ?: GIT_FORWARD_NONE); selected = on }
+                .clickable { choose(t?.name?.lowercase().orEmpty()) }.padding(vertical = 4.dp)) {
+                Box(Modifier.padding(end = 6.dp).size(14.dp).border(1.5.dp, b.muted).background(if (on) b.green else Color.Transparent))
+                Text(t?.label ?: tr("Keine"), fontSize = 13.sp)
+            }
+        }
+    }
+    when {
+        chosen != null && chosen !in active -> Text(tr("{0} ist ausgeschaltet – es wird nichts weitergeleitet.", chosen.label), fontSize = 11.sp, color = b.red)
+        active.isEmpty() -> Text(tr("Zur Wahl stehen die eingeschalteten Nachrichtenkanäle."), fontSize = 11.sp, color = b.muted)
+    }
 }
 
 /**

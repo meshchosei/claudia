@@ -17,9 +17,11 @@ import java.io.RandomAccessFile
 /**
  * Was mit eingehenden Nachrichten eines Kanals geschieht.
  * [allowedSenders] leer = jeder im Raum/Chat – außer bei [requireSenders] (offen erreichbare Kanäle): dann niemand,
- * „*“ lässt ausdrücklich alle zu. [autoReply] = von CLAUDiA beantworten und über denselben Kanal zurücksenden.
+ * „*“ lässt ausdrücklich alle zu. [autoReply] = von CLAUDiA beantworten und über denselben Kanal zurücksenden
+ * (bei [ChannelType.receiveOnly] nur als Entwurf). [forwardTo] = zusätzlich über diesen Kanal weiterleiten.
  */
-data class ChannelRoute(val allowedSenders: List<String> = emptyList(), val autoReply: Boolean = false, val requireSenders: Boolean = false) {
+data class ChannelRoute(val allowedSenders: List<String> = emptyList(), val autoReply: Boolean = false, val requireSenders: Boolean = false,
+                        val forwardTo: ChannelType? = null) {
     fun permits(sender: String): Boolean =
         if (allowedSenders.none { it.isNotBlank() }) !requireSenders
         else allowedSenders.any { it.trim().equals(sender, ignoreCase = true) || (requireSenders && it.trim() == "*") }
@@ -46,6 +48,8 @@ interface ChannelEvents {
     /** Warteschlange voll, Nachricht verworfen. */
     fun dropped(message: IncomingMessage) {}
     fun replyFailed(channel: MessageChannel, error: Throwable) {}
+    /** Weiterleitung an einen anderen Kanal gescheitert. */
+    fun forwardFailed(from: ChannelType, to: ChannelType, error: Throwable) {}
 }
 
 /**
@@ -103,6 +107,10 @@ class ChannelManager(
         val queue = Channel<IncomingMessage>(QUEUE)
         val refused = mutableSetOf<String>()
         val worker = scope.launch { for (m in queue) answer(channel, m) }
+        // eigene Warteschlange: eine Weiterleitung wartet nicht auf den KI-Lauf
+        val target = route.forwardTo?.takeIf { it != channel.type && !it.receiveOnly }
+        val notices = Channel<IncomingMessage>(QUEUE)
+        val forwarder = scope.launch { if (target != null) for (m in notices) forward(channel.type, target, m) }
         note(channel.type, "Kanal gestartet" + if (route.autoReply) " (KI-Auto-Antwort an)" else " (KI-Auto-Antwort aus – Nachrichten werden nur angezeigt)")
         val watcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var last: ChannelStatus? = null
@@ -115,7 +123,10 @@ class ChannelManager(
         val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             channel.incoming.collect { m ->
                 if (events.intercept(m, route.permits(m))) return@collect      // hier, nicht in der Warteschlange: wirkt auch während eines Laufs
-                if (route.permits(m)) { events.arrived(m); count(m.channel) { received++ } }
+                if (route.permits(m)) {
+                    events.arrived(m); count(m.channel) { received++ }
+                    if (target != null && !notices.trySend(m).isSuccess) note(m.channel, "Weiterleitung an ${target.label} ausgelassen (Warteschlange voll)")
+                }
                 when {
                     !route.permits(m) -> {
                         note(m.channel, "Nachricht von ${m.sender} abgewiesen (Absender nicht freigegeben)")
@@ -127,7 +138,7 @@ class ChannelManager(
                 }
             }
         }
-        entries[channel.type] = Entry(channel, listOf(collector, worker, watcher), lock)
+        entries[channel.type] = Entry(channel, listOf(collector, worker, forwarder, watcher), lock)
         publish()
         channel.connect()
         true
@@ -150,13 +161,26 @@ class ChannelManager(
                 .onFailure { count(channel.type) { failed++ }; note(channel.type, "$what fehlgeschlagen: ${it.message ?: it.javaClass.simpleName}") }
         }
 
+    private suspend fun forward(from: ChannelType, to: ChannelType, m: IncomingMessage) {
+        val channel = _channels.value[to]
+        val result = try {
+            if (channel == null) Result.failure(IllegalStateException(app.claudia.i18n.tr("Kanal ist nicht verbunden")))
+            else deliver(channel, OutgoingMessage(m.text, channel.noticeTarget()), "Meldung von ${from.label} weitergeleitet")
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        result.onSuccess { note(from, "Meldung an ${to.label} weitergeleitet") }.onFailure {
+            note(from, "Weiterleitung an ${to.label} fehlgeschlagen: ${it.message ?: it.javaClass.simpleName}")
+            events.forwardFailed(from, to, it)
+        }
+    }
+
     private suspend fun answer(channel: MessageChannel, m: IncomingMessage) {
         suspend fun back(text: String) {
             deliver(channel, OutgoingMessage(text, m.conversationId, m.id), "Antwort gesendet").onFailure { events.replyFailed(channel, it) }
         }
         try {
-            val reply = responder.reply(m) { back(it) }?.takeIf { it.isNotBlank() }
-            if (reply == null) note(channel.type, "Keine Antwort erzeugt") else back(reply)
+            val reply = responder.reply(m) { if (!channel.type.receiveOnly) back(it) }?.takeIf { it.isNotBlank() }
+            if (channel.type.receiveOnly) note(channel.type, "KI-Lauf beendet – Entwurf nur im Tab, nichts veröffentlicht")
+            else if (reply == null) note(channel.type, "Keine Antwort erzeugt") else back(reply)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             count(channel.type) { failed++ }
             note(channel.type, "Antwort nicht erzeugt: ${e.message ?: e.javaClass.simpleName}")

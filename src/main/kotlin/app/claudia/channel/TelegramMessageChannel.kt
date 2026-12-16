@@ -55,6 +55,9 @@ class TelegramMessageChannel(
         "@" + me.optString("username").ifEmpty { me.optString("first_name") }
     }
 
+    override fun noticeTarget(): String? = config.allowedSenders.firstOrNull { it.trim().toLongOrNull() != null }?.trim()
+        ?: error(tr("Weiterleitung braucht eine feste Adresse bzw. Chat-ID unter den erlaubten Absendern."))
+
     override suspend fun send(message: OutgoingMessage): Result<Unit> = attempt {
         problem()?.let { error(it) }
         val chat = message.conversationId?.takeIf { it.isNotBlank() } ?: lastChat

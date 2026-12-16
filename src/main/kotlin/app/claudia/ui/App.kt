@@ -1496,7 +1496,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
                     ActivityTicker(tab)
                 }
                 var rowWidth by remember { mutableStateOf(0) }
-                val channelLabel = ChannelType.entries.firstOrNull { it.name == tab.channel }?.label
+                val channelLabel = ChannelType.entries.firstOrNull { it.name == tab.channel && !it.receiveOnly }?.label
                 val narrow = tile > 0 && rowWidth > 0 && rowWidth < with(androidx.compose.ui.platform.LocalDensity.current) { NARROW_PANE.roundToPx() }
                 Row(Modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width }.padding(10.dp), verticalAlignment = Alignment.Bottom) {
                     // Büroklammer: Dateien/Bilder anhängen

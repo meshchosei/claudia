@@ -70,6 +70,9 @@ class EmailMessageChannel(
         return if (original.startsWith("Re:", ignoreCase = true)) original else "Re: $original"
     }
 
+    override fun noticeTarget(): String? = config.allowedSenders.firstOrNull { Mime.isAddress(it.trim()) }?.trim()
+        ?: error(tr("Weiterleitung braucht eine feste Adresse bzw. Chat-ID unter den erlaubten Absendern."))
+
     override suspend fun send(message: OutgoingMessage): Result<Unit> = attempt {
         problem()?.let { error(it) }
         val thread = message.replyToId?.let { threads[it] }

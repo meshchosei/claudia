@@ -49,6 +49,7 @@ sealed interface ChannelConfig {
             ChannelType.NTFY -> NtfyConfig.load(config)
             ChannelType.EMAIL -> EmailConfig.load(config)
             ChannelType.MESHCORE -> MeshCoreConfig.load(config)
+            ChannelType.GIT -> GitMonitorConfig.load(config)
         }
 
         fun commonValues(c: ChannelConfig): Map<String, String> = mapOf(
@@ -205,6 +206,51 @@ data class MeshCoreConfig(
         fun load(config: Config) = ChannelReader(config, ChannelType.MESHCORE).let { r ->
             MeshCoreConfig(r.enabled, r("server").ifEmpty { DEFAULT_SERVER }, r("token"), r("target"), r("send_tool"),
                 r.senders, r.autoReply, r.model, r.profile, r.tokenSaver)
+        }
+    }
+}
+
+/** Git-Monitor: neue Issues, Kommentare und Pull/Merge Requests auf GitHub, Gitea/Forgejo (Codeberg) und GitLab. Nur lesend. */
+data class GitMonitorConfig(
+    override val enabled: Boolean = false,
+    /** Liste wie eingegeben, siehe [GitRepos]. */
+    val repositories: String = "",
+    /** Eigene Benutzernamen: deren Issues und Kommentare werden nicht gemeldet. */
+    val ownUsers: List<String> = emptyList(),
+    /** Ein Token oder je Server `rechnername=token`, siehe [GitTokens]. */
+    val token: String = "",
+    val issues: Boolean = true,
+    val comments: Boolean = true,
+    val pulls: Boolean = true,
+    val pollSeconds: Int = DEFAULT_POLL_SECONDS,
+    /** Neue Meldungen zusätzlich über diesen Kanal schicken; null = nicht weiterleiten. */
+    val forwardTo: ChannelType? = null,
+    /** Erzeugt nur Antwort-Entwürfe im Tab, veröffentlicht nie etwas. */
+    override val autoReplyWithAi: Boolean = false,
+    override val model: String = "",
+    override val profile: AgentRole? = null,
+    override val tokenSaver: Boolean = true,
+) : ChannelConfig {
+    override val type get() = ChannelType.GIT
+    override val allowedSenders: List<String> get() = emptyList()       // gemeldet wird jeder außer [ownUsers]
+    override val route get() = ChannelRoute(emptyList(), autoReplyWithAi, forwardTo = forwardTo)
+    override fun values() = ChannelConfig.commonValues(this) + mapOf(
+        "repos" to repositories, "own_users" to ownUsers.joinToString(", "), "token" to token, "poll_seconds" to pollSeconds.toString(),
+        "events_issues" to issues.toString(), "events_comments" to comments.toString(), "events_pulls" to pulls.toString(),
+        FORWARD_TO to forwardTo?.name?.lowercase().orEmpty())
+    override fun create(scope: CoroutineScope, config: Config) =
+        GitMonitorMessageChannel(this, scope, stateFile = java.io.File(config.dir, GitMonitorMessageChannel.STATE_FILE))
+    override fun toString() = "GitMonitorConfig(enabled=$enabled, repositories=${GitRepos.parse(repositories).repos.map { it.name }}, token=${masked(token)}, forwardTo=$forwardTo)"
+
+    companion object {
+        const val DEFAULT_POLL_SECONDS = 300
+        const val FORWARD_TO = "forward_to"
+        fun load(config: Config) = ChannelReader(config, ChannelType.GIT).let { r ->
+            GitMonitorConfig(r.enabled, r("repos"), MatrixConfig.parseSenders(r("own_users")), r("token"),
+                r.flag("events_issues", true), r.flag("events_comments", true), r.flag("events_pulls", true),
+                r.number("poll_seconds", DEFAULT_POLL_SECONDS, 10..86_400),
+                ChannelType.entries.firstOrNull { !it.receiveOnly && it.name.equals(r(FORWARD_TO), ignoreCase = true) },
+                r.autoReply, r.model, r.profile, r.tokenSaver)
         }
     }
 }

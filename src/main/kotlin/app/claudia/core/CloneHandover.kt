@@ -3,6 +3,7 @@ package app.claudia.core
 import app.claudia.channel.ChannelConfig
 import app.claudia.channel.ChannelKeys
 import app.claudia.channel.ChannelType
+import app.claudia.channel.GitMonitorConfig
 import app.claudia.channel.MatrixConfig
 import app.claudia.channel.MeshCoreConfig
 import app.claudia.channel.normalizeMatrixRoomId
@@ -41,7 +42,11 @@ data class CloneHandover(val channels: Set<ChannelType> = emptySet(), val expire
             own.forEach { (key, value) -> if (value.isEmpty()) out.remove(prefix + key) else out[prefix + key] = value }
             out[prefix + ChannelKeys.ENABLED] = "true"
             // eine Headless-Schwester ohne KI-Antwort würde nie antworten – Standard ist deshalb „an“, es sei denn, es ist ausdrücklich anders gewählt
-            out[prefix + ChannelKeys.AUTO_REPLY] = own[ChannelKeys.AUTO_REPLY]?.takeIf { it.isNotEmpty() } ?: "true"
+            // (nur mitlesende Kanäle antworten ohnehin nicht: dort „aus“)
+            out[prefix + ChannelKeys.AUTO_REPLY] = own[ChannelKeys.AUTO_REPLY]?.takeIf { it.isNotEmpty() } ?: (!type.receiveOnly).toString()
+            // Weiterleitung nur an einen Kanal, den die Schwester auch bekommt
+            val forward = out[prefix + GitMonitorConfig.FORWARD_TO]
+            if (forward != null && channels.none { it.name.equals(forward, ignoreCase = true) }) out.remove(prefix + GitMonitorConfig.FORWARD_TO)
         }
         if (ChannelType.MESHCORE in channels) {
             val server = out[prefix(ChannelType.MESHCORE) + "server"] ?: MeshCoreConfig.DEFAULT_SERVER
@@ -101,7 +106,7 @@ data class CloneHandover(val channels: Set<ChannelType> = emptySet(), val expire
         val pin = wipePin.trim()
         if (pin.isEmpty()) return null
         if (pin.length < SelfWipeService.MIN_PIN) return tr("Wipe-PIN braucht mindestens {0} Zeichen", SelfWipeService.MIN_PIN)
-        val reachable = channels.any { type ->
+        val reachable = channels.filterNot { it.receiveOnly }.any { type ->
             type !in NEEDS_SENDERS || MatrixConfig.parseSenders(taken[prefix(type) + ChannelKeys.SENDERS].orEmpty()).isNotEmpty()
         }
         return if (reachable) null else tr("Wipe-PIN braucht einen ausgewählten Kanal, der den Befehl annimmt (erlaubte Absender eintragen)")
@@ -178,6 +183,7 @@ data class CloneHandover(val channels: Set<ChannelType> = emptySet(), val expire
             ChannelType.NTFY to listOf("topic" to "Thema"),
             ChannelType.EMAIL to listOf("imap_host" to "IMAP-Server", "smtp_host" to "SMTP-Server",
                 "user" to "Benutzername / E-Mail", "password" to "Passwort"),
+            ChannelType.GIT to listOf("repos" to "Überwachte Repositories"),
         )
 
         /** Ändert sich der linke Wert, entfallen die rechten der Hauptinstanz. */
@@ -185,6 +191,7 @@ data class CloneHandover(val channels: Set<ChannelType> = emptySet(), val expire
             ChannelType.NTFY to mapOf("server_url" to listOf("token", "username", "password")),
             ChannelType.EMAIL to mapOf("user" to listOf("address")),
             ChannelType.MESHCORE to mapOf("server" to listOf("token", "send_tool")),
+            ChannelType.GIT to mapOf("repos" to listOf("token")),
         )
 
         private fun clean(key: String, value: String) = when (key) {

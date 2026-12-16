@@ -97,6 +97,8 @@ object Redact {
         Regex("""(?i)([?&](?:key|token|api_key|apikey|access_token|auth)=)[^&\s"']{8,}"""),
         // Telegram-Bot-Token (`123456789:AA…`)
         Regex("""\b(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}"""),
+        // GitLab-Token
+        Regex("""\bgl[a-z]{2,6}-[A-Za-z0-9_.-]{16,}"""),
         // ntfy-Access-Token
         Regex("""\btk_[A-Za-z0-9]{20,}"""),
         // Matrix-Access-Token (Synapse/Tuwunel: syt_…, Matrix Authentication Service: mct_/mat_…)

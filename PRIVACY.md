@@ -59,6 +59,7 @@ You can inspect, back up or delete these folders at any time.
 | **ntfy channel** (ntfy.sh or your server) | only if you enable or test it | credentials, topic, replies and your messages; anyone who knows the topic and has access can read along |
 | **Email channel** (your IMAP/SMTP provider) | only if you enable or test it | login, fetching new mail from the configured folder, sending replies |
 | **MeshCore channel** (your meshchōsei) | only if you enable or test it | fetching and sending via the MCP server; messages then travel by radio and can be overheard |
+| **Git monitor** (GitHub, Codeberg, GitLab or your server) | only if you enable or test it | regular read requests for the repositories you entered, plus that server's API token if you entered one. With forwarding, notifications including their text also go to the chosen channel; with AI auto-reply, to the model |
 
 **Fresh install:** CLAUDiA starts "naked" – it only uses local LLMs and providers whose key you entered in CLAUDiA itself.
 Keys from environment variables or shell files (e.g. `~/.bashrc`) and anonymous online providers are only used after you

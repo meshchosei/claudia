@@ -105,6 +105,7 @@ object CloneChannelAdmin {
         is MatrixConfig -> "roomId" to c.defaultRoomId
         is EmailConfig -> "username" to c.user
         is MeshCoreConfig -> "target" to c.target
+        is GitMonitorConfig -> "repositories" to GitRepos.parse(c.repositories).repos.joinToString(", ") { it.name }
         is TelegramConfig -> null
     }
 
