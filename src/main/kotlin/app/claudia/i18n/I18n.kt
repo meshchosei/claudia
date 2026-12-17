@@ -636,6 +636,7 @@ object I18n {
         "▾ alles anzeigen ({0} Zeichen)" to "▾ show all ({0} characters)",
         "▴ weniger anzeigen" to "▴ show less",
         "Schlüssel-/Token-Datei" to "key/token file",
+        "Abgebrochen: „{0}“ wurde {1}× hintereinander mit denselben Parametern aufgerufen – das Modell dreht sich im Kreis. Formuliere die Aufgabe anders oder wähle ein anderes Modell; mit „weiter“ geht es danach weiter." to "Aborted: “{0}” was called {1}× in a row with the same parameters – the model is going in circles. Rephrase the task or pick another model; “continue” resumes afterwards.",
         "Abgebrochen: „{0}“ wurde {1}× mit derselben Meldung blockiert – ohne andere Freigabe oder anderen Pfad kommt die Aufgabe nicht weiter. Meldung: {2}" to "Aborted: “{0}” was blocked {1}× with the same message – without a different permission or path the task cannot proceed. Message: {2}",
         "HTTP {0} (Anbieter gestört) bei {1} – versuche {2}" to "HTTP {0} (provider failing) at {1} – trying {2}",
         "Keys & Modell von Mutter übernehmen" to "Copy keys & model from mother",

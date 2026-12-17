@@ -175,7 +175,7 @@ class WorkflowToolsTest {
     private class ThreeMakes : ChatBackend {
         var n = 0
         override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply =
-            if (n++ < 3) ChatReply(null, listOf(ToolCall("c$n", "run_shell", JSONObject().put("command", "make -v")))) else { n = 0; ChatReply("fertig", emptyList()) }
+            if (n++ < 3) ChatReply(null, listOf(ToolCall("c$n", "run_shell", JSONObject().put("command", if (n == 1) "make -v" else "make --version $n")))) else { n = 0; ChatReply("fertig", emptyList()) }
     }
 
     @Test fun grantForTaskSkipsFurtherQuestionsUntilNextPrompt() = runBlocking {

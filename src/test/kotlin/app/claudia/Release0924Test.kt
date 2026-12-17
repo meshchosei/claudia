@@ -57,11 +57,11 @@ class Release0924Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0924() {
-        assertEquals("1.5.2", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.2\""))
-        assertEquals("# CLAUDiA v1.5.2", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.2"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.5.2\""))
+        assertEquals("1.5.3", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.3\""))
+        assertEquals("# CLAUDiA v1.5.3", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.3"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.5.3\""))
     }
 
     private fun cloneWith(models: List<LlmModel>): Claudia {

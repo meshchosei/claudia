@@ -54,6 +54,11 @@ const val ROLE_PREFIX = "Arbeitsprofil: "
 const val SESSION_SEARCH = "Sitzungen durchsuchen"
 const val SESSION_HIT = "Sitzungstreffer"
 const val TEMPLATE_USE = "Vorlage einfügen: "
+const val TEMPLATE_EDIT = "Vorlage bearbeiten: "
+const val TEMPLATE_EDIT_TITLE = "Titel ändern: "
+const val TEMPLATE_EDIT_CONTENT = "Text ändern: "
+const val TEMPLATE_EDIT_SAVE = "Änderung speichern: "
+const val TEMPLATE_EDIT_CANCEL = "Bearbeiten abbrechen: "
 const val TEMPLATE_DELETE = "Vorlage löschen: "
 const val TEMPLATE_TITLE = "Titel der Vorlage"
 const val TEMPLATE_CONTENT = "Text der Vorlage"
@@ -228,10 +233,11 @@ private fun TemplatesBlock(app: Claudia) {
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var withRole by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }   // ID der Vorlage, die gerade bearbeitet wird
     SectionBlock("PROMPT-VORLAGEN", b.red) {
         Text(tr("„Einfügen“ übernimmt den Text ins Eingabefeld und stellt das vorgeschlagene Arbeitsprofil ein."), fontSize = 12.sp, color = b.muted)
         Spacer(Modifier.height(4.dp))
-        list.forEach { t ->
+        list.forEach { t -> key(t.id) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -240,9 +246,13 @@ private fun TemplatesBlock(app: Claudia) {
                 }
                 PanelLink(tr("Einfügen"), TEMPLATE_USE + t.title) { if (t.role.isNotEmpty()) app.setAgentRole(AgentRole.parse(t.role)); app.insertIntoInput(t.content) }
                 Spacer(Modifier.width(10.dp))
-                PanelLink(tr("Löschen"), TEMPLATE_DELETE + t.title) { app.templates.remove(t.id) }
+                EntryIcon(tr("Bearbeiten"), TEMPLATE_EDIT + t.title, trash = false, color = if (editing == t.id) b.blue else b.ink) {
+                    editing = if (editing == t.id) null else t.id
+                }
+                EntryIcon(tr("Löschen"), TEMPLATE_DELETE + t.title, trash = true, color = b.ink) { app.templates.remove(t.id) }
             }
-        }
+            if (editing == t.id) TemplateEditor(t, onCancel = { editing = null }) { app.templates.save(it); editing = null }
+        } }
         Spacer(Modifier.height(8.dp))
         CompactField(title, { title = it }, singleLine = true, shape = Square, colors = fieldColors(),
             label = { Text(tr(TEMPLATE_TITLE), fontSize = 12.sp) }, modifier = Modifier.width(320.dp).semantics { contentDescription = TEMPLATE_TITLE })
@@ -258,6 +268,26 @@ private fun TemplatesBlock(app: Claudia) {
         }, enabled = title.isNotBlank() && content.isNotBlank(), shape = Square,
             colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
             modifier = Modifier.semantics { contentDescription = TEMPLATE_SAVE }) { Text(tr(TEMPLATE_SAVE), fontSize = 12.sp) }
+    }
+}
+
+/** Bearbeiten direkt unter der Zeile: Titel und Text vorbelegt; ID, Position und Arbeitsprofil der Vorlage bleiben. */
+@Composable
+private fun TemplateEditor(t: PromptTemplate, onCancel: () -> Unit, onSave: (PromptTemplate) -> Unit) {
+    var title by remember { mutableStateOf(t.title) }
+    var content by remember { mutableStateOf(t.content) }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CompactField(title, { title = it }, singleLine = true, shape = Square, colors = fieldColors(),
+            label = { Text(tr(TEMPLATE_TITLE), fontSize = 12.sp) },
+            modifier = Modifier.width(320.dp).semantics { contentDescription = TEMPLATE_EDIT_TITLE + t.title })
+        CompactField(content, { content = it }, shape = Square, colors = fieldColors(),
+            label = { Text(tr(TEMPLATE_CONTENT), fontSize = 12.sp) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 160.dp).semantics { contentDescription = TEMPLATE_EDIT_CONTENT + t.title })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(tr("Speichern"), Modifier.semantics { contentDescription = TEMPLATE_EDIT_SAVE + t.title },
+                enabled = title.isNotBlank() && content.isNotBlank()) { onSave(t.copy(title = title, content = content)) }
+            NeutralButton(tr("Abbrechen"), Modifier.semantics { contentDescription = TEMPLATE_EDIT_CANCEL + t.title }) { onCancel() }
+        }
     }
 }
 

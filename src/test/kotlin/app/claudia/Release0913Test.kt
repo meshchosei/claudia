@@ -19,7 +19,7 @@ import java.io.File
 class Release0913Test {
     @get:Rule val tmp = TemporaryFolder()
 
-    @Test fun versionIs0913() { assertEquals("1.5.2", AppVersion.NAME) }
+    @Test fun versionIs0913() { assertEquals("1.5.3", AppVersion.NAME) }
 
     // ---------------------------------------------------------------- Auswahl beim Rechtsklick
 

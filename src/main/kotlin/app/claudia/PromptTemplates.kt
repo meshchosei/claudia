@@ -41,12 +41,13 @@ class PromptTemplateStore(val file: File) {
         _list.value = l
     }
 
-    /** Neu anlegen oder ersetzen (gleiche ID); Titel und Inhalt sind Pflicht. */
+    /** Neu anlegen (ans Ende) oder an derselben Position ersetzen (gleiche ID); Titel und Inhalt sind Pflicht. */
     @Synchronized fun save(t: PromptTemplate): PromptTemplate {
         require(t.title.isNotBlank()) { "Titel fehlt" }
         require(t.content.isNotBlank()) { "Inhalt fehlt" }
         val clean = t.copy(title = t.title.trim().take(80))
-        write(_list.value.filter { it.id != clean.id } + clean)
+        val l = _list.value
+        write(if (l.any { it.id == clean.id }) l.map { if (it.id == clean.id) clean else it } else l + clean)
         return clean
     }
 

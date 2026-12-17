@@ -55,7 +55,7 @@ class CodingWorkflowTest {
         var round = 0
         val llm = object : ChatBackend {
             override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply =
-                if (++round <= 25) ChatReply(null, listOf(ToolCall("c$round", "read_file", JSONObject().put("path", "main.kt"))))
+                if (++round <= 25) ChatReply(null, listOf(ToolCall("c$round", "read_file", JSONObject().put("path", "main.kt").put("round", round))))
                 else ChatReply("Fertig: main.kt gelesen, Tests grün.", emptyList())
         }
         val ws = tmp.newFolder("ws"); File(ws, "main.kt").writeText("fun main() {}\n")
@@ -70,7 +70,7 @@ class CodingWorkflowTest {
         var calls = 0
         val endless = object : ChatBackend {
             override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply {
-                calls++; return ChatReply(null, listOf(ToolCall("x", "nix", JSONObject())))
+                calls++; return ChatReply(null, listOf(ToolCall("x", "nix", JSONObject().put("n", calls))))
             }
         }
         val answer = AgentLoop(endless, ToolRegistry(emptyList()), { true }, History(), { "S" }).run("los", model)

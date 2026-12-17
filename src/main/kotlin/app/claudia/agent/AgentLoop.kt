@@ -45,10 +45,26 @@ class AgentLoop(
     private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
     private val blockedCalls = HashMap<String, Int>()
+    /** Letzter Werkzeugaufruf (Name + normalisierte Parameter) und wie oft er unmittelbar hintereinander kam. */
+    private var lastCall: String? = null
+    private var lastCallRepeats = 0
 
     companion object {
         /** Derselbe blockierte Aufruf höchstens so oft – dann bricht der Agent mit Begründung ab (statt bis zum Schritt-Limit). */
         const val MAX_SAME_BLOCK = 2
+        /** Exakt gleicher Aufruf direkt nacheinander: der 2. wird nicht ausgeführt (Hinweis), der 3. beendet die Schleife. */
+        const val MAX_SAME_CALL = 3
+        const val REPEAT_HINT = "Hinweis: Exakt dieser Tool-Aufruf wurde gerade bereits ausgeführt. Nutze das vorhandene Ergebnis oder search_in_files."
+
+        /** Werkzeugname + Parameter in fester Form (Schlüssel sortiert, Texte getrimmt), damit Umordnen/Leerraum nichts verschleiert. */
+        fun callSignature(name: String, args: JSONObject): String = name + "\u0000" + normalize(args)
+
+        private fun normalize(v: Any?): String = when (v) {
+            is JSONObject -> v.keySet().sorted().joinToString(",", "{", "}") { k -> JSONObject.quote(k) + ":" + normalize(v.opt(k)) }
+            is JSONArray -> (0 until v.length()).joinToString(",", "[", "]") { normalize(v.opt(it)) }
+            is String -> JSONObject.quote(v.trim())
+            else -> JSONObject.wrap(v)?.toString() ?: "null"
+        }
         /** Anfänge von Werkzeug-Ergebnissen, die eine Sperre/Ablehnung bedeuten (siehe [execute]). */
         val BLOCKED = listOf("GESPERRT:", "Vom Nutzer abgelehnt:")
 
@@ -128,7 +144,7 @@ class AgentLoop(
                     /** Text der Chat-Blase, falls er vom Auftrag an das Modell abweicht (Nachrichtenkanäle). */
                     shown: String = prompt): String {
         history.add(HistoryEvent.Kind.PROMPT, if (attachments.isEmpty()) shown else (shown.trim() + "\n📎 " + attachments.joinToString { it.name }).trim())
-        taskGrants.clear(); blockedCalls.clear(); signals.reset()
+        taskGrants.clear(); blockedCalls.clear(); signals.reset(); lastCall = null; lastCallRepeats = 0
         conversation += Attachments.userMessage(prompt, attachments)
         onChange()
         // Hinweis einmal je Auftrag, sobald das Modell, das die Anfrage wirklich bekommt, keine Bilder verarbeiten kann
@@ -188,8 +204,26 @@ class AgentLoop(
                 history.add(HistoryEvent.Kind.TOOL_CALL, call.arguments.toString(), tool = call.name)
                 onActivity(activityText(call.name, call.arguments))
                 onChange()
-                val out = if (toolsAllowed()) execute(call.name, call.arguments) else ToolOutput("GESPERRT: Werkzeuge sind ausgeschaltet.", isError = true)
+                // Schleifenschutz: identischer Aufruf direkt hintereinander → 2. Mal nur Hinweis, 3. Mal sauber abbrechen
+                val sig = callSignature(call.name, call.arguments)
+                if (sig == lastCall) lastCallRepeats++ else { lastCall = sig; lastCallRepeats = 1 }
+                if (lastCallRepeats >= MAX_SAME_CALL) {
+                    val msg = tr("Abgebrochen: „{0}“ wurde {1}× hintereinander mit denselben Parametern aufgerufen – das Modell dreht sich im Kreis. Formuliere die Aufgabe anders oder wähle ein anderes Modell; mit „weiter“ geht es danach weiter.",
+                        call.name, lastCallRepeats)
+                    reply.toolCalls.dropWhile { it !== call }.forEach { c ->
+                        conversation += JSONObject().put("role", "tool").put("tool_call_id", c.id).put("name", c.name).put("content", "übersprungen (Abbruch)")
+                    }
+                    conversation += JSONObject().put("role", "assistant").put("content", msg)
+                    history.add(HistoryEvent.Kind.ERROR, msg)
+                    onChange()
+                    return msg
+                }
+                val out = if (!toolsAllowed()) ToolOutput("GESPERRT: Werkzeuge sind ausgeschaltet.", isError = true)
+                    else if (lastCallRepeats == 2) ToolOutput(REPEAT_HINT)
+                    else execute(call.name, call.arguments)
                 app.claudia.llm.LocalRouter.observe(signals, call.name, call.arguments, out)
+                // Gesperrte/abgelehnte Aufrufe regelt die Sperr-Bremse unten (genauere Meldung) – hier nicht doppelt zählen
+                if (out.isError && BLOCKED.any { out.text.startsWith(it) }) lastCall = null
                 // Schleifenbremse: derselbe Aufruf mit derselben Sperr-/Ablehnungsmeldung → nach 2 Versuchen klar abbrechen
                 if (out.isError && BLOCKED.any { out.text.startsWith(it) }) {
                     val sig = call.name + "\u0000" + call.arguments.toString() + "\u0000" + out.text

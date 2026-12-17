@@ -771,9 +771,9 @@ private fun TabManagerRow(app: Claudia, e: TabInfo, shown: Boolean, full: Boolea
     }
 }
 
-/** Schlichtes Strich-Symbol (1,5 px, ohne Füllung) einer Zeile der Tab-Verwaltung: Stift bzw. Papierkorb. */
+/** Schlichtes Strich-Symbol (1,5 px, ohne Füllung) einer Listenzeile (Tab-Verwaltung, Prompt-Vorlagen): Stift bzw. Papierkorb. */
 @Composable
-private fun EntryIcon(label: String, desc: String, trash: Boolean, color: Color, onClick: () -> Unit) = Tip(label) {
+internal fun EntryIcon(label: String, desc: String, trash: Boolean, color: Color, onClick: () -> Unit) = Tip(label) {
     Box(Modifier.semantics { contentDescription = desc }.clickable(onClick = onClick).padding(6.dp)) {
         Canvas(Modifier.size(16.dp)) {
             val u = size.width / 16f

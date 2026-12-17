@@ -110,4 +110,34 @@ class AgentLoopTest {
         loop.run("hi", model.copy(tools = false))
         assertEquals(0, s.toolsOffered)
     }
+
+    @Test fun secondIdenticalCallIsNotExecutedAndThirdAbortsTheLoop() = runBlocking {
+        // Parameter in anderer Reihenfolge und mit Leerraum zählen als identisch
+        val s = Script(
+            call("run_shell", "command" to "echo hi", "timeout" to 5),
+            call("run_shell", "timeout" to 5, "command" to "  echo hi "),
+            call("run_shell", "command" to "echo hi", "timeout" to 5),
+            ChatReply("darf nie erreicht werden", emptyList()))
+        val (loop, _, _) = setup({ true }, s)
+        val out = loop.run("Los", model)
+        assertTrue(out, out.startsWith("Abgebrochen") && out.contains("run_shell") && out.contains("3×"))
+        val first = s.seen[1].last().getString("content")
+        assertTrue("1. Aufruf wirklich ausgeführt: $first", first.contains("hi") && !first.startsWith(AgentLoop.REPEAT_HINT))
+        assertTrue(s.seen[2].last().getString("content").startsWith(AgentLoop.REPEAT_HINT))
+        assertEquals("keine weitere Modell-Anfrage nach dem Abbruch", 3, s.seen.size)
+        assertTrue(loop.conversation.last().getString("content").startsWith("Abgebrochen"))
+    }
+
+    @Test fun differentCallsBetweenResetTheRepeatCounter() = runBlocking {
+        val s = Script(call("read_file", "path" to "main.kt"), call("read_file", "path" to "main.kt"),
+            call("read_file", "path" to "other.kt"), call("read_file", "path" to "main.kt"), ChatReply("fertig", emptyList()))
+        val (loop, _, _) = setup({ true }, s)
+        assertEquals("fertig", loop.run("Lies", model))
+    }
+
+    @Test fun signatureIgnoresKeyOrderAndWhitespace() {
+        val a = AgentLoop.callSignature("t", JSONObject().put("a", 1).put("b", " x "))
+        assertEquals(a, AgentLoop.callSignature("t", JSONObject().put("b", "x").put("a", 1)))
+        assertFalse(a == AgentLoop.callSignature("t", JSONObject().put("a", 2).put("b", "x")))
+    }
 }

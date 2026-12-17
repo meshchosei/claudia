@@ -243,7 +243,7 @@ class FinishTouchesTest {
         val acts = mutableListOf<String?>()
         var n = 0
         val endless = object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray) =
-            ChatReply(null, listOf(app.claudia.llm.ToolCall("c${n++}", "read_file", JSONObject().put("path", "x")))) }
+            ChatReply(null, listOf(app.claudia.llm.ToolCall("c${n++}", "read_file", JSONObject().put("path", "x").put("n", n)))) }
         val ans = AgentLoop(endless, ToolRegistry(emptyList()), { true }, History(), { "S" }, steps = { cfg.maxToolSteps }, onActivity = { acts += it })
             .run("los", LlmModel(Provider.OLLAMA, "m"))
         assertTrue(ans, ans.startsWith("Abgebrochen: mehr als 5 Schritte"))
