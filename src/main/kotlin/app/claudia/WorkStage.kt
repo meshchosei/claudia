@@ -118,6 +118,22 @@ class WorkStage {
         focus = pane
     }
 
+    /**
+     * Kachel [pane] um eine Position nach links/vorne schieben (v1.5.2); die erste wandert ans Ende, die übrigen rücken auf.
+     * Im 2×2-Raster also 4 → 3 → 2 → 1 → 4. Leere Kacheln und der Fokus ziehen mit. [shown] = aktuell angezeigte Belegung.
+     */
+    fun moveLeft(pane: Int, shown: List<String?> = _assigned.value.take(_layout.value.panes)) = changing {
+        val n = _layout.value.panes
+        if (n < 2 || pane !in 0 until n) return@changing
+        // order[neue Position] = bisherige Position
+        val order = (0 until n).toMutableList().apply { removeAt(pane); add(if (pane == 0) n - 1 else pane - 1, pane) }
+        val hidden = _assigned.value.drop(n).map { id -> id?.takeIf { it !in shown } }
+        val vacated = _vacated.value
+        _assigned.value = order.map { shown.getOrNull(it) } + hidden
+        _vacated.value = vacated.filter { it >= n }.toSet() + order.indices.filter { order[it] in vacated }
+        if (focus < n) focus = order.indexOf(focus)
+    }
+
     /** Kachel, in der zuletzt der angezeigte Tab stand – dorthin kommt ein per Strg+Tab gewählter, noch unsichtbarer Tab. */
     @Volatile var focus = 0
         private set

@@ -64,13 +64,13 @@ class Release0934Test {
     private fun clone(name: String, port: Int = 1) = SecureClone(name, "geheim-$name", Long.MAX_VALUE, "amd64", port)
 
     @Test fun versionIs0934() {
-        assertEquals("1.5.1", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.1\""))
-        assertEquals("# CLAUDiA v1.5.1", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.1"))
+        assertEquals("1.5.2", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.2\""))
+        assertEquals("# CLAUDiA v1.5.2", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.2"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.5.1\""))
-        assertTrue(page.contains("claudia_1.5.1_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"1.5.2\""))
+        assertTrue(page.contains("claudia_1.5.2_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Agenten-Profile

@@ -212,6 +212,7 @@ object I18n {
         "Zeilenumbruch: Enter oder Umschalt+Enter" to "Line break: Enter or Shift+Enter",
         "Kürzel stehen nicht auf den Knöpfen, sondern in deren Tooltips. Zum Ändern auf eine Taste klicken und die neue Kombination drücken (schaltet auf „Individuell“). Alle festen Kürzel stehen unten in der vollständigen Übersicht." to "Shortcuts are not shown on buttons but in their tooltips. To change one, click its key and press the new combination (switches to “Custom”). All fixed shortcuts are listed in the full overview below.",
         "Kachel {0}" to "Tile {0}",
+        "Kachel nach links verschieben" to "Move pane left",
         "Arbeitsmodus beenden" to "Leave work mode",
         "Strg+Umschalt+M" to "Ctrl+Shift+M",
         "F11 / Strg+Umschalt+M" to "F11 / Ctrl+Shift+M",

@@ -80,6 +80,7 @@ const val PANE_LIVE = "Live-Status Kachel "
 const val LAYOUT_PREFIX = "Layout "
 const val SIDE_TOGGLE = "Seitenleiste ein-/ausklappen"
 const val PANE_CLOSE = "Kachel schließen "
+const val PANE_MOVE_LEFT = "Kachel nach links verschieben "
 const val PANE_TITLEBAR = "Titelleiste Kachel "
 const val PANE_RESTORE = "Benannten Tab wiederherstellen in Kachel "
 const val PANE_RESTORE_ENTRY = "In Kachel wiederherstellen: "
@@ -142,7 +143,7 @@ fun MultiPaneStage(app: Claudia, modifier: Modifier = Modifier) {
                         if (s == null) EmptyPane(app, i, shown)
                         else key(s.id) {
                             ChatPane(app, Modifier.fillMaxSize(), tab = s, header = { PaneHead(app, s, i, shown) },
-                                highlight = s === active, primary = i == 0, tile = i + 1)
+                                highlight = s === active, primary = i == 0, tile = i + 1, onMoveLeft = { app.stage.moveLeft(i, shown) })
                         }
                     }
                 }

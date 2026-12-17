@@ -2,6 +2,7 @@ package app.claudia.ui
 
 import app.claudia.channel.ChannelType
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -1279,7 +1280,8 @@ const val STOP_ICON = "Stopp (Symbol)"
 @Composable
 internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remember { app.activeTab.value },
                       header: (@Composable RowScope.() -> Unit)? = null, highlight: Boolean = false, primary: Boolean = true,
-                      /** Kachel-Nummer ab 1 (0 = Einzelansicht). */ tile: Int = 0) {
+                      /** Kachel-Nummer ab 1 (0 = Einzelansicht). */ tile: Int = 0,
+                      /** Kachel um eine Position nach links schieben (nur mit [tile] > 0). */ onMoveLeft: () -> Unit = {}) {
     val b = LocalBauhaus.current
     val events by tab.history.events.collectAsState()
     val busy by tab.busy.collectAsState()
@@ -1412,6 +1414,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             if (tile > 0) {
                 val open by app.sessions.collectAsState()
                 Box(Modifier.semantics { contentDescription = PANE_TITLEBAR + tile + if (highlight) " aktiv" else "" })
+                SmallIcon(Icons.AutoMirrored.Filled.ArrowBack, tr("Kachel nach links verschieben"), fg, id = PANE_MOVE_LEFT + tile, onClick = onMoveLeft)
                 SmallIcon(Icons.Filled.Close, if (open.size > 1) withKeys(tr("Tab schließen"), ShortcutOverview.CLOSE_TAB) else tr("Der letzte Tab bleibt offen"), fg,
                     enabled = open.size > 1, id = PANE_CLOSE + tile) { app.requestCloseTab(tab.id) }
             }

@@ -2,6 +2,7 @@ package app.claudia.peer
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -10,6 +11,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -104,7 +107,8 @@ data class LanInstance(val announce: LanAnnounce, val address: String, val sameT
 /**
  * Schlanke UDP-LAN-Discovery auf Port [LanPacket.PORT]: lauscht immer (sofern der Port frei ist) und kündigt diese
  * Instanz alle [intervalMs] per Broadcast an, solange [announce] etwas liefert (nur im LAN-Modus). Einträge verfallen
- * nach [ttlMs]. Eigene Pakete werden ignoriert.
+ * nach [ttlMs]. Eigene Pakete werden ignoriert. [port] 0 = freier Port (siehe [localPort]), [bindAddress] null = alle
+ * Schnittstellen.
  */
 class LanDiscovery(
     private val selfId: String,
@@ -114,11 +118,19 @@ class LanDiscovery(
     private val intervalMs: Long = 10_000,
     private val ttlMs: Long = 35_000,
     private val now: () -> Long = System::currentTimeMillis,
+    private val bindAddress: InetAddress? = null,
 ) {
     private val _found = MutableStateFlow<List<LanInstance>>(emptyList())
     val found: StateFlow<List<LanInstance>> = _found
     @Volatile private var socket: DatagramSocket? = null
     @Volatile var running = false; private set
+    @Volatile private var receiving = CountDownLatch(1)
+
+    /** Tatsächlich belegter UDP-Port, -1 wenn nicht gestartet. */
+    val localPort: Int get() = socket?.localPort ?: -1
+
+    /** Warten, bis der Empfänger-Thread läuft (Socket ist dann gebunden). false = Zeit abgelaufen. */
+    fun awaitReceiving(timeoutMs: Long): Boolean = receiving.await(timeoutMs, TimeUnit.MILLISECONDS)
 
     /** Empfangenes Paket verarbeiten (auch für Tests). true = gültig und neu/aktualisiert. */
     fun receive(bytes: ByteArray, len: Int, from: InetAddress): Boolean {
@@ -127,12 +139,13 @@ class LanDiscovery(
         val t = now()
         val inst = LanInstance(a, from.hostAddress.substringBefore('%'), LanPacket.sameTeam(a, team(), t), t)
         // Abmeldung (beim Beenden): sofort entfernen – keine „Geister“ bis zum Ablauf der TTL
-        if (a.gone) { _found.value = _found.value.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs }; return true }
-        _found.value = (_found.value.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs } + inst).sortedBy { it.announce.host }
+        // Atomar: [prune] läuft im Sende-Thread und würde sonst einen gerade empfangenen Eintrag überschreiben
+        if (a.gone) { _found.update { l -> l.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs } }; return true }
+        _found.update { l -> (l.filter { it.id != a.id && t - it.lastSeenMs <= ttlMs } + inst).sortedBy { it.announce.host } }
         return true
     }
 
-    fun prune() { val t = now(); _found.value = _found.value.filter { t - it.lastSeenMs <= ttlMs } }
+    fun prune() { val t = now(); _found.update { l -> l.filter { t - it.lastSeenMs <= ttlMs } } }
 
     /** Grund, falls der UDP-Port nicht belegt werden konnte (z. B. von einem anderen Programm). */
     @Volatile var error: String? = null; private set
@@ -140,12 +153,14 @@ class LanDiscovery(
     fun start() {
         if (running) return
         val s = runCatching {
-            DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(this@LanDiscovery.port)) }
+            DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(bindAddress, this@LanDiscovery.port)) }
         }.onFailure { error = it.toString() }.getOrNull() ?: return
-        socket = s; running = true
+        val ready = CountDownLatch(1)
+        receiving = ready; socket = s; running = true
         Thread({
             val buf = ByteArray(LanPacket.MAX_BYTES + 1)
-            while (running) runCatching {
+            ready.countDown()
+            while (running && !s.isClosed) runCatching {
                 val p = DatagramPacket(buf, buf.size)
                 s.receive(p)
                 receive(p.data, p.length, p.address)
@@ -165,7 +180,7 @@ class LanDiscovery(
         val a = announce() ?: return
         val s = socket ?: return
         val data = LanPacket.encode(a, team())
-        broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, port)) } }
+        broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, s.localPort)) } }
     }
 
     /** Abmeldung an alle (Rolle `gone`), damit andere den Eintrag sofort entfernen. */
@@ -173,7 +188,7 @@ class LanDiscovery(
         val a = announce() ?: return
         val s = socket ?: return
         val data = LanPacket.encode(a.copy(role = ROLE_GONE, since = 0, ts = now()), team())
-        broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, port)) } }
+        broadcastAddresses().forEach { addr -> runCatching { s.send(DatagramPacket(data, data.size, addr, s.localPort)) } }
     }
 
     fun stop() { runCatching { bye() }; running = false; socket?.close(); socket = null }

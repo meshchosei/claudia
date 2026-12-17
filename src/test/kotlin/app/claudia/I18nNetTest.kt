@@ -30,8 +30,9 @@ import app.claudia.peer.Team
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.LANG_GAP
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -51,6 +52,9 @@ import java.net.InetAddress
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** Sprachumschaltung DE ↔ EN, UDP-LAN-Discovery (Paketformat, Team-Secret) und Remote-Klonen über IP/Port + Token. */
@@ -185,28 +189,49 @@ class I18nNetTest {
     }
 
     @Test fun lanDiscoveryReceivesOverUdpAndIgnoresItself() = runBlocking {
-        val port = DatagramSocket(0).use { it.localPort }
+        val loopback = InetAddress.getByName("127.0.0.1")
         val team = Team("geheimes-team-passwort")
-        var t = System.currentTimeMillis()
-        val d = LanDiscovery("cself1", { null }, { team }, port = port, ttlMs = 30_000, now = { t })
+        val clock = AtomicLong(System.currentTimeMillis())
+        val t = clock.get()
+        // Port 0: das System vergibt den Port beim Binden – nichts kann ihn vorher wegschnappen
+        val d = LanDiscovery("cself1", { null }, { team }, port = 0, ttlMs = 30_000, now = clock::get, bindAddress = loopback)
         d.start()
         try {
             assertTrue(d.error ?: "", d.running)
-            DatagramSocket().use { s ->
-                fun send(a: LanAnnounce, tm: Team?) { val b = LanPacket.encode(a, tm); s.send(DatagramPacket(b, b.size, InetAddress.getLoopbackAddress(), port)) }
+            assertTrue("Empfänger läuft", d.awaitReceiving(10_000))
+            val port = d.localPort
+            assertTrue("Port $port", port > 0)
+            DatagramSocket(0, loopback).use { s ->
+                fun send(a: LanAnnounce, tm: Team?) { val b = LanPacket.encode(a, tm); s.send(DatagramPacket(b, b.size, loopback, port)) }
                 send(LanAnnounce("cself1", "ich", 47920, null, "ready", t), team)            // eigenes Paket
                 send(LanAnnounce("cpeer01", "werkstatt", 47921, "m", "ready", t), team)      // Team
                 send(LanAnnounce("cfremd1", "laptop", 47922, null, "busy", t), Team("anderes-passwort"))
-                repeat(100) { if (d.found.value.size < 2) delay(20) }
             }
-            val f = d.found.value.associateBy { it.id }
+            // Reihenfolge bleibt auf Loopback erhalten: sind beide anderen da, ist auch das eigene Paket schon verarbeitet
+            val found = withTimeoutOrNull(10_000) { d.found.first { it.size >= 2 } }
+            val f = (found ?: d.found.value).associateBy { it.id }
             assertEquals(setOf("cpeer01", "cfremd1"), f.keys)
             assertTrue(f.getValue("cpeer01").sameTeam); assertFalse(f.getValue("cfremd1").sameTeam)
             assertEquals("127.0.0.1", f.getValue("cpeer01").address)
             assertEquals("http://127.0.0.1:47921/mcp", f.getValue("cpeer01").url)
-            t += 31_000; d.prune()
+            clock.addAndGet(31_000); d.prune()
             assertTrue("verfallen", d.found.value.isEmpty())
         } finally { d.stop() }
+    }
+
+    /** Aufräumen (Sende-Thread) und Empfang laufen gleichzeitig: kein gerade empfangener Eintrag darf verloren gehen. */
+    @Test fun lanDiscoveryKeepsPeersWhilePruningConcurrently() {
+        val d = LanDiscovery("cself1", { null }, { null }, ttlMs = 600_000)
+        val done = AtomicBoolean(false)
+        val pruner = thread { while (!done.get()) d.prune() }
+        val ids = (1..500).map { "cpeer-$it" }
+        try {
+            ids.forEach { id ->
+                val b = LanPacket.encode(LanAnnounce(id, "h", 47920, null, "ready", System.currentTimeMillis()), null)
+                assertTrue(d.receive(b, b.size, InetAddress.getLoopbackAddress()))
+            }
+        } finally { done.set(true); pruner.join() }
+        assertEquals(ids.toSet(), d.found.value.map { it.id }.toSet())
     }
 
     /** Gleiches Team-Secret → automatische Kopplung über das Team-Token; anderes Secret → keine Kopplung. */
