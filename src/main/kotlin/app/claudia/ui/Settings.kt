@@ -91,7 +91,7 @@ fun settingsNavIcon(p: SettingsPage, b: Bauhaus): Pair<androidx.compose.ui.graph
 fun settingsNavSubtitle(p: SettingsPage): String = when (p) {
     SettingsPage.MODELS -> "Anbieter, Keys, Katalog, Erreichbarkeit"
     SettingsPage.COMMANDS -> "Geplante Aufgaben, eigene /befehle"
-    SettingsPage.INTERFACE -> "Tastenkürzel"
+    SettingsPage.INTERFACE -> "Tastenkürzel, Hintergrund"
     SettingsPage.MCP -> "Eingehender Server & externe Server"
     SettingsPage.CHANNELS -> "Matrix, Telegram, ntfy, E-Mail, MeshCore, Git-Monitor"
     SettingsPage.CLONES -> "Klone, LAN, Team-Secret, Setup"
@@ -282,6 +282,8 @@ fun SettingsLayer(app: Claudia, page: SettingsPage, modifier: Modifier = Modifie
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(modifier.fillMaxSize().border(2.dp, b.line, Square).background(b.paper)
+        // Nur auf der Darstellungs-Seite scheint das Hintergrundbild durch: so ist der Deckkraft-Regler live zu sehen
+        .then(if (page == SettingsPage.INTERFACE) Modifier.backdrop() else Modifier)
         // Klick auf freie Fläche holt den Fokus (für Esc) zurück. Bewusst kein clickable: das fasste das ganze Overlay zu EINEM
         // Semantik-Knoten zusammen, dessen Scroll-Aktion dann vom Menü statt vom Inhalt kam.
         .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() } } }

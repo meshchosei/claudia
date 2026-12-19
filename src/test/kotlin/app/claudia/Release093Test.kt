@@ -217,6 +217,7 @@ class Release093Test {
 
         onNodeWithContentDescription(TAB_NEW).performClick(); waitForIdle()
         assertEquals(2, c.sessions.value.size)
+        c.closeTabPrefs(); waitForIdle()                                              // Einstellungen des neuen Tabs schließen
         // neuer Tab: eigenes, leeres Gespräch
         onNodeWithText("Nachricht im ersten Tab", useUnmergedTree = true).assertDoesNotExist()
         assertTrue(c.send("Frage im zweiten Tab"))
@@ -246,7 +247,7 @@ class Release093Test {
     }
 
     @Test fun versionIs093() {
-        assertEquals("1.5.3", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.3\""))
+        assertEquals("1.6.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
     }
 }

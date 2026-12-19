@@ -41,6 +41,8 @@ class AgentLoop(
     private val onStepModel: (LlmModel) -> Unit = {},
     /** false = reiner Chat (v0.9.38): kein `tools`-Schema an die API, keine Werkzeugaufrufe. */
     private val toolsAllowed: () -> Boolean = { true },
+    /** Pausen (ms) vor den Neuversuchen bei vorübergehenden Fehlern; leer = keine Neuversuche. */
+    private val retryDelaysMs: () -> List<Long> = { emptyList() },
 ) {
     private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
@@ -174,12 +176,14 @@ class AgentLoop(
             }
             val msgs = messagesFor(stepModel)
             val schemas = if (toolsOn && stepModel.tools) tools.schemas() else JSONArray()
-            val reply = try { completeWithin(stepModel, msgs, schemas) } catch (e: app.claudia.llm.LlmException) {
+            // bei 429 mit belegter Eskalationsstufe sofort eskalieren statt abzuwarten
+            val escalates = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)?.let { it.key != stepModel.key } == true
+            val reply = try { completeRetrying(stepModel, msgs, schemas, skip429 = escalates) } catch (e: app.claudia.llm.LlmException) {
                 val esc = routed?.invoke(app.claudia.llm.RouterSlot.ESCALATION)
                 if (e.status != 429 || esc == null || esc.key == stepModel.key) throw e
                 signals.rateLimited = true
                 onStepModel(esc)
-                completeWithin(esc, messagesFor(esc), if (toolsOn && esc.tools) tools.schemas() else JSONArray())
+                completeRetrying(esc, messagesFor(esc), if (toolsOn && esc.tools) tools.schemas() else JSONArray(), skip429 = false)
             }.let { r ->
                 // Kleine lokale Modelle schreiben Werkzeugaufrufe oft als JSON in den Text → wie echte tool_calls behandeln
                 // (nicht bei der claude CLI: die führt ihre Werkzeuge selbst aus)
@@ -262,6 +266,28 @@ class AgentLoop(
             m.optString("role") == "tool" -> null
             !m.has("tool_calls") -> m
             else -> m.optString("content").takeIf { it.isNotBlank() }?.let { JSONObject().put("role", m.optString("role")).put("content", it) }
+        }
+    }
+
+    /**
+     * Anfrage mit kontrolliertem Weiterprobieren: Timeout/Netzfehler und HTTP 429/500/502/503/504 werden nach wachsender
+     * Pause wiederholt, alles andere (400, 401, 402, 404, 410 …) sofort gemeldet. CLI-Programme nie: sie führen selbst
+     * Werkzeuge aus, eine Wiederholung könnte Änderungen doppelt ausführen. Stopp bricht auch die Pause ab.
+     */
+    private suspend fun completeRetrying(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray, skip429: Boolean): app.claudia.llm.ChatReply {
+        val delays = if (model.cli) emptyList() else retryDelaysMs()
+        var attempt = 0
+        while (true) {
+            try {
+                return completeWithin(model, msgs, schemas)
+            } catch (e: app.claudia.llm.LlmException) {
+                if (attempt >= delays.size || !e.temporary || (skip429 && e.status == 429)) throw e
+                val wait = delays[attempt++]
+                val why = e.status?.let { tr("Server überlastet (HTTP {0})", it) } ?: tr("Zeitüberschreitung / keine Verbindung")
+                onActivity("▸ " + tr("{0} – Neuversuch {1}/{2} in {3} s…", why, attempt, delays.size, (wait + 999) / 1000))
+                kotlinx.coroutines.delay(wait)
+                onActivity("▸ " + tr("Neuversuch {0}/{1} läuft …", attempt, delays.size))
+            }
         }
     }
 

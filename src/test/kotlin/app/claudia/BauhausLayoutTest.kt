@@ -82,10 +82,15 @@ class BauhausLayoutTest {
         onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick(); waitForIdle()
         val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
         assertTrue("Menübreite ${menu.right - menu.left}", menu.right - menu.left >= MODEL_MENU_MIN_WIDTH - 12.dp)
+        // Standard ist „ALLE“: auch Modelle anderer Anbieter stehen im Menü
+        onNodeWithText(longId).assertExists()
+        c.setModelMenu(false); c.pickProvider("hugging-face"); waitForIdle()
+        onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         val long = onNodeWithText(longId).assertExists().fetchSemanticsNode()
         assertTrue("umbrochen statt abgeschnitten", long.layoutInfo.height > 30)
         assertTrue(!long.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }.toString().contains("…"))
-        onNodeWithText("OVHcloud AI Endpoints · anonym", substring = true).assertExists()
+        c.setModelMenu(false); c.pickProvider("ovh"); waitForIdle()
+        onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         onNodeWithContentDescription(MODEL_ITEM + "ovh:Qwen3-32B").assertExists()
         onNodeWithText("Qwen3-32B").performClick(); waitForIdle()
         // Einstellungen: jede Karte mit voller farbiger Titelleiste
@@ -155,7 +160,7 @@ class BauhausLayoutTest {
         assertEquals("auch links unten keine Zierlinie", 0, lines().size)
         val nav = onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "MCP & Vernetzung").captureToImage().toPixelMap()
         val off = onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Sicherheit").captureToImage().toPixelMap()
-        assertTrue("aktiv hinterlegt", nav[nav.width - 4, 4].luminance() > off[off.width - 4, 4].luminance())
+        assertTrue("aktiv hinterlegt", nav[nav.width - 12, 4].luminance() > off[off.width - 12, 4].luminance())
         assertEquals(0.15f, app.claudia.ui.NAV_ACTIVE_ALPHA)
         c.closeSettings(); waitForIdle()
         // Hilfe ebenso

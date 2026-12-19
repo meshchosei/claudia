@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import app.claudia.llm.RouterSlot
+import app.claudia.llm.ProviderPicker
 
 import app.claudia.MAX_TABS
 import app.claudia.ShortcutAction
@@ -60,6 +61,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.outlined.Visibility
@@ -285,7 +288,8 @@ fun Tip(text: String, above: Boolean = false, delayMillis: Int = 600,
 /** Kleines klickbares Icon (ohne Rahmen) mit Tooltip und Beschreibung für Tests/Screenreader. */
 @Composable
 fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, enabled: Boolean = true, size: androidx.compose.ui.unit.Dp = 16.dp,
-              alpha: Float = 1f, selected: Boolean? = null, id: String = label, above: Boolean = false, onClick: () -> Unit) = Tip(label, above) {
+              alpha: Float = 1f, selected: Boolean? = null, id: String = label, above: Boolean = false, delayMillis: Int = 600,
+              onClick: () -> Unit) = Tip(label, above, delayMillis) {
     Box(Modifier.semantics { contentDescription = id; if (selected != null) this.selected = selected }
         .clickable(enabled = enabled, onClick = onClick).padding(4.dp)) {
         Icon(icon, contentDescription = null, tint = tint.copy(alpha = if (enabled) alpha else 0.3f), modifier = Modifier.size(size))
@@ -406,7 +410,8 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: () -> List<androidx.compose.fou
 fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
                palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent { e -> tabKey(app, e) || handleShortcut(app, e, pickFolder) }) {
+    ProvideBackdrop(app) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).backdrop().onPreviewKeyEvent { e -> tabKey(app, e) || handleShortcut(app, e, pickFolder) }) {
         TopBar(app, pickFolder)
         // Feine 2-dp-Bauhaus-Akzentlinie unter der ruhigen Kopfleiste
         Box(Modifier.fillMaxWidth().height(TOP_BAR_LINE).background(b.accent).semantics { contentDescription = TOP_BAR_ACCENT })
@@ -415,18 +420,12 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         Row(Modifier.fillMaxSize()) {
         Row(Modifier.weight(1f).fillMaxHeight().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Gespräch; Konfigurationsdateien öffnen sich als großer Editor-Layer darüber
-            val editing by app.editing.collectAsState()
-            val settings by app.settings.collectAsState()
+            val host by app.overlayHost.collectAsState()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 // je Tab eigene Ansicht (Eingabe-Entwurf, Scroll-Position, Mitscrollen); der Lauf selbst gehört dem Tab, nicht der Ansicht
                 // v0.9.35: 1, 2, 3 oder 2×2 Tabs gleichzeitig (MultiPaneStage.kt)
                 MultiPaneStage(app, Modifier.fillMaxSize())
-                settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
-                val help by app.help.collectAsState()
-                if (help) HelpLayer(app, Modifier.fillMaxSize())
-                val admin by app.admin.collectAsState()
-                admin?.let { CloneAdminLayer(app, it, Modifier.fillMaxSize()) }          // Klon-Admin über den Einstellungen
-                editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
+                if (host == null) OverlayLayers(app)
             }
             // Rechte Spalte feste, schmale Breite (früher ≈ 1/3 breiter) – das Gespräch bekommt den Platz;
             // einklappbar über das Seitenleisten-Symbol oben an der Leiste, im Arbeitsmodus (v0.9.35) zunächst eingeklappt
@@ -436,11 +435,34 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
         }
     }
     ChannelReadEffect(app)
-    ConfirmDialog(app)
+    val mainTab by app.mainTab.collectAsState()
+    ConfirmDialog(app, mainTab)
     CloseBusyTabDialog(app)            // v0.9.37: × an einem arbeitenden Tab → 4-Wege-Schutzabfrage (TokenAndTabPanels.kt)
     TabPrefsDialog(app, pickFolder)    // v0.9.38: ⚙ an einem benannten Tab
     val starter by app.starterOffer.collectAsState()
     if (starter) StarterDialog(app)
+    }
+}
+
+/** Hintergrundbild (`background.png`) für alles in [content] – im Hauptfenster wie in den Einzel-Fenstern. */
+@Composable
+internal fun ProvideBackdrop(app: Claudia, content: @Composable () -> Unit) {
+    val backdrop = remember(app) { loadBackdrop(app.config.dir) }
+    val backdropOpacity = app.backgroundOpacity.collectAsState()
+    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalBackdropOpacity provides backdropOpacity, content = content)
+}
+
+/** Einstellungen, Hilfe, Klon-Admin und Editor – in dem Fenster, aus dem sie geöffnet wurden ([Claudia.overlayHost]). */
+@Composable
+internal fun OverlayLayers(app: Claudia) {
+    val settings by app.settings.collectAsState()
+    val help by app.help.collectAsState()
+    val admin by app.admin.collectAsState()
+    val editing by app.editing.collectAsState()
+    settings?.let { SettingsLayer(app, it, Modifier.fillMaxSize()) }
+    if (help) HelpLayer(app, Modifier.fillMaxSize())
+    admin?.let { CloneAdminLayer(app, it, Modifier.fillMaxSize()) }          // Klon-Admin über den Einstellungen
+    editing?.let { ConfigEditorLayer(app, it, Modifier.fillMaxSize()) }      // Editor über den Einstellungen
 }
 
 // ------------------------------------------------------------------ Chat-Tabs
@@ -448,11 +470,18 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
 const val TAB_BAR = "Chat-Tabs"
 const val TAB_PREFIX = "Tab: "
 const val TAB_NEW = "Neuer Chat-Tab"
+const val TAB_DETACH = "In eigenem Fenster öffnen"
+const val TAB_DETACH_LOCKED = "In eigenem Fenster öffnen – ein Tab bleibt im Hauptfenster"
+const val TAB_ATTACH = "Zurück ins Hauptfenster"
+/** Kennungen (Barrierefreiheit/Tests), gefolgt vom Tab-Titel. */
+const val TAB_DETACH_ID = "In eigenem Fenster öffnen: "
+const val TAB_ATTACH_ID = "Zurück ins Hauptfenster: "
+const val WINDOW_TIP_DELAY = 400
 const val TAB_CLOSE = "Tab schließen: "
 const val TAB_STATUS = "Tab-Status: "
 const val TAB_RENAME = "Tab umbenennen"
 const val TAB_RENAME_TIP = "Tab umbenennen (Doppelklick auf den Tab; Enter übernimmt, Esc bricht ab)"
-const val TAB_PREFS_TIP = "Tab-Preferences (Einstellungen dieses benannten Tabs)"
+const val TAB_PREFS_TIP = "Tab-Einstellungen (Modell, Sparmodus, Profil, Ordner)"
 const val NEWLINE_TIP = "Zeilenumbruch: Enter oder Umschalt+Enter"
 val TAB_HEIGHT = 40.dp
 
@@ -465,7 +494,7 @@ fun tabKey(app: Claudia, e: androidx.compose.ui.input.key.KeyEvent): Boolean =
 fun tabKey(app: Claudia, key: Key, ctrl: Boolean, alt: Boolean = false, shift: Boolean = false): Boolean {
     if (!ctrl || alt || app.shortcutRecording) return false
     return when {
-        key == Key.T && shift -> { app.newTab(); app.requestInputFocus(); true }
+        key == Key.T && shift -> { app.newTabWithPrefs(); true }
         key == Key.W && !shift -> app.sessions.value.size > 1 && app.requestCloseTab(app.activeTab.value.id)
         key == Key.Tab -> { app.cycleTab(if (shift) -1 else 1); true }
         key == Key.PageDown && !shift -> { app.cycleTab(1); true }
@@ -482,8 +511,10 @@ fun tabKey(app: Claudia, key: Key, ctrl: Boolean, alt: Boolean = false, shift: B
 @Composable
 private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
-    val tabs by app.sessions.collectAsState()
-    val active by app.activeTab.collectAsState()
+    val all by app.sessions.collectAsState()
+    val detached by app.detached.collectAsState()
+    val tabs = all.filterNot { it.id in detached }
+    val active by app.mainTab.collectAsState()
     val tabScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
@@ -552,8 +583,9 @@ private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
                 }
             }) {
             Row(Modifier.horizontalScroll(tabScroll), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                tabs.forEachIndexed { idx, s ->
+                tabs.forEach { s ->
                     androidx.compose.runtime.key(s.id) {
+                        val idx = all.indexOf(s)
                         val label = if (idx == 0) tr("GESPRÄCH") else "${tr("GESPRÄCH")} ${idx + 1}"
                         ChatTab(app, s, s === active, closable = tabs.size > 1, fallbackTitle = label,
                             modifier = Modifier.onGloballyPositioned { c ->
@@ -574,14 +606,14 @@ private fun ChatTabsInline(app: Claudia, modifier: Modifier = Modifier) {
                 .padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Spacer(Modifier.width(4.dp))
-        val tabLimitReached = tabs.size >= MAX_TABS
+        val tabLimitReached = all.size >= MAX_TABS
         SmallIcon(
             Icons.Filled.Add,
             if (tabLimitReached) tr("Maximal {0} Chat-Tabs offen", MAX_TABS) else withKeys(tr("Neuer Chat-Tab"), ShortcutOverview.NEW_TAB),
             b.muted,
             enabled = !tabLimitReached,
             id = TAB_NEW
-        ) { app.newTab(); app.requestInputFocus() }
+        ) { app.newTabWithPrefs() }
         // v0.9.36: geschlossene benannte Tabs wiederherstellen (TokenAndTabPanels.kt)
         ClosedNamedTabsButton(app)
     }
@@ -625,7 +657,7 @@ private fun ChatTab(app: Claudia, s: ChatSession, selected: Boolean, closable: B
             if (!badgeFits && !renaming) Box(Modifier.size(0.dp).semantics { contentDescription = TAB_TOKEN_HIDDEN + title })
             if (!renaming) {
                 SmallIcon(Icons.Filled.Edit, tr(TAB_RENAME_TIP), b.muted, size = 12.dp, id = TAB_EDIT + title) { app.selectTab(s.id); renaming = true }
-                if (named) SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), b.muted, size = 12.dp, id = TAB_PREFS + title) {
+                SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), b.muted, size = 12.dp, id = TAB_PREFS + title) {
                     app.selectTab(s.id); app.openTabPrefs(s.id)
                 }
             }
@@ -669,6 +701,7 @@ internal fun TabStatusMark(status: ChatSession.Status) {
 
 // ------------------------------------------------------------------ Kopfzeile: Logo, Modell-Leiste, Design
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun TopBar(app: Claudia, pickFolder: () -> File?) {
     val b = LocalBauhaus.current
@@ -685,6 +718,19 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
     // Kopfzeile: bei aktivem Lokal-Router das Router-Ziel statt des (alten) Einzelmodells des Tabs
     val shown = if (routerOn) routed ?: app.routerTarget(slots, models) ?: model else model
     val favorites by app.favorites.collectAsState()
+    // Zweistufige Auswahl: links der Anbieter, rechts nur dessen Modelle
+    val providerErrors by app.providerErrors.collectAsState()
+    val catalogProviders by app.catalog.providers.collectAsState()
+    var providerOpen by remember { mutableStateOf(false) }
+    val providerLabels = remember(catalogProviders) { catalogProviders.associate { it.slug to it.name } + ("OPENROUTER" to "OpenRouter") }
+    val providerEntries = remember(models, excluded, down, providerErrors, providerLabels) {
+        ProviderPicker.providers(models, excluded, down, providerErrors, providerLabels) }
+    // Anzeige von A bis Z, davor „ALLE“; die Vorauswahl beim Anbieterwechsel folgt weiter der Fähigkeiten-Reihenfolge
+    val sortedEntries = ProviderPicker.alphabetical(providerEntries) { tr(it.label) }
+    // Wahl im Anbieter-Feld: Standard „ALLE“; ein verschwundener Anbieter fällt darauf zurück
+    var providerScope by remember { mutableStateOf(ALL_PROVIDERS) }
+    val currentEntry = providerEntries.firstOrNull { it.name == providerScope }
+    val inMenu = currentEntry?.name ?: ALL_PROVIDERS
     // Klon-Modus: solange das Admin-Overlay zu einem verbundenen Klon offen ist, wählt diese Auswahl das LLM des Klons
     val admin by app.admin.collectAsState()
     val clone by app.cloneLlm.collectAsState()
@@ -718,6 +764,63 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
             Text("  v${app_version()}", fontSize = 11.sp, color = b.muted)
         }
         Spacer(Modifier.width(24.dp))
+        // Anbieter-Dropdown (links): nur aktive/konfigurierte Anbieter mit Statuspunkt; im Klon-Modus entfällt es (der Klon hat seine eigene Liste)
+        if (cloneMode == null) {
+            Box(Modifier.widthIn(min = PROVIDER_FIELD_MIN, max = PROVIDER_FIELD_MAX).semantics { contentDescription = PROVIDER_FIELD }) {
+                Tip(currentEntry?.error ?: tr(PROVIDER_FIELD_TIP)) {
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(2.dp, b.line, Square).clickable { providerOpen = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        currentEntry?.let { ProviderDot(it.ready); Spacer(Modifier.width(10.dp)) }
+                        Text(currentEntry?.label?.let { tr(it) } ?: tr("ALLE"), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("▾", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                // Lange Liste in kleinen Fenstern: rollt in eigener Höhe und zeigt dann die gemeinsame Bildlaufleiste
+                val providerScroll = rememberScrollState()
+                val providerRoom = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+                DropdownMenu(providerOpen, { providerOpen = false }, modifier = Modifier.widthIn(min = 260.dp, max = 420.dp)) {
+                    Box {
+                    Column(Modifier.heightIn(max = (providerRoom - PROVIDER_MENU_CHROME).coerceAtLeast(PROVIDER_MENU_MIN_HEIGHT)).verticalScroll(providerScroll)
+                        .padding(end = SCROLLBAR_WIDTH)) {
+                    if (providerEntries.isEmpty()) DropdownMenuItem(text = { Text(tr("Keine Anbieter aktiv"), fontSize = 13.sp) }, onClick = { providerOpen = false })
+                    else DropdownMenuItem(modifier = Modifier.semantics { contentDescription = PROVIDER_ITEM + ALL_PROVIDERS_DESC; selected = currentEntry == null },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(20.dp))
+                                Text(tr("ALLE"), fontSize = 13.sp, fontWeight = if (currentEntry == null) FontWeight.Bold else FontWeight.Normal)
+                                Spacer(Modifier.width(10.dp))
+                                Text(providerEntries.sumOf { it.count }.toString(), fontSize = 11.sp, color = b.muted)
+                            }
+                        }, onClick = { providerOpen = false; providerScope = ALL_PROVIDERS })
+                    sortedEntries.forEach { e ->
+                        DropdownMenuItem(modifier = Modifier.semantics { contentDescription = PROVIDER_ITEM + e.name },
+                            text = {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        ProviderDot(e.ready)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(tr(e.label), fontSize = 13.sp, fontWeight = if (e.name == inMenu) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f, false))
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(e.count.toString(), fontSize = 11.sp, color = b.muted)
+                                    }
+                                    e.error?.let { Text(it, fontSize = 11.sp, color = b.red) }
+                                }
+                            }, onClick = { providerOpen = false; providerScope = e.name; app.pickProvider(e.name) })
+                    }
+                    }
+                    // Die Bildlaufleiste kann keine intrinsische Messung → abschirmen
+                    NoIntrinsics(Modifier.matchParentSize()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                            VisibleVerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(providerScroll),
+                                providerScroll.maxValue in 1 until Int.MAX_VALUE, PROVIDER_MENU_SCROLLBAR)
+                        }
+                    }
+                    }
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         // Modell-Leiste: kompakt (340–500 dp) auf eigener Fläche – innen hell bzw. dunkel lesbar wie bisher
         Box(Modifier.widthIn(min = MODEL_FIELD_MIN, max = MODEL_FIELD_MAX).semantics { contentDescription = MODEL_FIELD }) {
             Tip(tr(MODEL_FIELD_TIP)) {
@@ -744,10 +847,15 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
               // Im Klon-Modus ohne Stufen-Gruppe (die gehört zum Tab); Favoriten bleiben
               // „Nur wählbare“ (Klon-Modus): was der Klon nicht nutzen kann, fällt ganz aus der Liste
               val blocked = cloneMode?.let { c -> models.filterNot { cloneUsable(it, c.models) }.mapTo(HashSet()) { it.key } }.orEmpty()
-              val listed = filterModels(models, query).let { l -> if (onlyUsable) l.filterNot { it.key in blocked } else l }
-              val groups = ModelGroups(listed, down, excluded, first = focusKey, slots = if (cloneMode != null) emptyMap() else slots, favorites = favorites)
+              // Normalmodus: Modelle des im Anbieter-Feld gewählten Anbieters (oder aller); angepinnte (providers.json) stehen wie Favoriten ganz oben
+              val scoped = if (cloneMode != null || inMenu == ALL_PROVIDERS) models else models.filter { it.provider.name == inMenu }
+              val pinnedKeys = if (cloneMode != null) emptySet() else scoped.groupBy { it.provider.name }.flatMap { (name, own) ->
+                  catalogProviders.firstOrNull { it.slug.equals(name, true) }?.pinned.orEmpty().mapNotNull { id -> own.firstOrNull { it.id == id }?.key }
+              }.toSet()
+              val listed = filterModels(scoped, query).let { l -> if (onlyUsable) l.filterNot { it.key in blocked } else l }
+              val groups = ModelGroups(listed, down, excluded, first = focusKey, slots = if (cloneMode != null) emptyMap() else slots, favorites = favorites + pinnedKeys)
               val lazyMenuState = androidx.compose.foundation.lazy.rememberLazyListState()
-              LaunchedEffect(onlyUsable, cloneMode?.loaded) {
+              LaunchedEffect(onlyUsable, cloneMode?.loaded, inMenu) {
                   // je Gruppe eine Überschrift davor – dieselbe Zählung wie die Zeilen unten
                   val flat = groups.flatMap { (_, l) -> listOf<String?>(null) + l.map { it.key } }
                   val at = focusKey?.let { flat.indexOf(it) } ?: -1
@@ -785,7 +893,10 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
               }
               val mark = current()
               LaunchedEffect(mark?.id) { mark?.let { androidx.compose.runtime.withFrameNanos {}; lazyMenuState.reveal(it.index) } }
-              ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR) {
+              // In niedrigen Fenstern schrumpft die Liste: sonst rollt das ganze Menü zum Suchfeld und der Listenanfang verschwindet
+              val window = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+              val listHeight = (window - MODEL_MENU_CHROME).coerceIn(MODEL_MENU_MIN_HEIGHT, MODEL_MENU_MAX_HEIGHT)
+              ModelMenuViewport(lazyMenuState, MODEL_MENU, MODEL_MENU_SCROLLBAR, height = listHeight) {
                 groups.forEachIndexed { gi, (title, list) ->
                     item(key = "g-$gi-$title") {
                         GroupHeader(tr(title), groupAccent(gi, b), trailing = if (title == ROUTER_GROUP && slots.isNotEmpty()) ({
@@ -818,6 +929,7 @@ private fun TopBar(app: Claudia, pickFolder: () -> File?) {
                 else if (groups.isEmpty()) item(key = "none") { Text(when {
                     onlyUsable && cloneMode?.loaded == false -> tr("Lade …")
                     onlyUsable && query.isBlank() -> tr("Kein wählbares Modell")
+                    cloneMode == null && query.isBlank() && providerErrors[inMenu] != null -> providerErrors.getValue(inMenu!!)
                     else -> tr("Kein Modell passt zu „{0}“", query)
                 },fontSize = 12.sp, color = b.muted, modifier = Modifier.padding(12.dp)) }
               }
@@ -1082,6 +1194,29 @@ const val SCHEDULE_BUTTON = "Zeitplan öffnen"
 /** Kennungen der Kopfleiste (Tests, Barrierefreiheit). */
 const val TOP_BAR = "Kopfleiste"
 const val MODEL_FIELD = "Modell-Auswahl"
+const val PROVIDER_FIELD = "Anbieter-Auswahl"
+const val PROVIDER_ITEM = "Anbieter-Eintrag "
+/** Wert der Anbieter-Auswahl für „alle gemeinsam“ (kein gültiger Anbietername). */
+const val ALL_PROVIDERS = "*"
+const val ALL_PROVIDERS_DESC = "ALLE"
+const val PROVIDER_MENU_SCROLLBAR = "Bildlaufleiste Anbieter"
+/** Höhe rund um die Anbieter-Liste: Randabstände und Innenränder des Menüs. */
+private val PROVIDER_MENU_CHROME = 128.dp
+private val PROVIDER_MENU_MIN_HEIGHT = 96.dp
+const val PROVIDER_FIELD_TIP = "Anbieter wählen – das Modell-Menü zeigt dann nur dessen Modelle"
+val PROVIDER_FIELD_MIN = 150.dp
+val PROVIDER_FIELD_MAX = 220.dp
+
+/** Statuspunkt eines Anbieters: grün = einsatzbereit, rot = Abruf fehlgeschlagen, grau = alle Modelle nicht erreichbar. */
+@Composable
+private fun ProviderDot(ready: ProviderPicker.Ready?) {
+    val b = LocalBauhaus.current
+    Box(Modifier.size(10.dp).background(when (ready) {
+        ProviderPicker.Ready.READY -> b.green
+        ProviderPicker.Ready.ERROR -> b.red
+        else -> b.muted
+    }))
+}
 const val MODEL_ITEM = "Modell-Eintrag "
 const val TOP_BAR_ACCENT = "Kopfleisten-Akzentlinie"
 val TOP_BAR_LINE = 2.dp
@@ -1281,7 +1416,8 @@ const val STOP_ICON = "Stopp (Symbol)"
 internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remember { app.activeTab.value },
                       header: (@Composable RowScope.() -> Unit)? = null, highlight: Boolean = false, primary: Boolean = true,
                       /** Kachel-Nummer ab 1 (0 = Einzelansicht). */ tile: Int = 0,
-                      /** Kachel um eine Position nach links schieben (nur mit [tile] > 0). */ onMoveLeft: () -> Unit = {}) {
+                      /** Kachel um eine Position nach links schieben (nur mit [tile] > 0). */ onMoveLeft: () -> Unit = {},
+                      /** Ansicht in einem Einzel-Fenster ([DetachedTabContent]). */ detached: Boolean = false) {
     val b = LocalBauhaus.current
     val events by tab.history.events.collectAsState()
     val busy by tab.busy.collectAsState()
@@ -1388,7 +1524,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
     }
     val onePx = with(androidx.compose.ui.platform.LocalDensity.current) { 1f.toDp() }
     Column(modifier.then(drop).border(if (dragOver) 2.dp else onePx, if (dragOver) b.yellow else b.line, Square)
-        .background(MaterialTheme.colorScheme.surface)
+        .background(MaterialTheme.colorScheme.surface).backdrop()
         .onPreviewKeyEvent { scrollKey(it) }
         // Klick irgendwo in die Kachel macht ihren Tab zum angezeigten (Initial-Phase: vor Knöpfen und Textfeldern)
         .pointerInput(tab) { awaitPointerEventScope { while (true) {
@@ -1411,8 +1547,20 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             SmallIcon(if (allCopied.on) Icons.Filled.Check else Icons.Filled.ContentCopy, withKeys(tr(COPY_ALL), keys.bindings[ShortcutAction.COPY_CHAT]), fg,
                 enabled = shown.isNotEmpty(), id = tr(COPY_ALL)) { copyAll() }
             SmallIcon(Icons.Filled.DeleteSweep, tr(CLEAR_CHAT) + " · " + withKeys(tr("Neuer Chat"), keys.bindings[ShortcutAction.NEW_CHAT]), fg, enabled = !busy, id = tr(CLEAR_CHAT)) { focusTab(); app.newChat() }
+            val every by app.sessions.collectAsState()
+            val popped by app.detached.collectAsState()
+            val tabTitle by tab.title.collectAsState()
+            val open = every.filterNot { it.id in popped }
+            if (detached) {
+                SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), fg, id = TAB_PREFS + tabTitle) { focusTab(); app.openTabPrefs(tab.id) }
+                SmallIcon(Icons.Filled.CloseFullscreen, tr(TAB_ATTACH), fg, id = TAB_ATTACH_ID + tabTitle, delayMillis = WINDOW_TIP_DELAY) { app.attachTab(tab.id) }
+            } else {
+                // gesperrt (sichtbar, gedimmt), solange es der einzige Tab im Hauptfenster ist
+                SmallIcon(Icons.AutoMirrored.Filled.OpenInNew, tr(if (open.size > 1) TAB_DETACH else TAB_DETACH_LOCKED), fg,
+                    enabled = open.size > 1, id = TAB_DETACH_ID + tabTitle, delayMillis = WINDOW_TIP_DELAY) { app.detachTab(tab.id) }
+            }
             if (tile > 0) {
-                val open by app.sessions.collectAsState()
+                SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), fg, id = TAB_PREFS + tabTitle) { focusTab(); app.openTabPrefs(tab.id) }
                 Box(Modifier.semantics { contentDescription = PANE_TITLEBAR + tile + if (highlight) " aktiv" else "" })
                 SmallIcon(Icons.AutoMirrored.Filled.ArrowBack, tr("Kachel nach links verschieben"), fg, id = PANE_MOVE_LEFT + tile, onClick = onMoveLeft)
                 SmallIcon(Icons.Filled.Close, if (open.size > 1) withKeys(tr("Tab schließen"), ShortcutOverview.CLOSE_TAB) else tr("Der letzte Tab bleibt offen"), fg,
@@ -1486,7 +1634,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             }
             // deckend und ohne Durchklicken auf den verdeckten Verlauf
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = overlayMax).onSizeChanged { overlayPx = it.height }
-                .background(MaterialTheme.colorScheme.surface).pointerInput(Unit) {}.semantics { contentDescription = INPUT_AREA }) {
+                .background(MaterialTheme.colorScheme.surface).backdrop().pointerInput(Unit) {}.semantics { contentDescription = INPUT_AREA }) {
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (dragOver) b.yellow else b.line))
                 Column(Modifier.fillMaxWidth().onSizeChanged { statusPx = it.height }
                     .heightIn(max = (overlayMax - INPUT_BASE_HEIGHT - FIELD_HEIGHT).coerceAtLeast(0.dp)).verticalScroll(rememberScrollState())) {
@@ -1522,7 +1670,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
                             androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(inputScroll),
                                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp)
                                     .semantics { contentDescription = INPUT_SCROLLBAR },
-                                style = bauhausScrollbarStyle().copy(thickness = FIELD_SCROLLBAR_WIDTH))
+                                style = bauhausScrollbarStyle())
                         }
                     }
                     Spacer(Modifier.width(if (narrow) 6.dp else 10.dp))
@@ -1818,12 +1966,11 @@ private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onThe
     }
 }
 
-/** Dezente Bauhaus-Bildlaufleiste: 4 dp, eckig, blass – beim Überfahren in der Akzentfarbe. */
+/** Die eine Bildlaufleiste der App: [SCROLLBAR_WIDTH], eckig, grauer Griff ohne Spur – beim Überfahren heller. */
 @Composable
 fun bauhausScrollbarStyle(): androidx.compose.foundation.ScrollbarStyle {
-    val b = LocalBauhaus.current
-    return androidx.compose.foundation.ScrollbarStyle(minimalHeight = 24.dp, thickness = 4.dp, shape = Square, hoverDurationMillis = 250,
-        unhoverColor = b.muted.copy(alpha = 0.35f), hoverColor = b.accent)
+    return androidx.compose.foundation.ScrollbarStyle(minimalHeight = 24.dp, thickness = SCROLLBAR_WIDTH, shape = Square, hoverDurationMillis = 250,
+        unhoverColor = SCROLLBAR_THUMB, hoverColor = SCROLLBAR_THUMB_HOVER)
 }
 
 /** Hülle, die bei Intrinsic-Messungen 0 meldet statt den Inhalt zu fragen (für Elemente ohne Intrinsics, z. B. Scrollbars). */
@@ -1843,6 +1990,9 @@ fun NoIntrinsics(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 /** Modell-Dropdown: höchstens so hoch, Inhalt scrollt mit eigener Leiste. */
 val MODEL_MENU_MAX_HEIGHT = 420.dp
+val MODEL_MENU_MIN_HEIGHT = 120.dp
+/** Höhe rund um die Modellliste: Ränder des Menüs und Suchfeld. */
+val MODEL_MENU_CHROME = 168.dp
 const val MODEL_MENU = "Modellliste"
 const val MODEL_MENU_SCROLLBAR = "Bildlaufleiste Modellliste"
 
@@ -3194,9 +3344,9 @@ const val CONFIRM_BUTTONS = "Freigabe-Knöpfe"
 const val CONFIRM_ALLOW = "Erlauben"
 
 @Composable
-private fun ConfirmDialog(app: Claudia) {
+internal fun ConfirmDialog(app: Claudia, tab: ChatSession) {
     val b = LocalBauhaus.current
-    val p by app.pending.collectAsState()
+    val p by tab.pending.collectAsState()
     val (req, _) = p ?: return
     BauhausDialog(onDismissRequest = {}, shape = Square, color = if (req.critical) b.red else b.accent, maxWidth = 720.dp,
         title = { Text(if (req.critical) tr("⚠ Kritische Aktion bestätigen") else tr("Aktion bestätigen")) },
@@ -3217,8 +3367,8 @@ private fun ConfirmDialog(app: Claudia) {
         // den Restplatz – lange Befehle kürzen sich dort, statt „Erlauben“ aus dem Dialog zu schieben
         confirmButton = {
             Row(Modifier.fillMaxWidth().semantics { contentDescription = CONFIRM_BUTTONS }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CalmButton(tr("Ablehnen")) { app.answer(false) }
-                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true) }, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line), modifier = Modifier.weight(1f)) {
+                CalmButton(tr("Ablehnen")) { app.answer(false, session = tab) }
+                if (req.grantable) OutlinedButton(onClick = { app.answer(true, forTask = true, session = tab) }, shape = CALM_SHAPE, border = androidx.compose.foundation.BorderStroke(1.dp, b.line), modifier = Modifier.weight(1f)) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(tr("Für diese Aufgabe erlauben"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(req.grantLabel(), fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)

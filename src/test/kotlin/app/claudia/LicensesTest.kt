@@ -141,14 +141,14 @@ class LicensesTest {
         } finally { c.shutdown() }
     }
 
-    /** Schlanke Bildlaufleiste wie in Chat, Einstellungen und Handbuch rechts neben dem Text; Ziehen nach unten scrollt den Inhalt. */
+    /** Gemeinsame Bildlaufleiste wie in Chat, Einstellungen und Handbuch rechts neben dem Text; Ziehen nach unten scrollt den Inhalt. */
     @OptIn(ExperimentalTestApi::class)
     private fun androidx.compose.ui.test.ComposeUiTest.checkDocScrollbar(dialog: String, anchorText: String) {
         val bar = onNodeWithContentDescription(dialog + app.claudia.ui.DOC_SCROLLBAR, useUnmergedTree = true).assertExists()
         val r = bar.fetchSemanticsNode().boundsInRoot
         val anchor = onNodeWithText(anchorText, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val box = onNodeWithContentDescription(dialog).fetchSemanticsNode().boundsInRoot
-        assertTrue("schlank wie die übrigen Leisten (4 dp), hoch: $r", kotlin.math.abs(r.width - 4f) < 0.5f && r.height >= 200f)
+        assertTrue("wie die übrigen Leisten (6 dp), hoch: $r", kotlin.math.abs(r.width - 6f) < 0.5f && r.height >= 200f)
         // identischer Stil im Quelltext: dieselbe bauhausScrollbarStyle(), kein Sonderstil, keine eigene Schiene
         val src = File("src/main/kotlin/app/claudia/ui/App.kt").readText()
         val dlg = src.substringAfter("private fun DocInfoDialog(").substringBefore("confirmButton")

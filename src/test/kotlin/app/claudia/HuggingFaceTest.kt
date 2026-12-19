@@ -90,6 +90,6 @@ class HuggingFaceTest {
         // Router lehnt das Token ab → keine Modelle, Hinweis
         val denied = discovery(FakeHttp(mapOf(models to HttpResult(401, "{}"))), mapOf("HF_TOKEN" to "hf_bad")).discover()
         assertTrue(denied.models.none { it.provider.name == FreeCatalog.HF_SLUG })
-        assertTrue(denied.notes.any { it.startsWith("Hugging Face") && "nicht erreichbar" in it })
+        assertTrue(denied.notes.any { it.startsWith("Hugging Face") && ("nicht erreichbar" in it || "401" in it) })
     }
 }

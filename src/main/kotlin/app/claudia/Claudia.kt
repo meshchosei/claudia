@@ -133,6 +133,13 @@ class Claudia(
     private val _active = MutableStateFlow(_sessions.value.first())
     /** Angezeigter Tab. `history`, `agent`, `busy`, `model`, `workspace` … beziehen sich auf ihn. */
     val activeTab: StateFlow<ChatSession> = _active
+    private val _detached = MutableStateFlow<Set<String>>(emptySet())
+    /** IDs der Tabs, die in einem eigenen Fenster stehen. Das Hauptfenster behält immer mindestens einen Tab. */
+    val detached: StateFlow<Set<String>> = _detached
+    private val _mainTab = MutableStateFlow(_active.value)
+    /** Im Hauptfenster angezeigter Tab. [activeTab] folgt dagegen dem fokussierten Fenster. */
+    val mainTab: StateFlow<ChatSession> = _mainTab
+
     /** Verlauf des angezeigten Tabs. */
     val history: History get() = _active.value.history
     /** Verlaufseinträge des angezeigten Tabs (folgt dem Tab-Wechsel). */
@@ -163,6 +170,9 @@ class Claudia(
     val model: StateFlow<LlmModel?> = ActiveFlow(_active) { it.model }
     private val _discovering = MutableStateFlow(false)
     val discovering: StateFlow<Boolean> = _discovering
+    /** Grund, warum der Modell-Abruf eines Anbieters scheiterte (Schlüssel = Provider-Name): Statuspunkt und Tooltip im Anbieter-Dropdown. */
+    private val _providerErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val providerErrors: StateFlow<Map<String, String>> = _providerErrors
     private val _llmNotes = MutableStateFlow<List<String>>(emptyList())
     val llmNotes: StateFlow<List<String>> = _llmNotes
     /** Keys je Anbieter (Provider-Name → Key) aus der letzten Erkennung – nur für Anfragen an genau diesen Anbieter. */
@@ -183,7 +193,8 @@ class Claudia(
     val cliBackends = app.claudia.llm.CliBackendStore(File(config.dir, "cli_backends.txt"))
     private val discovery: () -> LlmDiscovery = discovery ?: { LlmDiscovery(http, catalog = { catalog.list() }, cliText = { cliBackends.text() },
         freeLlmApi = { config.freeLlmApi }, freeLlmApiKey = { config.freeLlmApiKey }, freeLlmApiUrl = { config.freeLlmApiUrl }, onlineFree = { config.onlineSources },
-        openRouterPinned = { config.openRouterPinned }, cliDirs = { app.claudia.llm.CliPaths.machineDirs() }) }
+        openRouterPinned = { config.openRouterPinned }, cliDirs = { app.claudia.llm.CliPaths.machineDirs() },
+        onLive = { slug, ids -> catalog.setLive(slug, ids) }) }
 
     init {
         // frühere OpenRouter-Pins (config.properties) in den Katalog übernehmen – dort gelten Pins jetzt für jeden Anbieter
@@ -438,6 +449,9 @@ class Claudia(
     /** Agent des angezeigten Tabs. */
     val agent: AgentLoop get() = _active.value.agent
 
+    /** Pausen vor den Neuversuchen bei vorübergehenden Fehlern (Anzahl = Anzahl der Versuche; Tests verkürzen sie). */
+    var retryDelaysMs = listOf(4_000L, 10_000L)
+
     /** Eigener Agent je Tab: gemeinsame Werkzeuge und Modelle, eigener Verlauf, eigene Freigaben und Aktivität. */
     /** Stufen → Modelle (global, in `config.properties`); ob ein Tab den Router nutzt, steht je Tab in [ChatSession.routerOn]. */
     private val routerSlots = app.claudia.llm.LocalRouter.Slots(config)
@@ -499,7 +513,9 @@ class Claudia(
             routed = { slot -> if (s.routerOn.value) routerSlots.get(slot)?.let { resolveModel(it) } else null },
             routerDefault = { if (s.routerOn.value) routerTarget() else null },
             onStepModel = { m -> s.routedModel.value = m.takeIf { s.routerOn.value } },
-            toolsAllowed = { toolsOn(s) })
+            toolsAllowed = { toolsOn(s) },
+            // Teilaufträge eines Klons melden Fehler sofort an die Mutter – sie entscheidet über Modell oder Klon
+            retryDelaysMs = { if (s.runningDelegated) emptyList() else retryDelaysMs })
         return s
     }
     /** Ansicht der Chat-Bühne (Aufteilung, Kacheln, Seitenleiste). Muss vor dem Laden der Tabs stehen. */
@@ -734,10 +750,10 @@ class Claudia(
     val channelUnread: StateFlow<Map<app.claudia.channel.ChannelType, app.claudia.channel.ChannelUnread>> = _channelUnread
 
     /** Ist der Tab gerade zu sehen (angezeigter Tab bzw. eine der Kacheln)? */
-    fun onScreen(s: ChatSession): Boolean = if (stage.layout.value == PaneLayout.ONE) s === _active.value else s.id in shownPanes()
+    fun onScreen(s: ChatSession): Boolean = s.id in _detached.value || if (stage.layout.value == PaneLayout.ONE) s === _mainTab.value else s.id in shownPanes()
 
-    private fun shownPanes(): List<String?> = WorkStage.resolve(stage.layout.value, stage.assigned.value, _sessions.value.map { it.id },
-        _active.value.id, stage.focus, stage.vacated.value)
+    private fun shownPanes(): List<String?> = WorkStage.resolve(stage.layout.value, stage.assigned.value, mainTabs().map { it.id },
+        _mainTab.value.id, stage.focus, stage.vacated.value)
 
     private fun noteUnread(m: app.claudia.channel.IncomingMessage) {
         if (_sessions.value.any { it.channel == m.channel.name && onScreen(it) }) return
@@ -752,9 +768,9 @@ class Claudia(
     fun openChannelChat(type: app.claudia.channel.ChannelType) {
         val s = channelTab(type) ?: return channelNote(tr("CLAUDiA hat keinen freien Tab – bitte am Rechner einen schließen."))
         closeHelp(); closeSettings()
-        if (stage.layout.value != PaneLayout.ONE) {
+        if (stage.layout.value != PaneLayout.ONE && !isDetached(s.id)) {
             val shown = shownPanes()
-            if (s.id !in shown) stage.assign(shown.indexOf(null).takeIf { it >= 0 } ?: shown.indexOf(_active.value.id).coerceAtLeast(0), s.id, shown)
+            if (s.id !in shown) stage.assign(shown.indexOf(null).takeIf { it >= 0 } ?: shown.indexOf(_mainTab.value.id).coerceAtLeast(0), s.id, shown)
         }
         selectTab(s.id)
         markChannelRead(type)
@@ -961,16 +977,21 @@ class Claudia(
     private val _prefsFor = MutableStateFlow<String?>(null)
     /** Tab-ID, deren Preferences-Fenster offen ist (null = keins). */
     val prefsFor: StateFlow<String?> = _prefsFor
-    fun openTabPrefs(id: String) { if (tabById(id)?.named?.value == true) _prefsFor.value = id }
-    fun closeTabPrefs() { _prefsFor.value = null }
+    fun openTabPrefs(id: String) { if (tabById(id) != null) _prefsFor.value = id }
+    fun closeTabPrefs() { if (_prefsFor.value != null) { _prefsFor.value = null; requestInputFocus() } }
+
+    /** Neuer Tab aus der Oberfläche („+“, Kürzel, Kachel): gleich mit offenen Tab-Einstellungen. */
+    fun newTabWithPrefs() {
+        if (_sessions.value.size >= MAX_TABS) return
+        openTabPrefs(newTab().id)
+    }
 
     /**
-     * Preferences eines benannten Tabs setzen. Entfällt eine Überschreibung für Modell oder Arbeitsordner, kehrt der Tab
+     * Einstellungen eines Tabs setzen. Entfällt eine Überschreibung für Modell oder Arbeitsordner, kehrt der Tab
      * zum globalen Wert zurück. Liefert null bei Erfolg, sonst den Grund.
      */
     fun setTabPrefs(id: String, prefs: TabPrefs): String? {
         val s = tabById(id) ?: return tr("Tab „{0}“ nicht gefunden.", id)
-        if (!s.named.value) return tr("Tab-Preferences gibt es nur für benannte Tabs.")
         return applyTabPrefs(s, prefs)
     }
 
@@ -1526,6 +1547,7 @@ class Claudia(
             refreshExcluded(ms)
             _models.value = ms
             _llmNotes.value = r.notes
+            _providerErrors.value = r.errors
             val default = LlmDiscovery.pickDefault(ms.filter { it.key !in _down.value && it.key !in _excluded.value }, config.lastModel)
             // jeder Tab behält sein Modell, solange es verfügbar ist (auch das nach einem Neustart gewünschte)
             _sessions.value.forEach { s ->
@@ -1556,7 +1578,52 @@ class Claudia(
             channelModelKey(s) != null -> config[app.claudia.channel.ChannelKeys.key(channelOf(s)!!, app.claudia.channel.ChannelKeys.MODEL)] = m.key
             else -> config.lastModel = m.key
         }
+        config["last_model.${m.provider.name}"] = m.key        // „zuletzt genutzt“ je Anbieter (Anbieterwechsel im Dropdown)
         fallback.reset(); cliNotice(m); saveTabs()
+    }
+
+    /**
+     * Anbieter im ersten Dropdown wählen: das Modell-Dropdown zeigt dann nur dessen Modelle, und das Modell wechselt auf das
+     * zuletzt genutzte bzw. angepinnte/favorisierte dieses Anbieters. Hat der Anbieter keine Modelle (leere Liste), wird die
+     * Modellliste live nachgeladen ([refreshProvider]).
+     */
+    fun pickProvider(name: String) {
+        val prov = _models.value.filter { it.provider.name == name }
+        if (prov.isEmpty()) { scope.launch { refreshProvider(name) }; return }
+        val pinned = catalog.providers.value.firstOrNull { it.slug.equals(name, true) }?.pinned.orEmpty()
+        val m = app.claudia.llm.ProviderPicker.modelAfterSwitch(_models.value, name, config["last_model.$name"], _excluded.value, pinned, _favorites.value, _down.value)
+        if (m != null) selectModel(m)
+    }
+
+    /**
+     * Modellliste nur dieses Anbieters live holen (`GET <base_url>/models` mit dem gespeicherten Key), in `providers.json`
+     * zwischenspeichern und in die Liste einsetzen; veraltete Modelle des Anbieters fallen dabei weg. Fehler landen in
+     * [providerErrors]. Liefert den Fehlergrund oder null.
+     */
+    suspend fun refreshProvider(name: String): String? {
+        val slug = if (name.equals("OPENROUTER", true)) "openrouter" else name
+        val p = catalog.providers.value.firstOrNull { it.slug.equals(slug, true) } ?: return null
+        val key = (config["provider.${p.slug}.key"] ?: (if (p.slug == "openrouter") config["openrouter_api_key"] else null) ?: llmKeys[p.slug]
+            ?: llmKeys[name])?.trim()?.takeIf { it.isNotEmpty() }
+        if (key == null && !p.anonymous) { _providerErrors.value = _providerErrors.value + (name to tr("Kein Key eingetragen")); return tr("Kein Key eingetragen") }
+        _discovering.value = true
+        try {
+            val d = discovery()
+            val f = withContext(Dispatchers.IO) {
+                if (p.slug == "openrouter") d.openRouter(key!!, p).let { app.claudia.llm.LlmDiscovery.Fetch(it, if (it == null) tr("nicht erreichbar") else null) }
+                else d.fetchProvider(p, key)
+            }
+            val pn = if (p.slug == "openrouter") "OPENROUTER" else p.slug
+            _providerErrors.value = if (f.error == null) _providerErrors.value - pn else _providerErrors.value + (pn to f.error)
+            f.models?.let { fresh ->
+                val own = fresh.filter { m -> !(m.anonymous && !config.onlineSources) }
+                _models.value = _models.value.filter { it.provider.name != pn } + own
+                refreshExcluded()
+                if (_active.value.model.value == null || _active.value.model.value?.provider?.name == pn && own.none { it.key == _active.value.model.value?.key })
+                    app.claudia.llm.ProviderPicker.modelAfterSwitch(_models.value, pn, config["last_model.$pn"], _excluded.value, p.pinned, _favorites.value, _down.value)?.let { selectModel(it) }
+            }
+            return f.error
+        } finally { _discovering.value = false }
     }
 
     /** Beim Wechsel auf ein CLI-Modell einmal klar sagen, dass Werkzeuge dann vom CLI-Programm ausgeführt werden. */
@@ -1664,10 +1731,20 @@ class Claudia(
         AGENT_ROLES("Profile & Sitzungen"), BACKUP("Backup & Restore"), SYSTEM_DOCTOR("System-Check")
     }
 
+    private val _backgroundOpacity = MutableStateFlow(config.backgroundOpacity)
+    /** Deckkraft des Hintergrundbilds in Prozent; wirkt sofort und bleibt gespeichert. */
+    val backgroundOpacity: StateFlow<Int> = _backgroundOpacity
+    fun setBackgroundOpacity(percent: Int) {
+        val v = percent.coerceIn(10, 100)
+        if (v == _backgroundOpacity.value) return
+        _backgroundOpacity.value = v
+        config.backgroundOpacity = v
+    }
+
     private val _settings = MutableStateFlow<SettingsPage?>(null)
     /** Geöffnete Einstellungs-Kategorie (null = Overlay zu). */
     val settings: StateFlow<SettingsPage?> = _settings
-    fun openSettings(page: SettingsPage = _settings.value ?: lastSettingsPage) { lastSettingsPage = page; _help.value = false; _settings.value = page }
+    fun openSettings(page: SettingsPage = _settings.value ?: lastSettingsPage) { _overlayHost.value = focusedWindow; lastSettingsPage = page; _help.value = false; _settings.value = page }
     fun closeSettings() { _settings.value = null }
 
     // ------------------------------------------------------------------ Hilfe & /slash-Befehle
@@ -1683,7 +1760,7 @@ class Claudia(
     private val _helpHandbook = MutableStateFlow(false)
     /** Hilfe direkt im Handbuch geöffnet (`?`-Knopf und F1). */
     val helpHandbook: StateFlow<Boolean> = _helpHandbook
-    fun openHelp(handbook: Boolean = false) { _settings.value = null; _helpHandbook.value = handbook; _help.value = true }
+    fun openHelp(handbook: Boolean = false) { _overlayHost.value = focusedWindow; _settings.value = null; _helpHandbook.value = handbook; _help.value = true }
     fun closeHelp() { _help.value = false }
 
     /** Eigene /befehle aus `~/.config/claudia/commands/` und `<Arbeitsordner>/.claudia/commands/`. */
@@ -1745,6 +1822,7 @@ class Claudia(
 
     /** Datei im Editor-Layer öffnen. */
     fun openConfig(kind: ConfigKind) {
+        _overlayHost.value = focusedWindow
         val (title, text, hint) = when (kind) {
             ConfigKind.CATALOG_SOURCES -> Triple("KATALOG-QUELLEN", catalogSourcesText(),
                 tr("Eine Quelle je Zeile: status <url>, data-json <url> oder readme <url> (https:// oder file:///). # schaltet eine Quelle ab."))
@@ -2069,17 +2147,97 @@ class Claudia(
         val s = _sessions.value.firstOrNull { it.id == id } ?: return
         s.unseen.value = false
         s.channel?.let { name -> app.claudia.channel.ChannelType.entries.firstOrNull { it.name == name }?.let(::markChannelRead) }
+        // ausgelöster Tab: sein Fenster nach vorn holen; sonst ist er ab jetzt der Tab des Hauptfensters
+        if (s.id in _detached.value) raiseWindow(s.id) else _mainTab.value = s
         if (_active.value === s) return
+        activate(s)
+    }
+
+    private fun activate(s: ChatSession) {
         _active.value = s
         saveTabs()
         scope.launch { runCatching { refreshWorkspace() } }
     }
 
+    // ------------------------------------------------------------------ Einzel-Fenster („Pop-out“)
+
+    fun isDetached(id: String): Boolean = id in _detached.value
+
+    /** Tabs des Hauptfensters (ohne die ausgelösten), in Leisten-Reihenfolge. */
+    fun mainTabs(): List<ChatSession> = _sessions.value.filterNot { it.id in _detached.value }
+
+    /** Fenster mit Tastatur-Fokus: Tab-ID eines Einzel-Fensters, null = Hauptfenster. */
+    @Volatile var focusedWindow: String? = null
+        private set
+    private val _overlayHost = MutableStateFlow<String?>(null)
+    /** Fenster, in dem Einstellungen, Hilfe, Editor und Klon-Admin erscheinen (null = Hauptfenster). */
+    val overlayHost: StateFlow<String?> = _overlayHost
+
+    /** Liegen die Overlays im fokussierten Fenster? */
+    fun overlaysHere(): Boolean = _overlayHost.value == focusedWindow
+
+    /** Ein Fenster hat den Fokus bekommen: sein Tab wird der angezeigte (Kürzel, Freigaben, Modell). */
+    fun windowFocused(id: String?) {
+        focusedWindow = id?.takeIf { it in _detached.value }
+        val s = focusedWindow?.let(::tabById) ?: _mainTab.value
+        s.unseen.value = false
+        if (_active.value !== s) activate(s)
+    }
+
+    private val _raise = MutableStateFlow<Pair<String?, Int>>(null to 0)
+    /** Bitte, ein Fenster nach vorn zu holen (Tab-ID bzw. null = Hauptfenster, laufende Nummer). */
+    val raise: StateFlow<Pair<String?, Int>> = _raise
+    private fun raiseWindow(id: String?) { _raise.value = id to _raise.value.second + 1 }
+
+    /** Tab in ein eigenes Fenster herauslösen; false = unbekannt, schon ausgelöst oder letzter Tab des Hauptfensters. */
+    fun detachTab(id: String): Boolean {
+        val tabs = mainTabs()
+        val i = tabs.indexOfFirst { it.id == id }
+        if (i < 0 || tabs.size < 2) return false
+        val s = tabs[i]
+        _detached.value = _detached.value + id
+        if (_mainTab.value === s) _mainTab.value = tabs.filterNot { it === s }.let { it[i.coerceAtMost(it.size - 1)] }
+        s.unseen.value = false
+        if (_active.value === s) saveTabs() else activate(s)
+        raiseWindow(id)
+        return true
+    }
+
+    /** Ausgelösten Tab zurück ins Hauptfenster holen und dort anzeigen. */
+    fun attachTab(id: String): Boolean {
+        if (id !in _detached.value) return false
+        release(id)
+        selectTab(id)
+        saveTabs()
+        raiseWindow(null)
+        requestInputFocus()
+        return true
+    }
+
+    /** Fenster des Tabs aufgeben (Zurückholen oder Schließen). */
+    private fun release(id: String) {
+        _detached.value = _detached.value - id
+        if (focusedWindow == id) focusedWindow = null
+        if (_overlayHost.value == id) _overlayHost.value = null
+    }
+
+    /**
+     * × bzw. Strg+W im Einzel-Fenster: arbeitet der Tab, fragt der Schließen-Dialog; mit Inhalt (Nachrichten, Entwurf,
+     * Anhänge) kehrt er ins Hauptfenster zurück; ein leerer Tab wird geschlossen.
+     */
+    fun closeDetachedWindow(id: String) {
+        val s = tabById(id) ?: return
+        if (s.busy.value || s.pending.value != null || s.queue.value.isNotEmpty()) { requestCloseTab(id); return }
+        val content = s.draft.isNotBlank() || s.attachments.value.isNotEmpty() ||
+            s.history.events.value.any { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }
+        if (content) attachTab(id) else closeTab(id)
+    }
+
     /** Nächsten (+1) bzw. vorigen (−1) Tab anzeigen. */
     fun cycleTab(step: Int) {
-        val list = _sessions.value
+        val list = mainTabs()
         if (list.size < 2) return
-        val i = list.indexOf(_active.value).coerceAtLeast(0)
+        val i = list.indexOf(_mainTab.value).coerceAtLeast(0)
         selectTab(list[(i + step).mod(list.size)].id)
     }
 
@@ -2093,7 +2251,6 @@ class Claudia(
         val s = tabById(id) ?: return null
         val t = title.replace(Regex("\\s+"), " ").trim().take(60)
         if (t.isEmpty()) {
-            if (!s.prefs.value.isEmpty) applyTabPrefs(s, TabPrefs())?.let { return it }
             s.named.value = false
             s.autoTitle = s.history.events.value.none { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }; if (s.autoTitle) s.title.value = "Chat"
         } else {
@@ -2209,11 +2366,17 @@ class Claudia(
     /** Tab aus der Leiste nehmen; war er angezeigt, wird der Nachbar angezeigt. */
     private fun removeFromBar(s: ChatSession) {
         val list = _sessions.value
-        val i = list.indexOf(s).takeIf { it >= 0 } ?: return
+        if (s !in list) return
+        val wasDetached = s.id in _detached.value
+        val i = mainTabs().indexOf(s)
+        release(s.id)
         _sessions.value = list - s
+        // das Hauptfenster bleibt nie leer: notfalls kehrt ein ausgelöster Tab zurück
+        if (mainTabs().isEmpty()) _sessions.value.firstOrNull()?.let { release(it.id) }
         // in der Kachel-Ansicht bleibt die Kachel des geschlossenen Tabs leer; angezeigt wird dann ein sichtbarer Nachbar
-        val visible = stage.vacate(s.id)?.let { id -> _sessions.value.firstOrNull { it.id == id } }
-        if (_active.value === s) { val next = visible ?: _sessions.value[i.coerceAtMost(_sessions.value.size - 1)]; next.unseen.value = false; _active.value = next; scope.launch { runCatching { refreshWorkspace() } } }
+        val visible = if (wasDetached) null else stage.vacate(s.id)?.let { id -> mainTabs().firstOrNull { it.id == id } }
+        if (_mainTab.value === s) _mainTab.value = visible ?: mainTabs().let { it[i.coerceIn(0, it.size - 1)] }
+        if (_active.value === s) { val next = _mainTab.value; next.unseen.value = false; _active.value = next; scope.launch { runCatching { refreshWorkspace() } } }
         saveTabs()
     }
 
@@ -2256,7 +2419,7 @@ class Claudia(
         if (_closeAsk.value == id) _closeAsk.value = null
         return when (choice) {
             CloseChoice.KEEP -> false
-            CloseChoice.BACKGROUND -> detachTab(id)
+            CloseChoice.BACKGROUND -> sendToBackground(id)
             CloseChoice.STOP_CLOSE -> closeTab(id, forget = false)
             CloseChoice.STOP_DELETE -> closeTab(id, forget = true)
         }
@@ -2267,7 +2430,7 @@ class Claudia(
      * Arbeitsordner und Token-Zählung bleiben bei ihm). Ist der Lauf fertig, wird der Tab gesichert ([finalizeBackground]).
      * Ein freier Tab wird normal geschlossen.
      */
-    fun detachTab(id: String): Boolean {
+    fun sendToBackground(id: String): Boolean {
         val list = _sessions.value
         val s = list.firstOrNull { it.id == id } ?: return false
         if (list.size < 2) return false
@@ -2370,8 +2533,8 @@ class Claudia(
     @Synchronized fun saveTabs() {
         if (!persistTabs || wiping) return
         runCatching {
-            val json = JSONObject().put("version", 1).put("active", _active.value.id)
-                .put("tabs", JSONArray(_sessions.value.map { it.toJson() }))
+            val json = JSONObject().put("version", 1).put("active", _mainTab.value.id)
+                .put("tabs", JSONArray(_sessions.value.map { it.toJson().apply { if (it.id in _detached.value) put("detached", true) } }))
                 .put("stage", stage.toJson { id -> _sessions.value.firstOrNull { it.id == id && it.named.value }?.title?.value })
             config.dir.mkdirs()
             val tmp = File(config.dir, "$TABS_FILE.tmp")
@@ -2392,7 +2555,12 @@ class Claudia(
         val restored = (0 until arr.length()).mapNotNull { i -> runCatching { restoreTab(arr.getJSONObject(i)) }.getOrNull() }.take(MAX_TABS)
         if (restored.isEmpty()) return
         _sessions.value = restored
-        _active.value = restored.firstOrNull { it.id == json.optString("active") } ?: restored.first()
+        // Einzel-Fenster wiederherstellen; mindestens ein Tab bleibt im Hauptfenster
+        val popped = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.takeIf { it.optBoolean("detached") }?.optString("id") }
+            .filter { id -> restored.any { it.id == id } }.toSet()
+        _detached.value = if (popped.size == restored.size) popped - restored.first().id else popped
+        _active.value = restored.firstOrNull { it.id == json.optString("active") && it.id !in _detached.value } ?: mainTabs().first()
+        _mainTab.value = _active.value
         tabCounter.set(restored.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: restored.size)
         // erst jetzt, mit geladenen Tabs: Aufteilung und Kacheln (benannte Tabs zuerst über den Namen, sonst über die ID)
         json.optJSONObject("stage")?.let { o ->
@@ -3016,7 +3184,7 @@ class Claudia(
         s.runningDelegated = false; s.busy.value = false
         flushInbound(s)
         // im Hintergrund fertig geworden → Tab zeigt „neu fertig“, bis er angesehen wird
-        if (_active.value !== s && _sessions.value.any { it === s }) s.unseen.value = true
+        if (_active.value !== s && s.id !in _detached.value && _sessions.value.any { it === s }) s.unseen.value = true
         // eingereihte Aufträge zuerst (synchron, damit nichts dazwischenrutscht); Folgeaufträge danach
         startNextQueued(s)
         saveTabs()
@@ -3045,9 +3213,9 @@ class Claudia(
     }
 
     /** Freigabe beantworten; [forTask] = gleichartige Aktionen bis zum Ende der Aufgabe ohne weitere Rückfrage. */
-    fun answer(allow: Boolean, forTask: Boolean = false) {
-        val p = _active.value.pending.value ?: return
-        if (allow && forTask && p.first.grantable) agent.grant(p.first.grants)
+    fun answer(allow: Boolean, forTask: Boolean = false, session: ChatSession = _active.value) {
+        val p = session.pending.value ?: return
+        if (allow && forTask && p.first.grantable) session.agent.grant(p.first.grants)
         p.second.complete(allow)
     }
 
@@ -3433,7 +3601,7 @@ class Claudia(
     private val _admin = MutableStateFlow<AdminTarget?>(null)
     /** Gerade geöffnetes Admin-Overlay (null = zu). */
     val admin: StateFlow<AdminTarget?> = _admin
-    fun openAdmin(e: app.claudia.peer.CloneEntry) { _admin.value = AdminTarget(e.name, e.url) }
+    fun openAdmin(e: app.claudia.peer.CloneEntry) { _overlayHost.value = focusedWindow; _admin.value = AdminTarget(e.name, e.url) }
     fun closeAdmin() { _admin.value = null }
 
     /**

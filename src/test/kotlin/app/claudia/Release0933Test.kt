@@ -37,13 +37,13 @@ class Release0933Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0933() {
-        assertEquals("1.5.3", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.3\""))
-        assertEquals("# CLAUDiA v1.5.3", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.3"))
+        assertEquals("1.6.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
+        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.5.3\""))
-        assertTrue(page.contains("claudia_1.5.3_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"1.6.0\""))
+        assertTrue(page.contains("claudia_1.6.0_amd64.deb"))
     }
 
     /** Zwischen Blase und Element bleibt eine sichtbare Lücke. */

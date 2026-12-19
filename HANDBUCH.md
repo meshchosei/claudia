@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 1.5.3 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 1.6.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP.
 
 Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App eingebaut:
@@ -65,7 +65,7 @@ exit
 
 ### Der allererste Start
 
-Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.5.3`, Banner, Disclaimer). CLAUDiA kann
+Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.6.0`, Banner, Disclaimer). CLAUDiA kann
 Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden. Also:
 
 - **Backups** anlegen.
@@ -136,7 +136,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.5.3`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.6.0`.
 
 ## 4. Die Oberfläche
 
@@ -145,6 +145,9 @@ Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.5
 Die **Kopfzeile** ist ruhig und neutral, darunter liegt eine feine 2-dp-Akzentlinie. Von links nach rechts:
 
 - **Signet und Version**
+- **Anbieter-Auswahl:** ganz oben in der Liste steht **ALLE** (Standard), darunter die Anbieter von A bis Z. Mit
+  **ALLE** zeigt das Modell-Menü die Modelle aller Anbieter, sonst nur die des gewählten; dabei wechselt auch das Modell
+  auf das zuletzt genutzte dieses Anbieters. **ALLE** lässt das aktive Modell unverändert.
 - **Modell-Auswahl:** kompakt; ein Klick öffnet das gruppierte Modell-Menü. Jeder Eintrag ist zweizeilig: vollständiger
   Name, darunter Anbieter · Zugang · alle Kennzeichen.
 - **↻** direkt rechts daneben: Modelle neu suchen.
@@ -175,6 +178,17 @@ läuft im Hintergrund weiter, während du in Tab 2 ein anderes Gespräch führst
 dessen Ordner.
 
 Modell-Auswahl, Ordnerwechsel, Anhänge, Abbrechen (`Esc`) und Freigabe-Dialoge gelten für den angezeigten Tab.
+
+**Eigenes Fenster:** Das Symbol **„In eigenem Fenster öffnen“** im Kopf des Gesprächs bzw. der Kachel löst den Tab heraus,
+zum Beispiel für einen zweiten Monitor. Gespräch, laufende Antwort, Einstellungen und Design bleiben dieselben. Ein Tab
+bleibt immer im Hauptfenster.
+
+- **Zurück ins Hauptfenster** holt den Tab wieder in die Leiste.
+- **×** am Einzel-Fenster (oder `Strg+W`): mit Inhalt kehrt der Tab zurück, ein leerer Tab wird geschlossen, bei
+  laufendem Auftrag fragt CLAUDiA nach.
+- Die Modell-Auswahl öffnet im Einzel-Fenster die Tab-Einstellungen (⚙). Die obere Leiste und die Seitenleiste des
+  Hauptfensters gelten für das zuletzt benutzte Fenster.
+- Ausgelöste Fenster öffnen sich nach einem Neustart wieder.
 
 Das kleine **Quadrat** im Tab zeigt den Stand:
 
@@ -222,6 +236,16 @@ Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen stehen chronologisch; Text ist markierbar. Es
 gibt Knöpfe zum Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“). „Verlauf löschen“ startet eine
 neue Sitzung, die alte wandert ins Sitzungsarchiv.
+
+### Neu in 1.6.0 – Eigene Fenster, Tab-Einstellungen, Hintergrundbild
+
+- **Eigene Fenster:** Tabs und Kacheln als Einzel-Fenster herauslösen und zurückholen (siehe „Eigenes Fenster“).
+- **Tab-Einstellungen:** `⚙` an jedem Tab; ein neuer Tab öffnet sie gleich.
+- **Anbieter-Auswahl:** **ALLE** oder ein einzelner Anbieter in der Kopfzeile; bei Fehlern mit Grund.
+- **Modelllisten:** vollständig je Anbieter (auch Google Gemini); bei Netz- oder Serverfehlern gilt die letzte Liste.
+- **Automatische Neuversuche:** bei Zeitüberschreitung, Netzfehlern und HTTP 429/500/502/503/504.
+- **Hintergrundbild:** `background.png` mit Deckkraft-Regler.
+- **Scrollbalken:** einheitlich 6 px in allen Bereichen.
 
 ### Neu in 1.5.3 – Schleifenschutz und Vorlagen bearbeiten
 
@@ -576,8 +600,9 @@ Beim Überfahren zeigt jedes dieser Elemente eine Sprechblase mit Beschreibung u
 
 - **Layout-Symbole** (`1`, `2`, `3`, `2×2`)
 - **Seitenleisten-Schalter** `◧` und **Ordner-Symbol** `📁`
-- **Tab- und Kachel-Knöpfe** (`+` neuer Tab, `↺` benannte Tabs wiederherstellen, `✎` umbenennen, `⚙` Tab-Preferences,
-  `←` Kachel nach links, `×` schließen)
+- **Tab- und Kachel-Knöpfe** (`+` neuer Tab, `↺` benannte Tabs wiederherstellen, `✎` umbenennen, `⚙` Tab-Einstellungen an jedem Tab,
+  `←` Kachel nach links, `×` schließen); ein neuer Tab öffnet seine Einstellungen gleich (`Enter` übernimmt)
+- **Automatische Neuversuche:** Bei Zeitüberschreitung, Netzfehlern und HTTP 429/500/502/503/504 bis zu zweimal (nach 4 und 10 s), abbrechbar über Stopp; nicht bei CLI-Programmen und Teilaufträgen eines Klons
 - **Senden/Stopp**, jeder **Menüpunkt** der Kopfleiste und jede **Kategorie** der Einstellungen
 
 Beispiele sind *„2 Tabs nebeneinander (Strg+Umschalt+2)“*, *„Seitenleiste einklappen (Strg+Umschalt+B)“* oder
@@ -705,6 +730,14 @@ zurückgerissen. Sobald die Ansicht wieder ganz unten steht (Maus, `Bild↓`, `E
 **Modell-Menüs** (oben im Hauptfenster und im Klon-Admin, Tab 4): nach Anbietern gruppiert, je Gruppe A–Z, begrenzte
 Höhe mit Scrollbalken. Am unteren Rand liegt ein 40-dp-Suchfeld **„Modell oder Anbieter suchen …“** (mehrere Wörter =
 alle müssen passen, `×` leert).
+
+**Hintergrundbild:** CLAUDiA bringt ein Hintergrundbild mit. Es erscheint hinter Arbeitsfläche und Gespräch, unten links
+am Fenster angeheftet und ohne Skalierung: ein Bildpunkt entspricht einem Bildschirmpunkt, kleinere Fenster schneiden das
+Bild an. Die Grundfarbe bleibt darunter. Ein eigenes Bild ersetzt das mitgelieferte, wenn es als `background.png` im
+Konfigurationsordner (`~/.config/claudia/`) liegt. Eine neue oder ausgetauschte Datei gilt nach einem Neustart.
+
+Die Deckkraft ist auf 70 % voreingestellt. Sie lässt sich unter **Einstellungen → Oberfläche & Darstellung →
+Hintergrundbild** von 10 % bis 100 % in 5-%-Schritten regeln; sie wirkt sofort und bleibt gespeichert.
 
 ## 6. Zeitplan (Automationen)
 
@@ -1486,7 +1519,7 @@ nötig). arm64-Klone nutzen das Java des Servers.
 
 - **Zugang:** MCP nur mit dem eincompilierten Schlüssel (sonst 401).
 - **Netz:** keine LAN-Discovery, nur `127.0.0.1` (außer `--bind-all`).
-- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 1.5.3`.
+- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 1.6.0`.
 - **Ablauf:** Danach antwortet er mit `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64), `start.sh`,
@@ -1600,14 +1633,14 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_1.5.3_amd64.deb` bzw. `claudia-headless_1.5.3_amd64.tar.gz`.
+`claudia-headless_1.6.0_amd64.deb` bzw. `claudia-headless_1.6.0_amd64.tar.gz`.
 
 Es bringt eine eigene Java-Laufzeit, den Befehl `claudia-headless` und den systemd-Dienst `claudia-headless.service` mit
 (installiert, nicht gestartet). Optionen stehen in `/etc/default/claudia-headless`, beim `.tar.gz` über
 `sudo ./install-service.sh [--no-auth] [--port n]`.
 
 ```bash
-sudo dpkg -i claudia-headless_1.5.3_amd64.deb
+sudo dpkg -i claudia-headless_1.6.0_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -1656,18 +1689,18 @@ Die Karte *Einstellungen → 3 Klone → CLAUDiA-KLONE* hat drei Blöcke:
 
 **Über** (Knopf oben rechts):
 
-- `v1.5.3 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
+- `v1.6.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
 - Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“** (zeigt `THIRD-PARTY-LICENSES.md`)
 - Repository https://github.com/meshchosei/claudia
 
 Unten stehen drei gleich breite Knöpfe in einer Reihe:
 
-- **Updates:** Meldung „CLAUDiA v1.5.3 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
+- **Updates:** Meldung „CLAUDiA v1.6.0 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
 - **Disclaimer**
 - **Schließen**
 
 Die Fenster **Drittanbieter-Lizenzen** und **Datenschutz** haben rechts neben dem Text dieselbe schlanke Bildlaufleiste
-wie Chat, Einstellungen und Handbuch (zum Ziehen; beim Überfahren in der Akzentfarbe).
+wie alle übrigen Bereiche (6 px, grauer Griff ohne Spur; zum Ziehen, beim Überfahren heller).
 
 **Update-Hinweis:** zusätzlich einmal still beim Start (`releases/latest`, Timeout 4 s); `update_url=off` schaltet ab.
 
@@ -1743,7 +1776,7 @@ sofort übersprungen (nach einer Key-Änderung wieder zugelassen).
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_1.5.3_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_1.6.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

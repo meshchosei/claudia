@@ -64,10 +64,10 @@ class Release110Test {
     private fun linux(): Map<ShortcutAction, KeyCombo> = ShortcutAction.entries.associateWith { KeyCombo.parse(it.linux)!! }
 
     @Test fun versionIs110() {
-        assertEquals("1.5.3", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.5.3", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.3"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.5.3\""))
+        assertEquals("1.6.0", AppVersion.NAME)
+        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
         listOf("README.md", "HANDBUCH.md", "docs/index.html").forEach { assertTrue(it, File(it).readText().contains("Neu in 1.1.0")) }
     }
 

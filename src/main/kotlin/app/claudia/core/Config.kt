@@ -72,6 +72,10 @@ class Config(val dir: File = defaultDir()) {
     val disclaimerAcceptedVersion: String? get() = this[DISCLAIMER_VERSION_KEY]
     /** Farbpalette (BAUHAUS, TACTICAL, NORDIC, STEALTH). */
     var palette: String get() = this["palette"] ?: "BAUHAUS"; set(v) { this["palette"] = v }
+    /** Deckkraft des Hintergrundbilds `background.png` in Prozent (10–100, Standard 70). */
+    var backgroundOpacity: Int
+        get() = (this["background_opacity"]?.toIntOrNull() ?: 70).coerceIn(10, 100)
+        set(v) { this["background_opacity"] = v.coerceIn(10, 100).toString() }
     /** Oberflächensprache (`de`/`en`); null = noch nie gewählt → Systemsprache. */
     var language: String? get() = this["language"]; set(v) { this["language"] = v }
     /** MCP-Server im LAN erreichbar (0.0.0.0) statt nur 127.0.0.1. */

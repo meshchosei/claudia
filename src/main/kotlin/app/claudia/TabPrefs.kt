@@ -3,7 +3,7 @@ package app.claudia
 import org.json.JSONObject
 
 /**
- * Tab-Preferences eines benannten Tabs (v0.9.38): Überschreibungen globaler Einstellungen, die ausschließlich für diesen Tab
+ * Tab-Einstellungen eines Tabs (v0.9.38): Überschreibungen globaler Einstellungen, die ausschließlich für diesen Tab
  * gelten. null bzw. leer = globaler Wert. Gespeichert mit dem Tab in `tabs.json` / `named_tabs.json`.
  */
 data class TabPrefs(

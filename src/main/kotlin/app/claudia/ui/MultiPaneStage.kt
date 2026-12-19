@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -119,8 +118,10 @@ fun paneTabLabel(title: String, index: Int): String =
 @Composable
 fun MultiPaneStage(app: Claudia, modifier: Modifier = Modifier) {
     val layout by app.stage.layout.collectAsState()
-    val tabs by app.sessions.collectAsState()
-    val active by app.activeTab.collectAsState()
+    val all by app.sessions.collectAsState()
+    val detached by app.detached.collectAsState()
+    val tabs = all.filterNot { it.id in detached }
+    val active by app.mainTab.collectAsState()
     if (layout == PaneLayout.ONE) {
         Box(modifier.semantics { contentDescription = STAGE + layout.label }) {
             key(active.id) { ChatPane(app, Modifier.fillMaxSize(), tab = active) }
@@ -156,7 +157,9 @@ fun MultiPaneStage(app: Claudia, modifier: Modifier = Modifier) {
 @Composable
 private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: List<String?>) {
     val b = LocalBauhaus.current
-    val tabs by app.sessions.collectAsState()
+    val all by app.sessions.collectAsState()
+    val detached by app.detached.collectAsState()
+    val tabs = all.filterNot { it.id in detached }
     val title by tab.title.collectAsState()
     val busy by tab.busy.collectAsState()
     val pending by tab.pending.collectAsState()
@@ -167,7 +170,7 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
     val status = when { pending != null -> ChatSession.Status.WAITING; busy -> ChatSession.Status.WORKING; unseen -> ChatSession.Status.DONE; else -> ChatSession.Status.IDLE }
     var open by remember { mutableStateOf(false) }
     var popover by remember { mutableStateOf(false) }
-    val index =tabs.indexOfFirst { it.id == tab.id }.coerceAtLeast(0)
+    val index = all.indexOfFirst { it.id == tab.id }.coerceAtLeast(0)
     Row(Modifier.weight(1f).height(TAB_HEIGHT).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         // Live-Punkt: immer da (leer = bereit), blau pulsierend = streamt/arbeitet, gelb = Freigabe, grün = neu fertig
         Box(Modifier.semantics { contentDescription = PANE_LIVE + (pane + 1) + ": " + status.name }) {
@@ -176,7 +179,6 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
         }
         Spacer(Modifier.width(7.dp))
         var renaming by remember { mutableStateOf(false) }
-        val named by tab.named.collectAsState()
         if (renaming) TabNameEditor(app, tab, 170.dp) { renaming = false }
         else Box {
             TabTokenTooltip(tab, paneTabLabel(title, index), show = !open && !popover) {
@@ -188,7 +190,8 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
                 }
             }
             DropdownMenu(open, { open = false }) {
-                tabs.forEachIndexed { idx, s ->
+                tabs.forEach { s ->
+                    val idx = all.indexOf(s)
                     val t by s.title.collectAsState()
                     val where = shown.indexOf(s.id).takeIf { it >= 0 && it != pane }?.let { "  ·  " + tr("Kachel {0}", it + 1) }.orEmpty()
                     DropdownMenuItem(text = {
@@ -197,16 +200,13 @@ private fun RowScope.PaneHead(app: Claudia, tab: ChatSession, pane: Int, shown: 
                     }, onClick = { open = false; app.stage.assign(pane, s.id, shown); app.selectTab(s.id) },
                         modifier = Modifier.semantics { contentDescription = PANE_PICK + paneTabLabel(t, idx) })
                 }
-                if (tabs.size < MAX_TABS) DropdownMenuItem(text = { Text("+ " + tr("Neuer Chat-Tab"), fontSize = 12.sp) },
+                if (all.size < MAX_TABS) DropdownMenuItem(text = { Text("+ " + tr("Neuer Chat-Tab"), fontSize = 12.sp) },
                     onClick = { open = false; newTabIn(app, pane, shown) }, modifier = Modifier.semantics { contentDescription = PANE_NEW_TAB + (pane + 1) })
             }
         }
         QueueBadge(tab, title)
         SmallIcon(Icons.Filled.Edit, tr(TAB_RENAME_TIP), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_EDIT + title) {
             app.selectTab(tab.id); renaming = true
-        }
-        if (named) SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), MaterialTheme.colorScheme.onSurface, size = 12.dp, id = TAB_PREFS + title) {
-            app.selectTab(tab.id); app.openTabPrefs(tab.id)
         }
         // Token-Zähler der Kachel; Klick öffnet Reset und Warnlimit
         Box {
@@ -227,7 +227,7 @@ private fun newTabIn(app: Claudia, pane: Int, shown: List<String?>) {
     if (app.sessions.value.size >= MAX_TABS) return
     val s = app.newTab()
     app.stage.assign(pane, s.id, shown)
-    app.requestInputFocus()
+    app.openTabPrefs(s.id)
 }
 
 /** Freie Kachel (ohne Tab, also auch ohne Eingabefeld): Hinweis, „+ Neuer Chat-Tab“ und benannte Tabs wiederherstellen. */
@@ -235,7 +235,7 @@ private fun newTabIn(app: Claudia, pane: Int, shown: List<String?>) {
 private fun EmptyPane(app: Claudia, pane: Int, shown: List<String?>) {
     val b = LocalBauhaus.current
     val tabs by app.sessions.collectAsState()
-    Box(Modifier.fillMaxSize().border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface).backdrop(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("Kachel ist leer"), fontSize = 12.sp, color = b.muted)
             Spacer(Modifier.height(10.dp))

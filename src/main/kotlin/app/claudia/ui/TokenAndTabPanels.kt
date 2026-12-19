@@ -3,10 +3,12 @@ package app.claudia.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import app.claudia.llm.ProviderPicker
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
@@ -93,7 +96,7 @@ const val TAB_TOKENS = "Token-Zähler Tab: "
 const val TAB_TOKEN_HIDDEN = "Token-Zähler ausgeblendet: "
 const val TAB_POPOVER = "Tab-Popover: "
 const val TAB_EDIT = "Tab-Name bearbeiten: "
-const val TAB_PREFS = "Tab-Preferences öffnen: "
+const val TAB_PREFS = "Tab-Einstellungen öffnen: "
 const val TAB_NAME_ERROR = "Tab-Name vergeben"
 const val TOKEN_LIMIT_FIELD = "Token-Warnlimit: "
 const val TOKEN_LIMIT_APPLY = "Token-Warnlimit setzen: "
@@ -308,13 +311,14 @@ fun TabNameEditor(app: Claudia, s: ChatSession, width: Dp, onDone: () -> Unit) {
     }
 }
 
-// ------------------------------------------------------------------ v0.9.38: Tab-Preferences (⚙ an benannten Tabs)
+// ------------------------------------------------------------------ v0.9.38: Tab-Preferences (⚙ an jedem Tab)
 
-const val PREFS_DIALOG = "Tab-Preferences: "
+const val PREFS_DIALOG = "Tab-Einstellungen: "
 const val PREFS_SAVE = "Preferences speichern"
 const val PREFS_CANCEL = "Preferences abbrechen"
 const val PREFS_CLEAR = "Preferences: alles global"
 const val PREFS_MODEL = "Pref-Modell: "
+const val PREFS_PROVIDER = "Pref-Anbieter: "
 const val PREFS_MODEL_SEARCH = "Pref-Modell suchen"
 const val PREFS_MODEL_STATUS = "Pref-Modell-Stand"
 const val PREFS_OWN = "eigen"
@@ -326,12 +330,15 @@ const val PREFS_SAVER = "Pref-Sparmodus: "
 const val PREFS_PROMPT = "Pref-Systemprompt"
 const val PREFS_ERROR = "Pref-Fehler"
 const val PREFS_GLOBAL = "global"
+const val PREFS_SCROLLBAR = "Bildlaufleiste Tab-Einstellungen"
+const val PREFS_MODEL_SCROLLBAR = "Bildlaufleiste Pref-Modelle"
 
-/** Preferences-Fenster eines benannten Tabs: Überschreibungen der globalen Einstellungen nur für diesen Tab. */
+/** Einstellungs-Fenster eines Tabs: Überschreibungen der globalen Einstellungen nur für diesen Tab. */
 @Composable
-fun TabPrefsDialog(app: Claudia, pickFolder: () -> File?) {
+fun TabPrefsDialog(app: Claudia, pickFolder: () -> File?, /** Einzel-Fenster (Tab-ID), null = Hauptfenster. */ window: String? = null) {
     val id by app.prefsFor.collectAsState()
-    val s = id?.let { app.tabById(it) } ?: return
+    val detached by app.detached.collectAsState()
+    val s = id?.takeIf { if (window == null) it !in detached else it == window }?.let { app.tabById(it) } ?: return
     key(s.id) { TabPrefsContent(app, s, pickFolder) }
 }
 
@@ -351,6 +358,9 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
     var prompt by remember { mutableStateOf(start.systemPrompt) }
     var query by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var providerFilter by remember { mutableStateOf<String?>(null) }
+    // Tastatur-Anker: Enter übernimmt sofort (danach steht der Fokus wieder im Eingabefeld)
+    val anchor = remember { FocusRequester() }
     val active by s.model.collectAsState()
     val current by s.workspace.collectAsState()
     // der Ordner, der ohne eigene Festlegung gilt
@@ -366,12 +376,21 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
     @Composable fun head(text: String) = Text(tr(text), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
     BauhausDialog(onDismissRequest = { app.closeTabPrefs() }, color = b.blue, maxWidth = 560.dp,
-        modifier = Modifier.semantics { contentDescription = PREFS_DIALOG + s.title.value },
-        title = { Text(tr("TAB-PREFERENCES") + " · " + s.title.value, fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = Modifier.semantics { contentDescription = PREFS_DIALOG + s.title.value }
+            // onKeyEvent (nicht Preview): Knöpfe und das mehrzeilige Feld behalten ihr Enter
+            .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { save(); true } else false
+            },
+        title = { Text(tr("TAB-EINSTELLUNGEN") + " · " + paneTabLabel(s.title.value, app.sessions.value.indexOf(s).coerceAtLeast(0)), fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            val content = rememberScrollState()
+            Box {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(content).padding(end = SCROLLBAR_WIDTH + 6.dp)) {
+                Box(Modifier.size(1.dp).focusRequester(anchor).focusable())
+                // erst hier: der Dialog-Inhalt ist eine eigene Komposition, der Anker existiert vorher noch nicht
+                LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { anchor.requestFocus() } }
                 Text(tr("Gilt nur für diesen Tab. „Global“ übernimmt die allgemeine Einstellung."), fontSize = 12.sp, color = b.muted)
-                head("MODELL / BACKEND")
+                head("ANBIETER & MODELL")
                 PrefChoice(listOf(false to tr("Globaler Standard"), true to tr("Nur für diesen Tab")), model != null,
                     { PREFS_MODEL + if (it) PREFS_OWN else PREFS_GLOBAL }) { own -> model = if (own) model ?: globalKey else null }
                 Column(Modifier.padding(vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = PREFS_MODEL_STATUS }) {
@@ -385,22 +404,32 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
                         Text(tr("Derzeit nicht verfügbar – aktiv ist {0}.", active?.id ?: tr("kein Modell")), fontSize = 11.sp, color = b.red)
                     if (model == null && routerOn) Text(tr("Lokal-Router ist an: er wählt das Modell je Schritt."), fontSize = 11.sp, color = b.muted)
                 }
-                TinyField(query, { query = it }, PREFS_MODEL_SEARCH, 320.dp, hint = tr("Modell suchen …"))
-                val listed = filterModels(models, query)
+                val providers = remember(models) { ProviderPicker.alphabetical(
+                    models.distinctBy { it.provider.name }.map { it.provider.name to it.provider.label }) { tr(it.second) } }
+                if (providers.size > 1) Box(Modifier.padding(bottom = 6.dp)) {
+                    PrefChoice(listOf<Pair<String?, String>>(null to tr("Alle")) + providers.map { it.first to tr(it.second) }, providerFilter,
+                        { PREFS_PROVIDER + (it ?: PREFS_GLOBAL) }) { providerFilter = it }
+                }
+                TinyField(query, { query = it }, PREFS_MODEL_SEARCH, 320.dp, hint = tr("Modell suchen …"), onEnter = ::save)
+                val listed = filterModels(models, query).filter { providerFilter == null || it.provider.name == providerFilter }
                 val rows = rememberLazyListState(listed.indexOfFirst { it.key == chosenKey }.coerceAtLeast(0))
                 NoIntrinsics(Modifier.fillMaxWidth().height(108.dp).border(1.dp, b.line, Square)) {
-                    LazyColumn(Modifier.fillMaxWidth().height(108.dp), state = rows) {
+                    LazyColumn(Modifier.fillMaxWidth().height(108.dp).padding(end = SCROLLBAR_WIDTH), state = rows) {
                         items(listed.size) { i ->
                             val m = listed[i]
                             PrefModelRow(m.id, tr(m.provider.label), chosenKey == m.key, PREFS_MODEL + m.key) { model = m.key }
                         }
+                    }
+                    Box(Modifier.fillMaxWidth().height(108.dp), contentAlignment = Alignment.CenterEnd) {
+                        VisibleVerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(rows),
+                            rows.canScrollForward || rows.canScrollBackward, PREFS_MODEL_SCROLLBAR)
                     }
                 }
                 head("ARBEITSORDNER")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.weight(1f)) {
                         TinyField(workspace, { workspace = it; error = null }, PREFS_WORKSPACE, 520.dp,
-                            hint = tr("Global: {0}", globalDir.path), wrap = true)
+                            hint = tr("Global: {0}", globalDir.path), wrap = true, onEnter = ::save)
                     }
                     if (workspace.isNotEmpty()) Tip(tr("Auf Global zurücksetzen")) {
                         Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = PREFS_WORKSPACE_RESET }
@@ -426,6 +455,11 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = PREFS_PROMPT })
                 }
                 error?.let { Text(it, fontSize = 11.sp, color = b.red, modifier = Modifier.padding(top = 6.dp).semantics { contentDescription = PREFS_ERROR }) }
+            }
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                VisibleVerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(content),
+                    content.maxValue > 0 && content.maxValue != Int.MAX_VALUE, PREFS_SCROLLBAR)
+            }
             }
         },
         dismissButton = {
@@ -600,10 +634,11 @@ const val TAB_DELETE_CANCEL = "Löschen abbrechen"
  * Warteschlange: so lassen · schließen · endgültig löschen.
  */
 @Composable
-fun CloseBusyTabDialog(app: Claudia) {
+fun CloseBusyTabDialog(app: Claudia, /** Einzel-Fenster (Tab-ID), null = Hauptfenster. */ window: String? = null) {
     val id by app.closeAsk.collectAsState()
     val tabs by app.sessions.collectAsState()
-    val s = id?.let { i -> tabs.firstOrNull { it.id == i } } ?: return
+    val detached by app.detached.collectAsState()
+    val s = id?.takeIf { if (window == null) it !in detached else it == window }?.let { i -> tabs.firstOrNull { it.id == i } } ?: return
     val b = LocalBauhaus.current
     val title by s.title.collectAsState()
     val named by s.named.collectAsState()

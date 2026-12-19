@@ -48,7 +48,7 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     val tokens = MutableStateFlow(app.claudia.llm.TokenCount.ZERO)
     /** Warnlimit dieses Tabs in Tokens (null = keins). */
     val tokenLimit = MutableStateFlow<Long?>(null)
-    /** Tab-Preferences (v0.9.38, nur benannte Tabs): Überschreibungen globaler Einstellungen für genau diesen Tab. */
+    /** Tab-Preferences (v0.9.38, seit 1.5.4 für jeden Tab): Überschreibungen globaler Einstellungen für genau diesen Tab. */
     val prefs = MutableStateFlow(TabPrefs())
     val workspace = MutableStateFlow(workspace)
     val model = MutableStateFlow(model)

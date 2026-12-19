@@ -50,7 +50,7 @@ class PromptQueueTest {
     private val gates = CopyOnWriteArrayList<CompletableDeferred<String>>()
     private val prompts = CopyOnWriteArrayList<String>()
 
-    private fun claudia(): Claudia {
+    private fun claudia(configDir: java.io.File = tmp.newFolder()): Claudia {
         val http = FakeHttp(mapOf("http://127.0.0.1:11434/api/tags" to HttpResult(200, """{"models":[{"name":"llama3"}]}""")))
         val backend = object : ChatBackend {
             override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply {
@@ -63,7 +63,7 @@ class PromptQueueTest {
             }
         }
         val home = tmp.newFolder()
-        return Claudia(Config(tmp.newFolder()), http, backend, mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
+        return Claudia(Config(configDir), http, backend, mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(http, home, env = emptyMap()) }, autoFollowUp = false, gui = true)
             .also { apps += it; it.setWorkspace(tmp.newFolder()); runBlocking { it.discoverModels() } }
     }
@@ -172,7 +172,10 @@ class PromptQueueTest {
     }
 
     @Test fun trashIconClearsAllQueuedPrompts() = runDesktopComposeUiTest(width = 1280, height = 860) {
-        val c = claudia()
+        // einfarbiges eigenes Hintergrundbild: das mitgelieferte scheint durch und würde den Farbvergleich stören
+        val dir = tmp.newFolder()
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(1280, 860, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", java.io.File(dir, app.claudia.ui.BACKDROP_FILE))
+        val c = claudia(dir)
         val s = c.activeTab.value
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         fun count(desc: String) = onAllNodesWithContentDescription(desc, substring = true).fetchSemanticsNodes().size

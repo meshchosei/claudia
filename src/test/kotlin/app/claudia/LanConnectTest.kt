@@ -84,7 +84,16 @@ class LanConnectTest {
         waitUntil(10_000) { mother.remotes.list.value.isNotEmpty() }
         waitForIdle()
         onNodeWithText("Dieser Klon verlangt einen Token", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithContentDescription(CLONE_ADMIN + "bunker").performScrollTo().performClick(); waitForIdle()
+        // die Karte rückt noch nach, solange Status und Profil eintreffen – erst auf den ruhenden Knopf klicken
+        val button = onNodeWithContentDescription(CLONE_ADMIN + "bunker").performScrollTo()
+        var last = androidx.compose.ui.geometry.Offset.Unspecified
+        waitUntil(5_000) {
+            Thread.sleep(200); waitForIdle()
+            val now = button.fetchSemanticsNode().positionInRoot
+            (now == last).also { last = now }
+        }
+        button.performScrollTo().performClick(); waitForIdle()
+        org.junit.Assert.assertNotNull("Klick auf Admin kam nicht an", mother.admin.value)
         onNodeWithContentDescription(ADMIN_LAYER).assertExists()
     }
 

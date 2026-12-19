@@ -1,5 +1,8 @@
 package app.claudia.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -246,6 +249,7 @@ fun InterfacePage(app: Claudia) {
     var recording by remember { mutableStateOf<ShortcutAction?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { app.shortcutRecording = false } }
+    if (LocalBackdrop.current != null) BackdropBlock(app)
     SectionBlock("TASTENKÜRZEL", b.yellow) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ShortcutPreset.entries.forEach { p -> Chip(tr(p.label), st.preset == p, SHORTCUT_PRESET + p.name) { app.shortcuts.applyPreset(p); recording = null; error = null } }
@@ -276,6 +280,23 @@ fun InterfacePage(app: Claudia) {
         error?.let { Text("✕ $it", fontSize = 12.sp, color = b.red, modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = SHORTCUT_ERROR }) }
     }
     ShortcutOverviewBlock(st.bindings)
+}
+
+/** Regler für die Deckkraft von `background.png` (10–100 % in 5-%-Schritten). */
+@Composable
+private fun BackdropBlock(app: Claudia) {
+    val b = LocalBauhaus.current
+    val percent by app.backgroundOpacity.collectAsState()
+    SectionBlock("HINTERGRUNDBILD", b.blue) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(tr("Deckkraft"), fontSize = 13.sp)
+            Slider(percent.toFloat(), { app.setBackgroundOpacity((it / 5f).roundToInt() * 5) }, valueRange = 10f..100f, steps = 17,
+                modifier = Modifier.weight(1f).semantics { contentDescription = BACKDROP_SLIDER },
+                colors = SliderDefaults.colors(thumbColor = b.blue, activeTrackColor = b.blue, inactiveTrackColor = b.line,
+                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+            Text("$percent %", fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.widthIn(min = 48.dp))
+        }
+    }
 }
 
 const val SHORTCUT_OVERVIEW = "Tastenkürzel-Übersicht"

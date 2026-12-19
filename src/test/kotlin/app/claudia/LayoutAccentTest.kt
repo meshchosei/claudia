@@ -42,6 +42,7 @@ import app.claudia.ui.FREELLMAPI_SWITCH
 import app.claudia.ui.AUTO_ALLOW_SWITCH
 import app.claudia.ui.HEALTH_CHECK_NOW
 import app.claudia.ui.MODEL_MENU
+import app.claudia.ui.MODEL_FIELD
 import app.claudia.ui.groupAccent
 import app.claudia.ui.MODEL_GROUP_HEADER
 import androidx.compose.ui.graphics.toAwtImage
@@ -258,16 +259,18 @@ class LayoutAccentTest {
         c.selectModel(ms.first())
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick()
-        waitForIdle()
-        val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
-        val headers = listOf("LOKAL", "CLAUDE CLI (ABO)", "KOSTENLOS MIT KEY · TOOLS & CODING", "ANONYM · OHNE ANMELDUNG", "WEITERE KOSTENLOSE")
+        // zweistufig: je Anbieter eine Gruppe (Anbieter-Dropdown → Modell-Menü zeigt nur dessen Modelle)
+        val headers = listOf("LOKAL" to "OLLAMA", "CLAUDE CLI (ABO)" to "CLAUDE_CLI", "KOSTENLOS MIT KEY · TOOLS & CODING" to "groq",
+            "ANONYM · OHNE ANMELDUNG" to "ovh", "WEITERE KOSTENLOSE" to "cohere")
         var lastTop = 0.dp
-        headers.forEach { h ->
+        headers.forEach { (h, prov) ->
+            c.setModelMenu(false); c.pickProvider(prov); waitForIdle()
+            onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
+            val menu = onNodeWithContentDescription(MODEL_MENU).getBoundsInRoot()
             onNodeWithContentDescription(MODEL_MENU).performScrollToNode(androidx.compose.ui.test.hasContentDescription("${MODEL_GROUP_HEADER} $h"))
             val r = onNodeWithContentDescription("${MODEL_GROUP_HEADER} $h").assertIsDisplayed().getBoundsInRoot()
             assertTrue("$h über die volle Breite: $r / $menu", r.right - r.left > menu.right - menu.left - 20.dp)
-            assertTrue("$h in Reihenfolge", r.top >= menu.top); lastTop = r.top
+            assertTrue("$h im Menü", r.top >= menu.top); lastTop = r.top
         }
         // Bild zur Sichtprüfung (build/ wird nie ausgeliefert)
         java.io.File("build/test-shots").mkdirs()

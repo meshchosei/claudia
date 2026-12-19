@@ -47,7 +47,7 @@ class Release0914Test {
         Clip.primary = old[4] as () -> String?
     }
 
-    @Test fun versionIs0914() { assertEquals("1.5.3", AppVersion.NAME) }
+    @Test fun versionIs0914() { assertEquals("1.6.0", AppVersion.NAME) }
 
     /** Auswahl als änderbarer Zustand – Compose löscht sie zwischen Menü-Aufbau und Klick. */
     private class Selection(text: String) : TextContextMenu.TextManager {

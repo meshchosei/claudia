@@ -89,11 +89,11 @@ class Release0938Test {
     }
 
     @Test fun versionIs0938() {
-        assertEquals("1.5.3", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.3\""))
-        assertEquals("# CLAUDiA v1.5.3", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.3"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.5.3_amd64.deb"))
+        assertEquals("1.6.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
+        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_1.6.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Werkzeuge aus / Prüfer
@@ -155,7 +155,7 @@ class Release0938Test {
         val s = c.newTab()
         val prefs = TabPrefs(model = qwen.key, workspace = tmp.newFolder().canonicalPath, role = AgentRole.RESEARCH_NEWS,
             tools = false, systemPrompt = "Antworte nur auf Plattdeutsch.")
-        assertNotNull("unbenannt: keine Preferences", c.setTabPrefs(s.id, prefs))
+        assertNull("auch unbenannte Tabs haben Einstellungen", c.setTabPrefs(s.id, prefs))
         assertNull(c.renameTab(s.id, "meshchosei"))
         assertNotNull(c.setTabPrefs(s.id, prefs.copy(workspace = "/gibt/es/nicht")))
         assertNull(c.setTabPrefs(s.id, prefs))
@@ -196,7 +196,7 @@ class Release0938Test {
         val s = c.activeTab.value
         setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
         waitForIdle()
-        onNodeWithContentDescription(TAB_PREFS + "Chat").assertDoesNotExist()
+        onNodeWithContentDescription(TAB_PREFS + "Chat").assertExists()
         c.renameTab(s.id, "ZephCore"); waitForIdle()
         onNodeWithContentDescription(TAB_PREFS + "ZephCore").performClick(); waitForIdle()
         onNodeWithContentDescription(PREFS_DIALOG + "ZephCore").assertExists()

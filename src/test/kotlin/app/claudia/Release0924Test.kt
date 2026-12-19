@@ -57,11 +57,11 @@ class Release0924Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0924() {
-        assertEquals("1.5.3", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.5.3\""))
-        assertEquals("# CLAUDiA v1.5.3", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.5.3"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.5.3\""))
+        assertEquals("1.6.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
+        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
     }
 
     private fun cloneWith(models: List<LlmModel>): Claudia {
@@ -146,7 +146,9 @@ class Release0924Test {
         setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         waitUntil(5000) { has(MODEL_ITEM + ollama.key) }
-        blocked.forEach { onNodeWithContentDescription(MODEL_ITEM + it.key).assertIsEnabled() }
+        // Normalmodus: das Menü zeigt alle Anbieter – alle Einträge wählbar, der Klon-Filter fehlt
+        onNodeWithContentDescription(MODEL_ITEM + ollama.key).assertIsEnabled()
+        onNodeWithContentDescription(MODEL_ITEM + unknown.key).assertIsEnabled()
         assertFalse(has(CLONE_ONLY_USABLE))
     }
 }

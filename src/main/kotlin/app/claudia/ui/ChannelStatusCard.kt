@@ -78,7 +78,9 @@ private fun openChats(app: Claudia): Set<ChannelType> {
     val help by app.help.collectAsState()
     val admin by app.admin.collectAsState()
     val editing by app.editing.collectAsState()
-    return remember(tabs, active, layout, assigned, vacated, settings, help, admin, editing) {
+    val mainTab by app.mainTab.collectAsState()
+    val detached by app.detached.collectAsState()
+    return remember(tabs, active, mainTab, detached, layout, assigned, vacated, settings, help, admin, editing) {
         if (settings != null || help || admin != null || editing != null) emptySet()
         else ChannelType.entries.filter { type -> tabs.any { it.channel == type.name && app.onScreen(it) } }.toSet()
     }
@@ -152,7 +154,9 @@ internal fun ChannelReadEffect(app: Claudia) {
     val layout by app.stage.layout.collectAsState()
     val assigned by app.stage.assigned.collectAsState()
     val unread by app.channelUnread.collectAsState()
-    LaunchedEffect(tabs, active, layout, assigned) {
+    val mainTab by app.mainTab.collectAsState()
+    val detached by app.detached.collectAsState()
+    LaunchedEffect(tabs, active, mainTab, detached, layout, assigned) {
         unread.keys.forEach { type -> if (tabs.any { it.channel == type.name && app.onScreen(it) }) app.markChannelRead(type) }
     }
 }

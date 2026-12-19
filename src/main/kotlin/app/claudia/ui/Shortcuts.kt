@@ -44,11 +44,12 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
     if (app.shortcutRecording) return false                     // Einstellungen zeichnen gerade ein Kürzel auf
     val plain = !ctrl && !alt && !shift && !meta
     if (plain && key == Key.Escape) when {
-        app.modelMenu.value -> { app.setModelMenu(false); return true }          // liegt über allen Overlays
-        app.editing.value != null -> { app.closeConfig(); return true }
-        app.admin.value != null -> { app.closeAdmin(); return true }
-        app.help.value -> { app.closeHelp(); return true }
-        app.settings.value != null -> { app.closeSettings(); return true }
+        // nur Overlays des fokussierten Fensters; sonst bricht Esc den Lauf dieses Fensters ab
+        app.modelMenu.value && app.focusedWindow == null -> { app.setModelMenu(false); return true }   // liegt über allen Overlays
+        app.editing.value != null && app.overlaysHere() -> { app.closeConfig(); return true }
+        app.admin.value != null && app.overlaysHere() -> { app.closeAdmin(); return true }
+        app.help.value && app.overlaysHere() -> { app.closeHelp(); return true }
+        app.settings.value != null && app.overlaysHere() -> { app.closeSettings(); return true }
     }
     val name = keyName(key)
     if (name != null) app.shortcuts.match(KeyCombo(name, ctrl, meta, alt, shift))?.let { if (perform(app, it)) return true }
@@ -58,7 +59,7 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
         // v0.9.35: Multi-Tab-Arbeitsmodus (Vollbild, Seitenleiste eingeklappt)
         plain && key == Key.F11 -> { app.stage.toggleWorkMode(); true }
         ctrl && shift && !alt && !meta && key == Key.M -> { app.stage.toggleWorkMode(); true }
-        plain && key == Key.F2 -> { if (app.settings.value != null) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
+        plain && key == Key.F2 -> { if (app.settings.value != null && app.overlaysHere()) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
         cmd && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
         cmd && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }
         else -> false
@@ -72,7 +73,7 @@ fun perform(app: Claudia, a: ShortcutAction): Boolean = when (a) {
     ShortcutAction.CANCEL -> if (app.busy.value) { app.stop(); true } else false
     ShortcutAction.MODEL_PICKER -> { app.setModelMenu(true); true }
     ShortcutAction.SETTINGS -> { app.closeHelp(); app.openSettings(); true }
-    ShortcutAction.HELP -> { if (app.help.value) app.closeHelp() else app.openHelp(handbook = true); true }
+    ShortcutAction.HELP -> { if (app.help.value && app.overlaysHere()) app.closeHelp() else app.openHelp(handbook = true); true }
     ShortcutAction.COPY_CHAT -> { copy(transcript(app.chatEvents())); true }
     ShortcutAction.FOCUS_INPUT -> { app.closeHelp(); app.closeSettings(); app.requestInputFocus(); true }
     ShortcutAction.SCHEDULE -> { app.closeHelp(); app.openSettings(Claudia.SettingsPage.COMMANDS); true }

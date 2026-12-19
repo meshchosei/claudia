@@ -18,6 +18,8 @@ import app.claudia.ui.Palette
 import app.claudia.i18n.tr
 import app.claudia.i18n.Lang
 import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.DetachedWindows
+import app.claudia.ui.WindowFocusEffect
 import app.claudia.ui.HandoverDialog
 import app.claudia.ui.ClaudiaTheme
 import app.claudia.ui.StartDisclaimer
@@ -70,6 +72,11 @@ fun main(args: Array<String>) {
         // Ordnerwahl für Strg+O auf Fensterebene (wird gesetzt, sobald das Fenster steht)
         var folderPicker by remember { mutableStateOf<(() -> java.io.File?)?>(null) }
         val quit = { app.shutdown(); exitApplication() }
+        // Design gilt für Haupt- und Einzel-Fenster gemeinsam
+        var theme by remember { mutableStateOf(app.config.theme) }
+        val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
+        var palette by remember { mutableStateOf(Palette.of(app.config.palette)) }
+        DetachedWindows(app, dark, palette)
         val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))
         // v0.9.35: Multi-Tab-Arbeitsmodus maximiert das Fenster, beim Beenden zurück zur vorherigen Größe
         WorkModeWindowEffect(app.stage, windowState)
@@ -77,9 +84,7 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = { handleShortcut(app, it, folderPicker) },
             state = windowState) {
             window.minimumSize = Dimension(1000, 640)
-            var theme by remember { mutableStateOf(app.config.theme) }
-            val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
-            var palette by remember { mutableStateOf(Palette.of(app.config.palette)) }
+            WindowFocusEffect(app, null, window)
             ClaudiaTheme(dark, palette) {
                 if (askHandover) HandoverDialog(app, onExit = quit, onCancel = { askHandover = false })
                 val pickFolder: () -> java.io.File? = {

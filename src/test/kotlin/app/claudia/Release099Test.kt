@@ -122,11 +122,11 @@ class Release099Test {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun shortClickSelectsLongPressAndRightClickOpenBookmarks() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val app = claudia()
-        setModels(app, listOf(local, a, bModel))
-        app.selectModel(local)
+        setModels(app, listOf(local, a, bModel, c))
+        app.selectModel(c)                    // zweistufig: das Menü zeigt nur den Anbieter des gewählten Modells (Groq)
         setContent { ClaudiaTheme(false) { ClaudiaApp(app, "LIGHT", {}, { null }) } }
         waitForIdle()
-        fun openMenu() { onNodeWithText("qwen2.5-coder:7b  ·", substring = true).performClick(); waitForIdle() }
+        fun openMenu() { onNodeWithText("gamma-32b  ·", substring = true).performClick(); waitForIdle() }
         openMenu()
         // Normalzustand: keine Schalter, kein Router-Umschalter
         onNodeWithContentDescription(MODEL_BOOKMARKS + a.key).assertDoesNotExist()
@@ -136,7 +136,7 @@ class Release099Test {
         onNodeWithText("alpha-70b").performTouchInput { longClick(durationMillis = MODEL_LONG_PRESS_MS + 100) }
         waitForIdle()
         onNodeWithContentDescription(MODEL_BOOKMARKS + a.key).assertExists()
-        assertEquals(local.key, app.model.value?.key)
+        assertEquals(c.key, app.model.value?.key)
         onNodeWithContentDescription(MODEL_FAVORITE + a.key).assertIsNotSelected().performClick(); waitForIdle()
         assertEquals(setOf(a.key), app.favorites.value)
         onNodeWithContentDescription(MODEL_SLOT + "2 " + a.key).performClick(); waitForIdle()
@@ -149,7 +149,7 @@ class Release099Test {
         waitForIdle()
         onNodeWithContentDescription(MODEL_BOOKMARKS + bModel.key).assertExists()
         onNodeWithContentDescription(MODEL_BOOKMARKS + a.key).assertDoesNotExist()
-        assertEquals(local.key, app.model.value?.key)
+        assertEquals(c.key, app.model.value?.key)
         onNodeWithContentDescription(MODEL_SLOT + "1 " + bModel.key).performClick(); waitForIdle()
         assertEquals(bModel.key, app.routerSlot(RouterSlot.GENERAL))
         // kurzer Klick wählt aus, schaltet den Router ab und schließt das Menü

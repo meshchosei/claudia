@@ -117,8 +117,10 @@ fun fieldColors(): androidx.compose.material3.TextFieldColors {
 
 /** Einheitliche Höhe aller Eingabefelder (einzeilig). */
 val FIELD_HEIGHT = 40.dp
-/** Greifbare Bildlaufleiste in mehrzeiligen Feldern. */
-val FIELD_SCROLLBAR_WIDTH = 8.dp
+/** Maße und Farben aller Bildlaufleisten. */
+val SCROLLBAR_WIDTH = 6.dp
+val SCROLLBAR_THUMB = Color(0xFF4A4A4A)
+val SCROLLBAR_THUMB_HOVER = Color(0xFF6E6E6E)
 
 /**
  * Kompaktes Eingabefeld für die ganze App (38–40 dp statt der 56 dp von Material): gleiche Parameter wie
@@ -143,7 +145,7 @@ fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modif
     val cursor = androidx.compose.ui.graphics.SolidColor(c.onSurface)
     val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         val content: @Composable () -> Unit = if (scroll == null) inner else { {
-            androidx.compose.foundation.layout.Box(Modifier.verticalScroll(scroll).padding(end = FIELD_SCROLLBAR_WIDTH)) { inner() }
+            androidx.compose.foundation.layout.Box(Modifier.verticalScroll(scroll).padding(end = SCROLLBAR_WIDTH)) { inner() }
         } }
         androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = content, enabled = enabled, singleLine = singleLine,
             visualTransformation = visualTransformation, interactionSource = interaction,

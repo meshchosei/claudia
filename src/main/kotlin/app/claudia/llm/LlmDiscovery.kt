@@ -2,6 +2,7 @@ package app.claudia.llm
 
 import app.claudia.i18n.tr
 import app.claudia.core.Http
+import app.claudia.core.HttpResult
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -45,7 +46,15 @@ class LlmDiscovery(
     private val openRouterPinned: () -> List<String> = { emptyList() },
     /** Zusätzliche Suchordner für CLI-Programme (im Betrieb: Login-Shell-`PATH` + Systemordner, [CliPaths.machineDirs]). */
     private val cliDirs: () -> List<File> = { emptyList() },
+    /** Wird nach jedem erfolgreichen Live-Abruf mit (Anbieter-Slug, Modell-IDs) gerufen – der Katalog speichert sie in `providers.json`. */
+    private val onLive: (String, List<String>) -> Unit = { _, _ -> },
 ) {
+    /** Grund des letzten gescheiterten Modell-Abrufs je Anbieter (Schlüssel = [Provider.name]); leer = alles in Ordnung. */
+    private val errors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Ergebnis eines Live-Abrufs: Modelle (oder null) und – falls er scheiterte – der Grund in einem kurzen Satz. */
+    data class Fetch(val models: List<LlmModel>?, val error: String? = null)
+
     /**
      * [keys] = Provider-Name → Key (nur für Anfragen an genau diesen Anbieter); [keySources] = Slug → Herkunft des Keys
      * (z. B. „Umgebung GROQ_API_KEY“) – der Key selbst wird nie angezeigt.
@@ -53,7 +62,9 @@ class LlmDiscovery(
     data class Result(val models: List<LlmModel>, val openRouterKey: String?, val notes: List<String>,
                       val keys: Map<String, String> = emptyMap(), val keySources: Map<String, String> = emptyMap(),
                       /** Das freellmapi-Gateway hat geantwortet (Modelle oder Token-Abweisung) – auch wenn es nicht erreichbar gemeldet wurde. */
-                      val gatewayAnswered: Boolean = false)
+                      val gatewayAnswered: Boolean = false,
+                      /** Anbieter-Name ([Provider.name]) → Grund, warum der Modell-Abruf scheiterte (z. B. „Key fehlt oder falsch (HTTP 401)“). */
+                      val errors: Map<String, String> = emptyMap())
 
     /**
      * [configKey] = alter OpenRouter-Eintrag; [configKeys] = Key je Anbieter-Slug aus `config.properties`.
@@ -61,6 +72,7 @@ class LlmDiscovery(
      */
     fun discover(configKey: String? = null, reportGateway: Boolean = true, configKeys: (String) -> String? = { null }): Result {
         val notes = mutableListOf<String>()
+        errors.clear()
         val models = mutableListOf<LlmModel>()
         val keys = mutableMapOf<String, String>()
         val sources = mutableMapOf<String, String>()
@@ -105,20 +117,20 @@ class LlmDiscovery(
             if (orKey != null) {
                 keys[Provider.OPENROUTER.name] = orKey; sources["openrouter"] = "gefunden"
                 orJob!!.get()?.let { models += it; notes += tr("OpenRouter: {0} kostenlose + {1} kostenpflichtige Modelle", it.count { m -> m.free }, it.count { m -> !m.free }) }
-                    ?: notes.add(tr("OpenRouter nicht erreichbar"))
+                    ?: notes.add(errors["OPENROUTER"]?.let { tr("OpenRouter: {0}", it) } ?: tr("OpenRouter nicht erreichbar"))
             }
             for ((p, found, job) in others) {
                 val list = runCatching { job.get() }.getOrNull()
                 if (found != null) { keys[p.slug] = found.first; sources[p.slug] = found.second }
                 val how = if (found == null) tr("anonym") else app.claudia.llm.LlmDiscovery.sourceText(found.second)
-                if (list.isNullOrEmpty()) notes += tr("{0} ({1}): nicht erreichbar", p.name, how)
+                if (list.isNullOrEmpty()) notes += errors[p.slug]?.let { tr("{0} ({1}): {2}", p.name, how, it) } ?: tr("{0} ({1}): nicht erreichbar", p.name, how)
                 else { models += list; notes += tr("{0} ({1}): {2} Modell(e)", p.name, how, list.size) }
             }
             CliBackends.detect(cliText(), env, home, runCatching { cliDirs() }.getOrDefault(emptyList())).let { (ms, ns) -> models += ms; notes += ns }
             val missing = providers.filter { it.usable && !it.anonymous && it.slug !in sources }.map { it.name }
             if (missing.isNotEmpty()) notes += tr("Ohne Key: {0} weitere kostenlose Anbieter – Key unter ANBIETER eintragen oder als Umgebungsvariable setzen", missing.size)
         } finally { pool.shutdownNow() }
-        return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources, gatewayAnswered)
+        return Result(LlmModel.sortByCapability(models.distinctBy { it.key }), orKey(keys), notes, keys, sources, gatewayAnswered, errors.toMap())
     }
 
     private fun orKey(keys: Map<String, String>) = keys[Provider.OPENROUTER.name]
@@ -135,16 +147,25 @@ class LlmDiscovery(
     private fun rcFiles() = listOf(".bashrc", ".profile", ".bash_profile", ".zshrc").mapNotNull { f -> runCatching { File(home, f).readText() }.getOrNull() }
 
     /** Modelle eines Katalog-Anbieters über `/models` (mit Key oder anonym); ohne Liste die Modelle aus dem Katalog. */
-    fun providerModels(p: CatalogProvider, key: String?): List<LlmModel>? {
+    fun providerModels(p: CatalogProvider, key: String?): List<LlmModel>? = fetchProvider(p, key).models
+
+    /**
+     * Wie [providerModels], nennt aber bei einem Fehlschlag auch den Grund (Key falsch, Zeitüberschreitung, HTTP-Status …) –
+     * für die Anzeige im Anbieter-Status. Google Gemini: erst der OpenAI-kompatible `/v1beta/openai/models`, danach der native
+     * `/v1beta/models` (nur Modelle mit `generateContent`; Embedding-, Imagen-, Veo- und AQA-Modelle fallen weg).
+     */
+    fun fetchProvider(p: CatalogProvider, key: String?): Fetch {
+        errors.remove(p.slug)
         val found = providerModelsRaw(p, key)
-        if (p.pinned.isEmpty()) return found
+        val err = errors[p.slug]
+        if (p.pinned.isEmpty()) return Fetch(found, err)
         // angepinnte Modell-IDs: immer anbieten (hervorgehoben) – auch wenn /models sie nicht nennt; nicht ohne Antwort/Key
-        if (found == null && !(p.anonymous || key != null)) return null
+        if (found == null && !(p.anonymous || key != null)) return Fetch(null, err)
         val provider = Provider(p.slug, p.name, p.baseUrl)
         val have = found.orEmpty().associateBy { it.id }
         val pins = p.pinned.map { id -> have[id]?.copy(preferred = true)
             ?: model(provider, id, true, null, null, null, key == null, preferred = true, free = !p.paid) }
-        return pins + found.orEmpty().filter { it.id !in p.pinned }
+        return Fetch(pins + found.orEmpty().filter { it.id !in p.pinned }, err)
     }
 
     private fun providerModelsRaw(p: CatalogProvider, key: String?): List<LlmModel>? {
@@ -153,13 +174,36 @@ class LlmDiscovery(
         // Anbieter ohne kompatible Modellliste (listModels=false, z. B. Anthropic): die Modelle aus providers.json
         if (!p.listModels) return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true, free = free) }.ifEmpty { null }
         val headers = key?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-        val r = http.get("${p.baseUrl}/models", headers, timeoutMs = 8000)
-        val listed = r?.takeIf { it.status == 200 }?.let { runCatching { parseModelList(it.body, provider, p.models, anonymous = key == null, free = free) }.getOrNull() }
-        if (!listed.isNullOrEmpty()) return listed
+        var r = http.get("${p.baseUrl}/models", headers, timeoutMs = 8000)
+        fun parse(x: HttpResult?) = x?.takeIf { it.status == 200 }?.let { runCatching { parseModelList(it.body, provider, p.models, anonymous = key == null, free = free) }.getOrNull() }
+        var listed = parse(r)
+        if (listed.isNullOrEmpty()) geminiNativeUrl(p.baseUrl)?.let { url ->
+            val n = http.get(url, key?.let { mapOf("x-goog-api-key" to it, "Authorization" to "Bearer $it") } ?: emptyMap(), timeoutMs = 8000)
+            val nl = parse(n)
+            if (!nl.isNullOrEmpty()) listed = nl
+            if (n != null || r == null) r = n
+        }
+        val ok = listed
+        val resp = r
+        if (!ok.isNullOrEmpty()) { runCatching { onLive(p.slug, ok.map { it.id }) }; return ok }
+        val why = failureReason(resp)
+        // Netz weg oder Serverfehler: zuletzt gespeicherte Live-Liste (providers.json) statt leerer Liste
+        if ((resp == null || resp.status >= 500) && p.liveModels.isNotEmpty()) {
+            errors[p.slug] = why + " – " + tr("zuletzt gespeicherte Liste")
+            return p.liveModels.map { id -> model(provider, id, null, null, null, p.models.firstOrNull { it.id.equals(id, true) }?.context, key == null, free = free) }
+        }
         // Anbieter ohne (lesbare) Modellliste: Katalog-Modelle, aber nur wenn er überhaupt antwortet
-        if (r == null || p.models.isEmpty()) return null
-        if (r.status == 401 || r.status == 403) return null
+        if (resp == null || p.models.isEmpty() || resp.status == 401 || resp.status == 403) { errors[p.slug] = why; return null }
         return p.models.map { m -> model(provider, m.id, null, null, null, m.context, key == null, preferred = true, free = free) }
+    }
+
+    /** Antwort von `GET /models` → kurzer Grund für die Anzeige (Statuspunkt/Tooltip des Anbieters). */
+    private fun failureReason(r: HttpResult?): String = when {
+        r == null -> tr("nicht erreichbar oder Zeitüberschreitung")
+        r.status == 401 || r.status == 403 -> tr("Key fehlt oder falsch (HTTP {0})", r.status)
+        r.status == 429 -> tr("Rate-Limit erreicht (HTTP 429)")
+        r.status != 200 -> tr("Modellliste nicht abrufbar (HTTP {0})", r.status)
+        else -> tr("Anbieter meldet keine Chat-Modelle")
     }
 
     /**
@@ -232,8 +276,12 @@ class LlmDiscovery(
     /** Voller OpenRouter-Katalog über `<base_url>/models` des Katalog-Eintrags (Standard `https://openrouter.ai/api/v1`). */
     fun openRouter(key: String, entry: CatalogProvider? = catalog().firstOrNull { it.slug == "openrouter" }): List<LlmModel>? {
         val base = entry?.baseUrl?.takeIf { it.startsWith("https://") } ?: return null
-        val r = http.get("$base/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)?.takeIf { it.status == 200 } ?: return null
-        return runCatching { parseOpenRouter(r.body, (entry.pinned + openRouterPinned()).distinct(), Provider.openRouter(base, entry.name)) }.getOrNull()
+        errors.remove("OPENROUTER")
+        val raw = http.get("$base/models", mapOf("Authorization" to "Bearer $key"), timeoutMs = 8000)
+        val r = raw?.takeIf { it.status == 200 } ?: run { errors["OPENROUTER"] = failureReason(raw); return null }
+        val list = runCatching { parseOpenRouter(r.body, (entry.pinned + openRouterPinned()).distinct(), Provider.openRouter(base, entry.name)) }.getOrNull()
+        if (list == null) errors["OPENROUTER"] = tr("Modellliste nicht lesbar") else runCatching { onLive("openrouter", list.map { it.id }) }
+        return list
     }
 
     companion object {
@@ -251,7 +299,21 @@ class LlmDiscovery(
         }
 
         /** Keine Chat-Modelle (Sprache, Bilder, Einbettungen, Moderation …). */
-        private val NON_CHAT = Regex("""(?i)whisper|tts|embed|bge-|rerank|diffusion|flux|guard|moderation|translate|summari[sz]e|ocr|image|video|audio|voxtral|speech|transcri""")
+        private val NON_CHAT = Regex("""(?i)whisper|tts|embed|bge-|rerank|diffusion|flux|guard|moderation|translate|summari[sz]e|ocr|image|video|audio|voxtral|speech|transcri|imagen|(^|[-/])veo(-|\d|$)|(^|[-/])aqa($|[-/])""")
+
+        /** Höchstzahl Modelle je Anbieter (das Modell-Menü zeigt immer nur einen Anbieter). */
+        const val LIST_MAX = 1000
+
+        /**
+         * Gemini-artige Basis-URL (`…/v1beta/openai`) → nativer Listen-Endpunkt `…/v1beta/models` (mit `supportedGenerationMethods`);
+         * jede andere URL → null. Erkannt wird am Pfad `/v1beta`, nicht am Host.
+         */
+        fun geminiNativeUrl(baseUrl: String): String? {
+            val u = runCatching { java.net.URI(baseUrl.trim()) }.getOrNull() ?: return null
+            val path = u.path.orEmpty()
+            if (u.scheme != "https" || u.host.isNullOrBlank() || !Regex("(^|/)v1beta(/|$)").containsMatchIn(path)) return null
+            return "https://${u.host}${path.substringBefore("/openai").trimEnd('/')}/models?pageSize=1000"
+        }
         /** Chat-Modelle, die erfahrungsgemäß kein Tool-Calling können. */
         private val NO_TOOLS = Regex("""(?i)olala|gemma-?[23]\b|nemo-instruct|mixtral-8x7b|\bvl\b""")
 
@@ -281,7 +343,7 @@ class LlmDiscovery(
             }
         }
 
-        fun parseModelList(body: String, p: Provider, catalog: List<CatalogModel>, anonymous: Boolean, max: Int = 25, free: Boolean = true): List<LlmModel> {
+        fun parseModelList(body: String, p: Provider, catalog: List<CatalogModel>, anonymous: Boolean, max: Int = LIST_MAX, free: Boolean = true): List<LlmModel> {
             val root = body.trim()
             val a = if (root.startsWith("[")) JSONArray(root) else JSONObject(root).let { it.optJSONArray("data") ?: it.optJSONArray("models") ?: JSONArray() }
             val best = catalog.map { it.id.removePrefix("models/").lowercase() }
@@ -291,6 +353,9 @@ class LlmDiscovery(
                 if (type.isNotEmpty() && type !in setOf("chat", "llm", "text", "model")) return@mapNotNull null
                 val arch = o.optJSONObject("architecture")
                 fun strings(a: JSONArray?) = a?.let { m -> (0 until m.length()).map { m.optString(it) } }
+                // Gemini (nativ): nur Modelle, die Chat (`generateContent`) können – nicht `embedContent`, `predict` (Imagen/Veo), `generateAnswer` (AQA)
+                val methods = strings(o.optJSONArray("supportedGenerationMethods"))
+                if (methods != null && methods.none { it == "generateContent" || it == "streamGenerateContent" }) return@mapNotNull null
                 val outMods = strings(o.optJSONObject("modalities")?.optJSONArray("output")) ?: strings(arch?.optJSONArray("output_modalities"))
                 if (outMods != null && "text" !in outMods) return@mapNotNull null
                 // Hugging Face Router: je Modell `providers[]` mit status, context_length, supports_tools
@@ -306,9 +371,11 @@ class LlmDiscovery(
                 val inMods = o.optJSONObject("modalities")?.optJSONArray("input")?.let { m -> (0 until m.length()).map { m.optString(it) } }
                 val vision = caps?.takeIf { it.has("vision") }?.optBoolean("vision") ?: (inMods ?: strings(arch?.optJSONArray("input_modalities")))?.let { "image" in it }
                 val reasoning = caps?.takeIf { it.has("reasoning") }?.optBoolean("reasoning") ?: o.takeIf { it.has("reasoning") && it.opt("reasoning") is Boolean }?.optBoolean("reasoning")
+                    ?: o.takeIf { it.has("thinking") && it.opt("thinking") is Boolean }?.optBoolean("thinking")
                 val ctx = o.optInt("context_length", 0).takeIf { it > 0 }
                     ?: o.optJSONObject("context_window")?.optInt("tokens", 0)?.takeIf { it > 0 }
                     ?: o.optInt("context_window", 0).takeIf { it > 0 }
+                    ?: o.optInt("inputTokenLimit", 0).takeIf { it > 0 }
                     ?: live.maxOfOrNull { it.optInt("context_length", 0) }?.takeIf { it > 0 }
                     ?: catalog.firstOrNull { it.id.equals(id, true) }?.context
                 model(p, id, tools, vision, reasoning, ctx, anonymous, preferred = id.lowercase() in best, free = free)

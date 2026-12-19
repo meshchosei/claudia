@@ -138,7 +138,7 @@ fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () ->
             BauhausBar(bar) { title?.invoke() ?: Text("") }
             Box(Modifier.fillMaxWidth().height(1.dp).background(b.line.copy(alpha = 0.6f)))
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
-                text?.let { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalContentColor provides MaterialTheme.colorScheme.onSurface) { it() } }
+                text?.let { Box(Modifier.weight(1f, fill = false)) { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalContentColor provides MaterialTheme.colorScheme.onSurface) { it() } } }
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     dismissButton?.invoke()
                     confirmButton()

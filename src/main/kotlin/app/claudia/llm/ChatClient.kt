@@ -20,7 +20,12 @@ interface ChatBackend {
 }
 
 /** Fehler vom Modell-Server; [status] = HTTP-Status (429 = Rate-Limit), null = keine Verbindung o. Ä. */
-class LlmException(msg: String, val status: Int? = null) : Exception(msg)
+class LlmException(msg: String, val status: Int? = null, private val network: Boolean = false) : Exception(msg) {
+    /** Vorübergehend (lohnt einen Neuversuch): Netz-/Zeitfehler oder HTTP 429/500/502/503/504. */
+    val temporary: Boolean get() = if (status == null) network else status in TEMPORARY
+
+    private companion object { val TEMPORARY = setOf(429, 500, 502, 503, 504) }
+}
 
 /**
  * OpenAI-kompatibles `/chat/completions` mit Tool-Calling (Ollama `/v1`, LM Studio `/v1`, OpenRouter, Free-LLM-Anbieter).
@@ -60,7 +65,7 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
         }
         // abbrechbar: Abbrechen/Esc beendet die laufende Anfrage sofort (auch bei hängendem Anbieter, 502, Timeout)
         val r = http.postAbortable("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)
-            ?: throw LlmException("${model.provider.label} nicht erreichbar")
+            ?: throw LlmException("${model.provider.label} nicht erreichbar", network = true)
         if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
         return parseReply(r.body)
     }
