@@ -91,11 +91,11 @@ class Release0937Test {
     }
 
     @Test fun versionIs0937() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.6.0_amd64.deb"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_2.0.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Komplett-Backup
@@ -231,7 +231,7 @@ class Release0937Test {
     @Test fun closeDialogOffersFourChoicesInUi() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia(); val s = c.newTab(); c.renameTab(s.id, "meshchosei")
         startBusy(c, s)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_CLOSE + "meshchosei").performClick(); waitForIdle()
         onNodeWithContentDescription(CLOSE_DIALOG + "meshchosei").assertExists()
@@ -252,7 +252,7 @@ class Release0937Test {
         val c = claudia(); val s = c.newTab(); c.renameTab(s.id, "ROADKILL")
         val t = c.newTab(); c.renameTab(t.id, "ZephCore")
         startBusy(c, s); c.send("noch einer", session = t); waitFor("t arbeitet") { t.busy.value }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_CLOSE + "ROADKILL").performClick(); waitForIdle()
         onNodeWithContentDescription(CLOSE_STOP).performClick(); waitForIdle()
@@ -334,7 +334,7 @@ class Release0937Test {
         val b = c.newTab(); c.renameTab(b.id, "ZephCore"); c.closeTab(b.id)
         val w = c.newTab(); c.renameTab(w.id, "arbeiter"); startBusy(c, w)
         c.openSettings(Claudia.SettingsPage.AGENT_ROLES)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_ENTRY + "meshchosei: OPEN").assertExists()
         onNodeWithContentDescription(TAB_ENTRY + "ZephCore: CLOSED").assertExists()

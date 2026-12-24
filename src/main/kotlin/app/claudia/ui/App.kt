@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Alarm
@@ -95,6 +96,7 @@ import app.claudia.AppVersion
 import app.claudia.agent.Attachments
 import app.claudia.agent.Attachment
 import app.claudia.agent.HistoryEvent
+import app.claudia.agent.startNotes
 import app.claudia.llm.CatalogProvider
 import app.claudia.llm.ProviderData
 import app.claudia.llm.LlmModel
@@ -201,6 +203,10 @@ class TipPosition(private val above: Boolean, private val gap: Int, private val 
                                    popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
         val left = anchorBounds.left - gap - popupContentSize.width
         if (beside && left >= 0) return androidx.compose.ui.unit.IntOffset(left,
+            ((anchorBounds.top + anchorBounds.bottom - popupContentSize.height) / 2).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+        // Leiste am linken Fensterrand (eingeklappter Dateibaum): rechts daneben
+        val right = anchorBounds.right + gap
+        if (beside && right + popupContentSize.width <= windowSize.width) return androidx.compose.ui.unit.IntOffset(right,
             ((anchorBounds.top + anchorBounds.bottom - popupContentSize.height) / 2).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
         val over = anchorBounds.top - gap - popupContentSize.height
         val under = anchorBounds.bottom + gap
@@ -407,7 +413,7 @@ fun CopyContextMenu(onCopied: () -> Unit, extra: () -> List<androidx.compose.fou
 }
 
 @Composable
-fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: () -> File?,
+fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolder: FolderPicker,
                palette: Palette = Palette.BAUHAUS, onPalette: (Palette) -> Unit = {}) {
     val b = LocalBauhaus.current
     ProvideBackdrop(app) {
@@ -439,17 +445,26 @@ fun ClaudiaApp(app: Claudia, theme: String, onTheme: (String) -> Unit, pickFolde
     ConfirmDialog(app, mainTab)
     CloseBusyTabDialog(app)            // v0.9.37: × an einem arbeitenden Tab → 4-Wege-Schutzabfrage (TokenAndTabPanels.kt)
     TabPrefsDialog(app, pickFolder)    // v0.9.38: ⚙ an einem benannten Tab
+    // Tab mit ungespeicherten Änderungen im Code-Fenster schließen bzw. Programm beenden
+    CodeCloseDialog(app) { it.id == null || (it.tab != null && !app.isDetached(it.id)) }
     val starter by app.starterOffer.collectAsState()
     if (starter) StarterDialog(app)
     }
 }
 
-/** Hintergrundbild (`background.png`) für alles in [content] – im Hauptfenster wie in den Einzel-Fenstern. */
+/** Hintergrundbild samt Deckkraft, Ausrichtung und Größe für alles in [content]; [main] = Hauptfenster („Nur im Hauptfenster“). */
 @Composable
-internal fun ProvideBackdrop(app: Claudia, content: @Composable () -> Unit) {
-    val backdrop = remember(app) { loadBackdrop(app.config.dir) }
+internal fun ProvideBackdrop(app: Claudia, main: Boolean = true, content: @Composable () -> Unit) {
+    val source by app.backgroundImage.collectAsState()
+    val mainOnly by app.backgroundMainOnly.collectAsState()
+    val hidden = mainOnly && !main
+    val backdrop = remember(app, source, hidden) { if (hidden) null else loadBackdrop(app.config.dir, source) }
     val backdropOpacity = app.backgroundOpacity.collectAsState()
-    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalBackdropOpacity provides backdropOpacity, content = content)
+    val backdropPosition = app.backgroundPosition.collectAsState()
+    val backdropScale = app.backgroundScale.collectAsState()
+    val frame = remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
+    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalBackdropOpacity provides backdropOpacity,
+        LocalBackdropPosition provides backdropPosition, LocalBackdropScale provides backdropScale, LocalBackdropFrame provides frame, content = content)
 }
 
 /** Einstellungen, Hilfe, Klon-Admin und Editor – in dem Fenster, aus dem sie geöffnet wurden ([Claudia.overlayHost]). */
@@ -495,6 +510,7 @@ fun tabKey(app: Claudia, key: Key, ctrl: Boolean, alt: Boolean = false, shift: B
     if (!ctrl || alt || app.shortcutRecording) return false
     return when {
         key == Key.T && shift -> { app.newTabWithPrefs(); true }
+        key == Key.W && !shift && app.codeFocused && app.dockedCode() != null -> { app.dockedCode()?.let { app.requestCloseCodeWindow(it.tabId) }; true }
         key == Key.W && !shift -> app.sessions.value.size > 1 && app.requestCloseTab(app.activeTab.value.id)
         key == Key.Tab -> { app.cycleTab(if (shift) -1 else 1); true }
         key == Key.PageDown && !shift -> { app.cycleTab(1); true }
@@ -703,7 +719,7 @@ internal fun TabStatusMark(status: ChatSession.Status) {
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun TopBar(app: Claudia, pickFolder: () -> File?) {
+private fun TopBar(app: Claudia, pickFolder: FolderPicker) {
     val b = LocalBauhaus.current
     val scope = rememberCoroutineScope()
     val model by app.model.collectAsState()
@@ -1279,6 +1295,14 @@ fun modelInfoLine(m: LlmModel): String = listOf(tr(m.provider.label), when {
 
 private fun app_version() = app.claudia.AppVersion.NAME
 
+/** So weit sitzt der Startbildschirm über der Mitte (etwa zwei Zeilen) – unten bleibt mehr vom Hintergrundbild frei. */
+val START_LIFT = 40.dp
+
+/** Mittig, aber um [lift] Pixel nach oben gerückt; in niedrigen Kacheln nie über den oberen Rand hinaus. */
+internal fun raisedCenter(lift: Int) = Alignment { size, space, _ ->
+    androidx.compose.ui.unit.IntOffset((space.width - size.width) / 2, ((space.height - size.height) / 2 - lift).coerceAtLeast(0))
+}
+
 /** Kennung und Unterzeile des Banners im leeren Gespräch. */
 const val CHAT_BANNER = "CLAUDiA-Banner"
 const val CHAT_SUBLINE = "Persönliche KI-Coding- & System-Schwester – frag etwas zum Arbeitsordner (Strg+Enter sendet)."
@@ -1537,7 +1561,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
         val dark = b.paper.luminance() < 0.5f
         val barFill = if (tile == 0) Color.Transparent else androidx.compose.ui.graphics.lerp(surface, fg,
             if (dark) (if (highlight) 0.18f else 0.07f) else (if (highlight) 0.03f else 0.11f))
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(barFill).semantics { contentDescription = CARD_BAR + "GESPRÄCH" }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(if (tile == 0) Modifier.textPlate() else Modifier).background(barFill).semantics { contentDescription = CARD_BAR + "GESPRÄCH" }, verticalAlignment = Alignment.CenterVertically) {
           Box(Modifier.width(CARD_STRIPE).fillMaxHeight().background(if (tile == 0 || highlight) b.accent else b.line))
           Row(Modifier.weight(1f).padding(start = 6.dp, end = 6.dp, top = 0.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
             if (header != null) header() else ChatTabsInline(app, Modifier.weight(1f))
@@ -1551,6 +1575,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             val popped by app.detached.collectAsState()
             val tabTitle by tab.title.collectAsState()
             val open = every.filterNot { it.id in popped }
+            SmallIcon(Icons.Filled.Code, tr(CODE_OPEN), fg, id = CODE_OPEN_ID + tabTitle, delayMillis = WINDOW_TIP_DELAY) { app.openCodeWindow(tab.id) }
             if (detached) {
                 SmallIcon(Icons.Filled.Settings, tr(TAB_PREFS_TIP), fg, id = TAB_PREFS + tabTitle) { focusTab(); app.openTabPrefs(tab.id) }
                 SmallIcon(Icons.Filled.CloseFullscreen, tr(TAB_ATTACH), fg, id = TAB_ATTACH_ID + tabTitle, delayMillis = WINDOW_TIP_DELAY) { app.attachTab(tab.id) }
@@ -1585,15 +1610,20 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             } } }
             Box(Modifier.fillMaxSize().padding(bottom = INPUT_BASE_HEIGHT)) {
                 if (!started) {
-                    // Leeres Gespräch: CLAUDiA-Banner mittig, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(Banner.TEXT.trimEnd('\n'), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 15.sp,
-                                softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.semantics { contentDescription = CHAT_BANNER })
-                            Spacer(Modifier.height(14.dp))
+                    // Leeres Gespräch: CLAUDiA-Banner etwas über der Mitte, darunter kurze Unterzeile und Systemmeldungen (z. B. Arbeitsordner)
+                    Box(Modifier.fillMaxSize(), contentAlignment = raisedCenter(with(density) { START_LIFT.roundToPx() })) {
+                        Column(Modifier.padding(16.dp).textPlate().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            val bannerStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 15.sp)
+                            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                            val bannerWidth = remember(bannerStyle, density) { measurer.measure(Banner.TEXT.trimEnd('\n'), bannerStyle, softWrap = false).size.width }
+                            // neben dem angedockten Code ist das Gespräch schmal: lieber kein Banner als ein abgeschnittenes
+                            if (tile > 0 || bannerWidth <= with(density) { (this@BoxWithConstraints.maxWidth - 48.dp).toPx() }) {
+                                Text(Banner.TEXT.trimEnd('\n'), style = bannerStyle, softWrap = false, maxLines = 8, color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { contentDescription = CHAT_BANNER })
+                                Spacer(Modifier.height(14.dp))
+                            }
                             Text(tr(CHAT_SUBLINE), color = b.muted, fontSize = 13.sp)
-                            shown.takeLast(3).forEach { e ->
+                            startNotes(shown).forEach { e ->
                                 Spacer(Modifier.height(4.dp))
                                 Text(calmLine(e), color = if (e.kind == HistoryEvent.Kind.ERROR) b.red else b.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -1636,7 +1666,7 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = overlayMax).onSizeChanged { overlayPx = it.height }
                 .background(MaterialTheme.colorScheme.surface).backdrop().pointerInput(Unit) {}.semantics { contentDescription = INPUT_AREA }) {
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (dragOver) b.yellow else b.line))
-                Column(Modifier.fillMaxWidth().onSizeChanged { statusPx = it.height }
+                Column(Modifier.fillMaxWidth().onSizeChanged { statusPx = it.height }.textPlate()
                     .heightIn(max = (overlayMax - INPUT_BASE_HEIGHT - FIELD_HEIGHT).coerceAtLeast(0.dp)).verticalScroll(rememberScrollState())) {
                     if (dragOver) Text(tr(DROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
                     if (attached.isNotEmpty() || attachErrors.isNotEmpty()) AttachmentChips(attached, attachErrors, onRemove = { focusTab(); app.detach(it) })
@@ -1648,11 +1678,17 @@ internal fun ChatPane(app: Claudia, modifier: Modifier, tab: ChatSession = remem
                 }
                 var rowWidth by remember { mutableStateOf(0) }
                 val channelLabel = ChannelType.entries.firstOrNull { it.name == tab.channel && !it.receiveOnly }?.label
-                val narrow = tile > 0 && rowWidth > 0 && rowWidth < with(androidx.compose.ui.platform.LocalDensity.current) { NARROW_PANE.roundToPx() }
-                Row(Modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width }.padding(10.dp), verticalAlignment = Alignment.Bottom) {
+                val narrow = rowWidth > 0 && rowWidth < with(androidx.compose.ui.platform.LocalDensity.current) { NARROW_PANE.roundToPx() }
+                Row(Modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width }.textPlate().padding(10.dp), verticalAlignment = Alignment.Bottom) {
                     // Büroklammer: Dateien/Bilder anhängen
                     Box(Modifier.height(FIELD_HEIGHT), contentAlignment = Alignment.Center) {
-                        SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, size = 20.dp, above = true) { addFiles(FilePickers.attach()) }
+                        val picker = LocalFilePicker.current
+                        SmallIcon(Icons.Filled.AttachFile, tr(ATTACH_BUTTON), b.muted, size = 20.dp, above = true) {
+                            // das Auswahlfenster sperrt nichts: der Tab kann inzwischen geschlossen sein
+                            FilePickers.attach(picker) { files ->
+                                if (tab !in app.sessions.value) tr("Der zugehörige Tab ist geschlossen. Bitte abbrechen und neu wählen.") else { addFiles(files); null }
+                            }
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                     // Hinweistext selbst gezeichnet: der M3-Platzhalter wurde in diesem Layout nicht platziert (Größe 0, unsichtbar)
@@ -1751,12 +1787,15 @@ private fun ChatMessages(items: ChatItems, list: androidx.compose.foundation.Scr
                          reserve: androidx.compose.ui.unit.Dp = 0.dp) {
     SelectionContainer {
         Column(Modifier.fillMaxSize().verticalScroll(list).padding(start = 12.dp, top = 12.dp, bottom = 12.dp + reserve, end = 12.dp + CHAT_SCROLLBAR_WIDTH)
-            .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied, onRightClick, onEdit) } }
+            .semantics { contentDescription = CHAT_LIST }, verticalArrangement = Arrangement.spacedBy(MESSAGE_GAP)) {
+            val last = items.list.lastOrNull()?.seq
+            items.list.forEach { e -> androidx.compose.runtime.key(e.seq) { EventCard(e, onCopied, onRightClick, onEdit, gap = if (e.seq == last) 0.dp else MESSAGE_GAP) } }
         }
     }
 }
 const val CHAT_LIST = "Nachrichtenliste"
+/** Abstand zwischen zwei Nachrichten. */
+val MESSAGE_GAP = 8.dp
 const val EXPAND_OUTPUT = "Ausgabe aufklappen "
 const val CHAT_PANE = "Gespräch"
 const val ATTACH_BUTTON = "Dateien anhängen (Text, Code, Logs, Bilder)"
@@ -1846,12 +1885,13 @@ fun transcript(events: List<HistoryEvent>): String = events.joinToString("\n\n")
 }
 
 @Composable
-private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit, onEdit: ((HistoryEvent) -> Unit)? = null) {
+private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (HistoryEvent) -> Unit, onEdit: ((HistoryEvent) -> Unit)? = null,
+                      /** Abstand zur nächsten Nachricht (0 = letzte). */ gap: androidx.compose.ui.unit.Dp = 0.dp) {
     val b = LocalBauhaus.current
     // Systemmeldungen und Hinweise als ruhige, einzeilige Zeile statt als Karte
     if (e.kind == HistoryEvent.Kind.SYSTEM || e.kind == HistoryEvent.Kind.REVIEW) {
         Text("· " + SimpleDateFormat("HH:mm").format(Date(e.timeMs)) + "  " + calmLine(e),
-            fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
+            fontSize = 11.sp, color = b.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().textPlate(gap).padding(horizontal = 2.dp))
         return
     }
     val mine = rememberFlash()
@@ -1867,7 +1907,7 @@ private fun EventCard(e: HistoryEvent, onCopied: () -> Unit, onRightClick: (Hist
     val mono = e.kind == HistoryEvent.Kind.TOOL_CALL || e.kind == HistoryEvent.Kind.TOOL_RESULT
     var expanded by remember { mutableStateOf(false) }
     // Rechtsklick merkt sich diese Nachricht (ohne das Ereignis zu verbrauchen) → Menüeintrag „Nachricht kopieren“
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).pointerInput(e.seq) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).textPlate(gap).pointerInput(e.seq) {
         awaitPointerEventScope { while (true) { val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             if (ev.type == PointerEventType.Press && ev.buttons.isSecondaryPressed) onRightClick(e) } }
     }) {
@@ -1934,7 +1974,7 @@ private fun EditBanner(onCancel: () -> Unit) {
 // ------------------------------------------------------------------ Seitenleiste
 
 @Composable
-private fun SidePane(app: Claudia, pickFolder: () -> File?, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
+private fun SidePane(app: Claudia, pickFolder: FolderPicker, theme: String, onTheme: (String) -> Unit, palette: Palette, onPalette: (Palette) -> Unit,
                      modifier: Modifier) {
     val scroll = rememberScrollState()
     Column(modifier) {
@@ -2151,16 +2191,14 @@ private fun ReviewsCard(app: Claudia) {
 }
 
 @Composable
-internal fun WorkspaceCard(app: Claudia, pickFolder: () -> File?) {
+internal fun WorkspaceCard(app: Claudia, pickFolder: FolderPicker) {
     val ws by app.workspace.collectAsState()
     // nur der gewählte Arbeitsordner – keine Auflistung von Git-Repositories der Festplatte
     Card(WORKSPACE_CARD, LocalBauhaus.current.blue, initiallyOpen = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(ws.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f).semantics { contentDescription = WORKSPACE_PATH })
             Spacer(Modifier.width(6.dp))
-            SideIconButton(Icons.Filled.FolderOpen, withKeys(tr("Ordner wechseln …"), ShortcutOverview.OPEN_FOLDER), WORKSPACE_CHANGE) {
-                pickFolder()?.let { app.setWorkspace(it) }
-            }
+            SideIconButton(Icons.Filled.FolderOpen, withKeys(tr("Ordner wechseln …"), ShortcutOverview.OPEN_FOLDER), WORKSPACE_CHANGE) { changeWorkspace(app, pickFolder) }
         }
     }
 }

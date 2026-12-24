@@ -149,7 +149,7 @@ class AutoAllowTest {
         val cfg = Config(tmp.newFolder("cfg")); val home = tmp.newFolder("h")
         val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder("ws")) }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Sicherheit").performClick(); waitForIdle()

@@ -96,7 +96,7 @@ class CloneServiceTest {
         val c = withBuiltClone()
         val r = c.remotes.list.value.single(); val secret = c.secureClones.list.value.single().secret
         var clip: String? = null; Clip.sink = { clip = it; true }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         // Token kopieren in den aufgeklappten Details des Klons
         // Paket & Befehle stehen direkt unter der Klon-Zeile

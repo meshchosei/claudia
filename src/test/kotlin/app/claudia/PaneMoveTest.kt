@@ -117,7 +117,7 @@ class PaneMoveTest {
         val ids = listOf(first.id) + List(3) { c.newTab().id }
         c.selectTab(first.id)
         c.stage.setLayout(PaneLayout.GRID)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun order() = c.stage.assigned.value
         fun move(pane: Int) { onNodeWithContentDescription(PANE_MOVE_LEFT + pane).performClick(); waitForIdle() }
@@ -140,7 +140,7 @@ class PaneMoveTest {
     @Test fun tileMovesIntoAnEmptyPane() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PANE_NEW_TAB + 2).assertExists()
         onNodeWithContentDescription(PANE_MOVE_LEFT + 1).performClick(); waitForIdle()
@@ -151,7 +151,7 @@ class PaneMoveTest {
     @Test fun arrowSitsRightBeforeTheCloseButtonEvenInNarrowTiles() = runDesktopComposeUiTest(width = 1200, height = 800) {
         val c = claudia()
         c.newTab(); c.newTab()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PANE_MOVE_LEFT + 1).assertDoesNotExist()                 // Einzelansicht: kein Pfeil
         c.stage.setLayout(PaneLayout.THREE); waitForIdle()
@@ -169,7 +169,7 @@ class PaneMoveTest {
         val c = claudia()
         c.newTab(); c.setLanguage(lang)
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PANE_MOVE_LEFT + 2).performMouseInput { moveTo(center) }
         mainClock.advanceTimeBy(1000); waitForIdle()

@@ -15,9 +15,12 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.claudia.ui.Palette
-import app.claudia.i18n.tr
+import app.claudia.ui.FilePickerState
+import app.claudia.ui.FilePickerWindow
+import app.claudia.ui.FolderPicker
 import app.claudia.i18n.Lang
 import app.claudia.ui.ClaudiaApp
+import app.claudia.ui.CodeWindows
 import app.claudia.ui.DetachedWindows
 import app.claudia.ui.WindowFocusEffect
 import app.claudia.ui.HandoverDialog
@@ -27,7 +30,6 @@ import app.claudia.ui.WorkModeWindowEffect
 import app.claudia.ui.systemPrefersDark
 import java.awt.Dimension
 import java.io.File
-import javax.swing.JFileChooser
 
 /** Text für `--help`/`-h`/`--version` (null = keine dieser Optionen); im abgesicherten Klon nur die Versionsnummer. */
 fun cliText(args: Array<String>, lock: app.claudia.core.SecureLock = EmbeddedSecurity.lock): String? = when {
@@ -69,29 +71,27 @@ fun main(args: Array<String>) {
         }
         // Schließen der Mutter mit laufenden Schwestern → erst fragen (Übergabe oder ohne Mutter beenden)
         var askHandover by remember { mutableStateOf(false) }
-        // Ordnerwahl für Strg+O auf Fensterebene (wird gesetzt, sobald das Fenster steht)
-        var folderPicker by remember { mutableStateOf<(() -> java.io.File?)?>(null) }
+        // das eine Auswahlfenster für Dateien und Ordner, gemeinsam für alle Fenster
+        val files = remember { FilePickerState() }
+        val pickFolder: FolderPicker = { files.folder(app.workspace.value, it) }
         val quit = { app.shutdown(); exitApplication() }
         // Design gilt für Haupt- und Einzel-Fenster gemeinsam
         var theme by remember { mutableStateOf(app.config.theme) }
         val dark = when (theme) { "DARK" -> true; "LIGHT" -> false; else -> systemDark }
         var palette by remember { mutableStateOf(Palette.of(app.config.palette)) }
-        DetachedWindows(app, dark, palette)
+        DetachedWindows(app, dark, palette, files)
+        CodeWindows(app, dark, palette, files)
+        FilePickerWindow(files, dark, palette)
         val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))
         // v0.9.35: Multi-Tab-Arbeitsmodus maximiert das Fenster, beim Beenden zurück zur vorherigen Größe
         WorkModeWindowEffect(app.stage, windowState)
-        Window(onCloseRequest = { if (app.isMother && app.handoverCandidates().isNotEmpty()) askHandover = true else quit() }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
-            onPreviewKeyEvent = { handleShortcut(app, it, folderPicker) },
+        Window(onCloseRequest = { app.requestQuit { if (app.isMother && app.handoverCandidates().isNotEmpty()) askHandover = true else quit() } }, title = "CLAUDiA ${AppVersion.NAME}", icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(Signet.icon(256).toComposeImageBitmap()) },
+            onPreviewKeyEvent = { handleShortcut(app, it, pickFolder) },
             state = windowState) {
             window.minimumSize = Dimension(1000, 640)
             WindowFocusEffect(app, null, window)
-            ClaudiaTheme(dark, palette) {
+            ClaudiaTheme(dark, palette, files) {
                 if (askHandover) HandoverDialog(app, onExit = quit, onCancel = { askHandover = false })
-                val pickFolder: () -> java.io.File? = {
-                    val c = JFileChooser(app.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
-                    if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
-                }
-                folderPicker = pickFolder
                 ClaudiaApp(app, theme, onTheme = { theme = it; app.config.theme = it }, pickFolder = pickFolder,
                     palette = palette, onPalette = { palette = it; app.config.palette = it.name })
             }

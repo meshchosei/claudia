@@ -53,7 +53,7 @@ class DarkPixelTest {
         runBlocking { c.discoverModels(); c.mcp.refresh() }
         c.history.add(HistoryEvent.Kind.PROMPT, "Frage im Verlauf")
         c.history.add(HistoryEvent.Kind.ANSWER, "Antwort im Verlauf")
-        rule.setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        rule.setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
         rule.waitForIdle()
         val targets = listOf("CLAUDiA", "  v${AppVersion.NAME}", "Kein Modell gefunden – Ollama", "meshchosei", "Frage im Verlauf", "Antwort im Verlauf", "Aufgabe für CLAUDiA")
         val node = { t: String -> if (t == "CLAUDiA") rule.onNodeWithText(t, substring = false, useUnmergedTree = true) else rule.onNodeWithText(t, substring = true, useUnmergedTree = true) }

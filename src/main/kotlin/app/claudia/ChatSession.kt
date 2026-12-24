@@ -71,6 +71,8 @@ class ChatSession(val id: String, title: String, workspace: File, model: LlmMode
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     /** Erste Verlaufsnummer des aktuellen Gesprächs („Neu“ leert die Anzeige). */
     val chatFrom = MutableStateFlow(0L)
+    /** Dateien (volle Pfade), die das Modell dieses Tabs in der laufenden Sitzung erstellt oder geändert hat (Code-Fenster). */
+    val changedFiles = MutableStateFlow<Set<String>>(emptySet())
     /** Antwort ist fertig geworden, während der Tab nicht angezeigt wurde. */
     val unseen = MutableStateFlow(false)
     /** Noch nicht gesendeter Text im Eingabefeld (bleibt beim Tab-Wechsel erhalten). */

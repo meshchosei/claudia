@@ -107,7 +107,7 @@ class CustomEndpointEditTest {
         val c = claudia()
         c.addCustomEndpoint("Mein Server", "https://llm.example.org/v1", "", "modell-a")
         val slug = c.catalog.providers.value.single { it.source == CatalogProvider.SOURCE_USER }.slug
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
         // jede Online-Quelle hat Bearbeiten/Löschen – auch Standard-Anbieter wie Groq
@@ -204,7 +204,7 @@ class CustomEndpointEditTest {
     @Test fun listStaysAzWhenTogglingAndCancelOrEscDiscardsEdits() = runDesktopComposeUiTest(width = 1360, height = 1400) {
         val c = claudia()
         c.updateProviderEntry("groq", "Groq", "https://api.groq.com/openai/v1", "gsk_" + "z".repeat(40), "")   // Key ✓ – darf die Position nicht ändern
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
         fun order(): List<String> = onAllNodes(androidx.compose.ui.test.hasContentDescription(app.claudia.ui.PROVIDER_EXPAND, substring = true)).fetchSemanticsNodes()

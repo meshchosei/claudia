@@ -81,12 +81,12 @@ class Release0928Test {
     }
 
     @Test fun versionIs0928() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.6.0\""))
-        assertTrue(page.contains("claudia_1.6.0_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"2.0.0\""))
+        assertTrue(page.contains("claudia_2.0.0_amd64.deb"))
     }
 }

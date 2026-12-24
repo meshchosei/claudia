@@ -109,7 +109,7 @@ class EmailTlsTest {
     @Test fun switchInEmailCardSavesImmediately() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = Claudia(Config(tmp.newFolder()), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             autoFollowUp = false, gui = true).also { apps += it }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); c.focusChannel(ChannelType.EMAIL); waitForIdle()
         val switch = { onNodeWithContentDescription(channelField(ChannelType.EMAIL, "Abweichendes TLS-Zertifikat erlauben")) }
         switch().performScrollTo().assertIsNotSelected().performClick(); waitForIdle()

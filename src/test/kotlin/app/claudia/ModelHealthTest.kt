@@ -150,7 +150,7 @@ class ModelHealthTest {
         val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (field.get(c) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = listOf(a)
         c.selectModel(a)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Modelle & Katalog").performClick(); waitForIdle()

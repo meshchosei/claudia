@@ -87,7 +87,7 @@ class FinalTouchesTest {
         repeat(40) { c.history.add(HistoryEvent.Kind.ANSWER, "Antwort Nummer $it\nmit zweiter Zeile") }
         c.history.add(HistoryEvent.Kind.TOOL_RESULT, "x".repeat(900), tool = "run_shell")
         c.history.add(HistoryEvent.Kind.PROMPT, "Letzte Frage")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // nach dem Laden steht der Chat am Ende …
         fun range() = onNodeWithContentDescription(CHAT_LIST).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]

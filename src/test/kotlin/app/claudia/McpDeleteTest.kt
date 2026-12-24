@@ -79,7 +79,7 @@ class McpDeleteTest {
         val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder()) }
         runBlocking { c.mcp.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.MCP); waitForIdle()
         listOf("meshchosei", "meshchoseiandroid").forEach {
             onNodeWithContentDescription(MCP_EDIT + it).assertExists()

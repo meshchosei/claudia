@@ -50,7 +50,7 @@ class UiAndGateTest {
         c.history.add(HistoryEvent.Kind.ANSWER, "Ein Test.")
         c.addReview("Bitte Tests ergänzen.", "warning", "src/A.kt", 3)
         var dark = false
-        rule.setContent { ClaudiaTheme(dark) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, if (dark) "DARK" else "LIGHT", {}, { null }) } } }
+        rule.setContent { ClaudiaTheme(dark) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, if (dark) "DARK" else "LIGHT", {}, {}) } } }
         rule.onNodeWithText("Ein Test.").assertExists()
         rule.onNodeWithText("Bitte Tests ergänzen.").assertExists()
         rule.onNodeWithText("EXTERNE HINWEISE (1)").assertExists()
@@ -68,7 +68,7 @@ class UiAndGateTest {
         val c = claudia(object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray) = calls.removeFirst() })
         c.setAutoAllowHome(false)                                   // Dialog-Verhalten mit ausgeschalteter Automatik
         c.selectModel(LlmModel(Provider.OLLAMA, "qwen2.5-coder:7b"))
-        rule.setContent { ClaudiaTheme(false) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, "LIGHT", {}, { null }) } } }
+        rule.setContent { ClaudiaTheme(false) { Box(Modifier.size(1360.dp, 860.dp)) { ClaudiaApp(c, "LIGHT", {}, {}) } } }
         c.send("Leg neu.txt an")
         runBlocking { repeat(100) { if (c.pending.value == null) delay(20) } }
         rule.waitForIdle()

@@ -37,13 +37,13 @@ class Release0933Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0933() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.6.0\""))
-        assertTrue(page.contains("claudia_1.6.0_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"2.0.0\""))
+        assertTrue(page.contains("claudia_2.0.0_amd64.deb"))
     }
 
     /** Zwischen Blase und Element bleibt eine sichtbare Lücke. */
@@ -55,7 +55,7 @@ class Release0933Test {
         val c = claudia()
         var picked: Palette? = null
         val target = Palette.values().first { it != Palette.BAUHAUS }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }, palette = Palette.BAUHAUS, onPalette = { picked = it }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}, palette = Palette.BAUHAUS, onPalette = { picked = it }) } }
         waitForIdle()
         val bar = onNodeWithContentDescription("Palette ${target.label}")
         bar.performClick(); waitForIdle()

@@ -97,7 +97,7 @@ class UpdateAndPackagingTest {
         runBlocking { offline.checkForUpdate("0.2")!!.join() }
         assertNull(offline.update.value)
         val c = claudia(FakeHttp(mapOf(UpdateCheck.DEFAULT_URL to HttpResult(200, release("v0.3")))))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(UPDATE_HINT).assertDoesNotExist()
         runBlocking { c.checkForUpdate("0.2")!!.join() }
@@ -128,7 +128,7 @@ class UpdateAndPackagingTest {
     @Test fun longCommandNeverPushesAllowOutOfTheDialog() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia(FakeHttp())
         c.setAutoAllowHome(false)                                                // Freigabe „für diese Aufgabe“ möglich
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val long = "python3 tools/" + "sehr_langer_dateiname_".repeat(20) + ".py && cd build && " + "x".repeat(300)
         c.scope.launch { c.agent.execute("run_shell", JSONObject().put("command", long)) }

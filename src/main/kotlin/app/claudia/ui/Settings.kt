@@ -422,6 +422,7 @@ const val SETUP_PASSWORD = "Passwort für die Keys"
 @Composable
 internal fun SetupSection(app: Claudia) {
     val b = LocalBauhaus.current
+    val picker = LocalFilePicker.current
     var withKeys by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -448,24 +449,32 @@ internal fun SetupSection(app: Claudia) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (withKeys && password.length < 8) { msg = tr("Passwort mit mindestens 8 Zeichen nötig") to false }
-                else FilePickers.saveZip("claudia-setup-${java.time.LocalDate.now()}.zip")?.let { target ->
-                    msg = runCatching {
-                        val s = app.exportSetup(target, if (withKeys) SetupBackup.KeyMode.ENCRYPTED else SetupBackup.KeyMode.OMIT,
-                            password.toCharArray().takeIf { withKeys }, channels)
+                else {
+                    // geprüfte Angaben festhalten: das Auswahlfenster sperrt die Einstellungen nicht
+                    val keys = withKeys; val secret = password; val picked = channels
+                    FilePickers.saveZip(picker, "claudia-setup-${java.time.LocalDate.now()}.zip") { target ->
+                    val done = runCatching {
+                        val s = app.exportSetup(target, if (keys) SetupBackup.KeyMode.ENCRYPTED else SetupBackup.KeyMode.OMIT,
+                            secret.toCharArray().takeIf { keys }, picked)
                         tr("Exportiert nach {0}: {1} Einstellungen, {2} Keys, {3} Dateien.", target.path, s.settings, s.secrets, s.files.size) to true
                     }.getOrElse { tr("Export fehlgeschlagen: {0}", tr(it.message ?: "")) to false }
+                    msg = done
+                    done.first.takeIf { !done.second }
+                    }
                 }
             }, shape = Square, colors = ButtonDefaults.buttonColors(containerColor = b.accent, contentColor = onColor(b.accent)),
                 modifier = Modifier.semantics { contentDescription = SETUP_EXPORT }) { Text(tr(SETUP_EXPORT), fontSize = 12.sp) }
             OutlinedButton(onClick = {
-                FilePickers.openZip()?.let { zip ->
-                    msg = runCatching {
+                FilePickers.openZip(picker) { zip ->
+                    val done = runCatching {
                         val pw = password.toCharArray().takeIf { password.isNotEmpty() }
                         val locked = SetupBackup.needsPassword(zip) && pw == null
                         val s = app.importSetup(zip, pw)
                         tr("Importiert: {0} Einstellungen, {1} Keys, {2} Dateien.", s.settings, s.secrets, s.files.size) +
                             (if (locked) " " + tr("Keys übersprungen – Passwort eingeben und erneut importieren.") else "") to true
                     }.getOrElse { tr("Import fehlgeschlagen: {0}", tr(it.message ?: "")) to false }
+                    msg = done
+                    done.first.takeIf { !done.second }
                 }
             }, shape = Square, modifier = Modifier.semantics { contentDescription = SETUP_IMPORT }) { Text(tr(SETUP_IMPORT), fontSize = 12.sp) }
         }

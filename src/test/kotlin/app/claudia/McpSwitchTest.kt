@@ -120,7 +120,7 @@ class McpSwitchTest {
         val c = app(Config(tmp.newFolder()))
         c.startServer()
         runBlocking { c.mcp.removeServer("meshchosei") }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         fun shown(expected: Boolean) {
             waitForIdle()
@@ -144,7 +144,7 @@ class McpSwitchTest {
         val cfg = Config(tmp.newFolder())
         cfg.mcpServerEnabled = false
         val c = app(cfg)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         waitForIdle()
         assertTrue(c.mcp.servers.value.isEmpty()) // noch ungeprüft, nur die Vorlage steht in der Konfiguration
@@ -157,7 +157,7 @@ class McpSwitchTest {
         val c = app(cfg)
         c.startServer()
         runBlocking { c.mcp.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(SettingsPage.MCP); waitForIdle()
         onNodeWithContentDescription(MCP_SERVER_TOGGLE).performScrollTo().performClick(); waitForIdle()

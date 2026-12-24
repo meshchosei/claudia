@@ -232,7 +232,7 @@ class CloneDiagnosisTest {
         val ctrl = mother()
         ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, clone.config.mcpToken, "klon-ntfy"))
         runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         fun shown(block: () -> Unit) = runCatching { block(); true }.getOrDefault(false)
 

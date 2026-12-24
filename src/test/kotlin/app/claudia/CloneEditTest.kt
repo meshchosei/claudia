@@ -122,7 +122,7 @@ class CloneEditTest {
     @Test fun editIconReopensTheFormPrefilledAndBuildsAgain() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = mother(); val runner = Recorder(); c.cloneRunner = runner
         runBlocking { build(c, "ui-klon", CloneHandover(setOf(ChannelType.NTFY), overrides = mapOf(ChannelType.NTFY to ntfy)))!!.join() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(CLONE_EDIT_BUILD + ": claudia-clone-ui-klon").performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(CLONE_EDIT_TITLE).assertExists()

@@ -305,7 +305,7 @@ class AdminEndpointsTest {
         ctrl.secureClones.add(SecureClone("x", secret, 0, "amd64", clone.server.actualPort))
         ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, secret, "claudia-clone-x (SSH-Tunnel)"))
         runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         // Tab 2: Dienste mit Status, Stopp erst nach Bestätigung
         onNodeWithContentDescription(ADMIN_TAB + "Dienste & Prozesse").performClick()

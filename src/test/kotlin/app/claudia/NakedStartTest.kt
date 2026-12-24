@@ -100,7 +100,7 @@ class NakedStartTest {
     @Test fun settingsSwitchAndStarterButtonTurnOnFreeSources() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val cfg = Config(tmp.newFolder()); acceptFirstStart(cfg)
         val c = claudia(cfg); runBlocking { c.discoverModels() }; c.checkStarter()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(STARTER_DIALOG).assertExists()
         onNodeWithContentDescription(STARTER_APPLY).performClick()

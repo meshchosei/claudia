@@ -184,7 +184,7 @@ class LanHeadlessTest {
         val cfg = Config(tmp.newFolder()); cfg[StarterPack.OFFERED_KEY] = "true"
         val c = Claudia(cfg, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }).also { apps += it }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
         onNodeWithContentDescription(STARTER_DIALOG).assertDoesNotExist()
         onNodeWithContentDescription("⚙ Einrichten – Starter-Setup …").performScrollTo().performClick(); waitForIdle()

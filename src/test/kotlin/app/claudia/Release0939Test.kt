@@ -88,15 +88,15 @@ class Release0939Test {
     }
 
     @Test fun versionIs0939() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
     }
 
     private fun narrowTiles(layout: PaneLayout, width: Int) = runDesktopComposeUiTest(width = width, height = 800) {
         val c = claudia()
         repeat(layout.panes - 1) { c.newTab() }
         c.stage.setLayout(layout)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val inputs = onAllNodesWithContentDescription(CHAT_INPUT).fetchSemanticsNodes().map { it.boundsInRoot }
         val hints = onAllNodesWithText(INPUT_HINT_SHORT, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
@@ -116,7 +116,7 @@ class Release0939Test {
 
     @Test fun wideSingleViewKeepsLongHintAndTextButton() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         assertEquals(1, onAllNodesWithText(INPUT_HINT, useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithContentDescription(SEND_ICON).fetchSemanticsNodes().size)
@@ -128,7 +128,7 @@ class Release0939Test {
         c.renameTab(named.id, "ZephCore")
         c.closeTab(named.id)
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         assertEquals(1, onAllNodesWithContentDescription(CHAT_INPUT).fetchSemanticsNodes().size)
         onNodeWithContentDescription(PANE_NEW_TAB + 2).assertExists()
@@ -145,7 +145,7 @@ class Release0939Test {
         c.renameTab(s.id, "ZephCore")
         val key = s.model.value!!.key
         c.openTabPrefs(s.id)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PREFS_MODEL_STATUS).assertTextContains("llama3", substring = true)
         onNodeWithContentDescription(PREFS_MODEL_STATUS).assertTextContains("Globaler Standard", substring = true)
@@ -164,7 +164,7 @@ class Release0939Test {
         val a = c.newTab(); c.renameTab(a.id, "meshchosei")
         c.newTab()
         c.openSettings(Claudia.SettingsPage.AGENT_ROLES)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         assertEquals(0, onAllNodesWithText("Wechseln").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithText("Umbenennen").fetchSemanticsNodes().size)
@@ -179,7 +179,7 @@ class Release0939Test {
         val c = claudia()
         c.newTab()
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(dark) { ClaudiaApp(c, if (dark) "DARK" else "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(dark) { ClaudiaApp(c, if (dark) "DARK" else "LIGHT", {}, {}) } }
         waitForIdle()
         val bars = onAllNodesWithContentDescription(CARD_BAR + "GESPRÄCH").fetchSemanticsNodes().map { it.boundsInRoot }
         val px = onRoot().captureToImage().toPixelMap()
@@ -211,7 +211,7 @@ class Release0939Test {
         assertEquals(before.stage.focus, after.stage.focus)
         assertEquals(before.activeTab.value.id, after.activeTab.value.id)
         runDesktopComposeUiTest(width = 1600, height = 900) {
-            setContent { ClaudiaTheme(false) { ClaudiaApp(after, "LIGHT", {}, { null }) } }
+            setContent { ClaudiaTheme(false) { ClaudiaApp(after, "LIGHT", {}, {}) } }
             waitForIdle()
             val layout = after.stage.layout.value
             onNodeWithContentDescription(STAGE + layout.label).assertExists()
@@ -282,7 +282,7 @@ class Release0939Test {
     @Test fun sidebarToggleInTheWindowIsSavedAtOnce() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val dir = tmp.newFolder()
         val c = claudia(dir)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(SIDE_TOGGLE).performClick(); waitForIdle()
         assertEquals(false, stored(dir).getBoolean("side_open"))
@@ -294,7 +294,7 @@ class Release0939Test {
         val c = claudia()
         val s = c.newTab(); c.renameTab(s.id, "ZephCore")
         c.stage.setLayout(layout)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val tip = tabTokenTip("ZephCore", s.tokens.value, s.tokenLimit.value)
         fun tips() = onAllNodesWithText(tip, useUnmergedTree = true).fetchSemanticsNodes().size
@@ -323,7 +323,7 @@ class Release0939Test {
     @Test fun collapsedSidebarHasNoCloneOrSettingsIcon() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.stage.toggleSide()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val rail = onNodeWithContentDescription(SIDE_RAIL).fetchSemanticsNode().boundsInRoot
         val buttons = onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
@@ -348,7 +348,7 @@ class Release0939Test {
 
     @Test fun aboutDialogShowsCopyleft() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
         onNodeWithText("Copyleft 🄯 2026 AHGH").assertExists()

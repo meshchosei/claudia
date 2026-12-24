@@ -65,7 +65,7 @@ class TooltipClickThroughTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun bubblesNeverCoverTheirButton() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val cases = listOf(
             "Senden" to (onNode(hasText("Senden") and hasClickAction()) to hasText(NEWLINE_TIP, substring = true)),

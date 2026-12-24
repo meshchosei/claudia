@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 1.6.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 2.0.0 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP.
 
 Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App eingebaut:
@@ -65,7 +65,7 @@ exit
 
 ### Der allererste Start
 
-Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v1.6.0`, Banner, Disclaimer). CLAUDiA kann
+Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v2.0.0`, Banner, Disclaimer). CLAUDiA kann
 Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden. Also:
 
 - **Backups** anlegen.
@@ -136,9 +136,13 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 1.6.0`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 2.0.0`.
 
 ## 4. Die Oberfläche
+
+![CLAUDiA 2.0.0: Startbildschirm mit Hintergrundmotiv, Tarantel und rotem Pfeil](docs/screenshot2.png)
+
+![CLAUDiA 2.0.0: Chat und Code-Inspektor mit Dateibaum und Editor nebeneinander](docs/screenshot1.png)
 
 ### Kopfzeile
 
@@ -190,6 +194,54 @@ bleibt immer im Hauptfenster.
   Hauptfensters gelten für das zuletzt benutzte Fenster.
 - Ausgelöste Fenster öffnen sich nach einem Neustart wieder.
 
+**Code-Fenster:** Das Symbol **„Code prüfen“** im Kopf des Gesprächs (auch im Einzel-Fenster) öffnet den Code-Inspektor
+dieses Tabs. Er gehört fest zu diesem Tab und seinem Arbeitsordner: Andere Tabs sehen und steuern ihn nicht.
+
+- **Im Hauptfenster:** In der Einzelansicht steht er rechts neben dem Gespräch (1/3 Gespräch, 2/3 Code). Wechselst du den
+  Tab, wechselt er mit. **×** oder `Strg+W` (mit dem Cursor im Code) schließt ihn.
+- **Herauslösen:** Das Fenster-Symbol in seinem Kopf macht daraus ein eigenes Fenster, z. B. für den zweiten Monitor. Dort
+  holt **Code zurück ins Hauptfenster** ihn wieder zurück. Ungespeicherte Änderungen bleiben dabei erhalten.
+- **Bei mehreren Kacheln** und bei herausgelösten Tabs öffnet er sich gleich als eigenes Fenster; das Zurückholen ist dann
+  gedimmt und nennt den Grund. War er angedockt, kehrt er mit der Einzelansicht an seinen Platz zurück.
+- **Breite ändern:** Die Linie zwischen Gespräch und Code lässt sich mit der Maus ziehen (Gespräch 20 bis 70 %), ebenso die
+  Linie zwischen Dateibaum und Editor (Baum ab 140 dp bis zur halben Breite). Ein Doppelklick auf die Linie stellt die
+  Standardbreite wieder her. Mit Tastatur-Fokus gehen auch `←`, `→` und `Pos1` (Standard). Die Breiten bleiben gespeichert.
+- **Dateibaum einklappen:** Das Leisten-Symbol im Kopf des Baums lässt nur einen schmalen Streifen stehen, mit Aufklappen, Auge
+  (Build- und Cache-Ordner) und Aktualisieren. Ein blauer Punkt am Aktualisieren-Symbol heißt: Das Modell dieses Tabs hat seit
+  dem Einklappen Dateien angelegt oder geändert. Der Zustand gilt für alle Tabs und bleibt gespeichert.
+
+- **Links der Dateibaum** mit der letzten Änderungszeit. Er aktualisiert sich jede Sekunde selbst. Blau gekennzeichnet ist,
+  was das Modell dieses Tabs in der laufenden Sitzung angelegt oder geändert hat. Das Auge blendet Build- und
+  Cache-Ordner (`build`, `node_modules`, `.git` …) ein.
+- **Rechts der Editor** mit Zeilennummern und Farben für Kotlin, Java, Python, XML, JSON, Shell, HTML/CSS/JS und Markdown.
+  Er öffnet Textdateien in UTF-8 bis 1 MB und 10.000 Zeilen.
+- **Folge der KI** (oben, ab Werk an): Sobald das Modell dieses Tabs eine Datei anlegt oder ändert, wählt das Fenster sie aus
+  und zeigt den Text schon beim Schreiben als Live-Vorschau. Danach steht dort die gespeicherte Datei an der zuletzt
+  geänderten Zeile; neue Zeilen haben einen blauen Randstreifen, bis sich der Text wieder ändert. Die Statusleiste unten
+  zeigt „KI schreibt: …“. Hast du ungespeicherte Änderungen, pausiert das Umschalten bis zum Speichern oder Verwerfen
+  (Quadrat gelb). Wählst du selbst eine andere Datei, bleibt sie bis zum nächsten Aufruf des Modells stehen.
+  Während ein CLI-Programm (z. B. `claude`) oder ein Shell-Befehl läuft, prüft das Fenster den Arbeitsordner etwa viermal je
+  Sekunde und zeigt Änderungen sofort; du kannst es auch mitten im Lauf öffnen. In sehr großen Ordnern (über 20.000 Dateien)
+  werden nur gemeldete und offene Dateien beobachtet. Arbeitet ein zweiter Tab im selben Ordner, erscheinen nur die gemeldeten
+  Datei-Aufrufe, weil sonst unklar wäre, wer geschrieben hat. Dateien außerhalb des Arbeitsordners nennt nur die Statusleiste.
+- **Speichern** und **Verwerfen** gelten für die angezeigte Datei. Ein `*` am Namen heißt: noch nicht gespeichert.
+- **Änderung prüfen** wird aktiv, sobald du etwas geändert oder markiert hast. CLAUDiA speichert die Datei und schickt dem
+  Modell dieses Tabs Pfad, Diff bzw. markierte Stelle und den Auftrag, Syntax, Logik, Nebenwirkungen und ungewollte
+  Datenzugriffe zu prüfen. Arbeitet der Tab gerade, kommt die Anfrage in seine Warteschlange.
+- **Außerhalb geändert:** Ändert das Modell oder ein anderes Programm eine Datei, die du gerade bearbeitest, bleibt dein Text
+  stehen und ein Hinweis fragt, welcher Stand gelten soll.
+- **Zugangsdaten:** Sieht der Dateiname danach aus (z. B. `.env`), fragt CLAUDiA vor dem Senden an das Modell nach.
+- **Schließen:** Der Code-Inspektor schließt mit seinem Tab. Gibt es ungespeicherte Änderungen, fragt CLAUDiA vorher nach.
+
+Der Prüfauftrag bittet das Modell, nichts eigenmächtig zu überschreiben. Das ist eine Anweisung, keine Sperre: Was das Modell
+ändern darf, regeln weiterhin die Freigaben (Kapitel 13). Nutzen mehrere Tabs denselben Ordner und arbeiten gleichzeitig,
+kennzeichnet der Baum Änderungen über die Shell nicht, weil sie sich keinem Tab sicher zuordnen lassen.
+
+**Live-Vorschau je Modell:** Ist das Code-Fenster offen, fordert CLAUDiA die Antworten als Datenstrom an. Server, die das nicht
+können, antworten wie bisher; die Vorschau erscheint dann erst, wenn der Aufruf vollständig ist. Bei der Claude CLI ergänzt
+CLAUDiA dafür `--include-partial-messages` (nur mit eingeschaltetem Live-Fortschritt). Bei anderen CLI-Programmen und bei
+Shell-Befehlen springt das Fenster erst nach deren Ende zur zuletzt geänderten Datei.
+
 Das kleine **Quadrat** im Tab zeigt den Stand:
 
 | Quadrat | Bedeutung |
@@ -214,6 +266,7 @@ Headless-Instanzen und abgesicherte Klone haben genau ein Gespräch und speicher
 
 **Seitenleiste:** Die Karte **ARBEITSORDNER** zeigt nur den gewählten Arbeitsordner mit dem Ordner-Symbol („Ordner
 wechseln …“). Fremde Git-Repositories der Festplatte werden nicht aufgelistet.
+Eingeklappt öffnet das Ordner-Symbol der schmalen Leiste direkt dieselbe Ordnerauswahl.
 
 Die Aktionen der Karten sind kleine Symbol-Knöpfe in der jeweiligen Zeile (Ordner, Sprechblase = Kanal-Chat, Zahnrad =
 Kanäle bzw. MCP, Knoten = Klone); was sie tun, steht im Tooltip. Nur diese Symbole sind klickbar – ein Klick auf Pfad,
@@ -236,6 +289,21 @@ Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen stehen chronologisch; Text ist markierbar. Es
 gibt Knöpfe zum Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“). „Verlauf löschen“ startet eine
 neue Sitzung, die alte wandert ins Sitzungsarchiv.
+
+### Neu in 2.0.0 – Code-Fenster
+
+- **Code-Fenster je Tab:** Symbol „Code prüfen“; fest an Tab und Arbeitsordner gebunden (siehe „Code-Fenster“). Es steht neben
+  dem Gespräch oder als eigenes Fenster.
+- **Dateibaum:** mit Änderungszeit, selbst aktualisierend, Änderungen des Modells blau gekennzeichnet; einklappbar.
+- **Nach dem Neustart:** geöffnete Code-Inspektoren sind wieder da, angedockt oder als eigenes Fenster wie zuvor.
+- **Ruhiger Start:** gleiche Statusmeldungen nur einmal; Katalog-Meldung nur bei geänderten Daten.
+- **Trennlinien:** Breite von Gespräch, Dateibaum und Editor mit der Maus ziehen.
+- **Folge der KI:** zeigt live, welche Datei das Modell gerade schreibt; pausiert bei eigenen ungespeicherten Änderungen.
+- **Editor:** Zeilennummern, Farben je Sprache, Speichern und Verwerfen.
+- **Änderung prüfen:** eigene Änderung mit einem Klick vom Modell desselben Tabs prüfen lassen.
+- **Hintergrundbild:** eigenes Bild wählen, Größe regeln, an neun Positionen ausrichten, nur im Hauptfenster zeigen oder
+  abschalten; Texte bleiben lesbar.
+- **Datei- und Ordnerauswahl:** ein eigenes Fenster für alle Pfade, das nichts blockiert (siehe „Datei- und Ordnerauswahl“ in Abschnitt 5).
 
 ### Neu in 1.6.0 – Eigene Fenster, Tab-Einstellungen, Hintergrundbild
 
@@ -610,8 +678,8 @@ Beispiele sind *„2 Tabs nebeneinander (Strg+Umschalt+2)“*, *„Seitenleiste 
 folgen der eigenen Belegung.
 
 Die **vollständige Liste** steht unter **Einstellungen → Oberfläche & Darstellung → Alle Tastenkürzel**. Sie ist
-gegliedert nach *Belegbar*, *Fenster & Ansicht*, *Chat-Tabs*, *Eingabe & Senden*, *Gesprächsverlauf*, *Modell-Auswahl*
-und *Editor & Formulare*. Dieselbe Liste zeigt die Hilfe (`F1`) im Abschnitt „Tastenkürzel“.
+gegliedert nach *Belegbar*, *Fenster & Ansicht*, *Chat-Tabs*, *Eingabe & Senden*, *Gesprächsverlauf*, *Modell-Auswahl*,
+*Editor & Formulare* und *Code-Fenster*. Dieselbe Liste zeigt die Hilfe (`F1`) im Abschnitt „Tastenkürzel“.
 
 ### Belegbare Kürzel
 
@@ -715,6 +783,44 @@ zurückgerissen. Sobald die Ansicht wieder ganz unten steht (Maus, `Bild↓`, `E
 | `Esc` | Editor, Formular oder Overlay schließen |
 | `Enter` | einzeilige Felder (Modell-ID, Warnlimit …): übernehmen |
 
+**Code-Fenster**
+
+| Taste | Wirkung |
+|---|---|
+| `Strg+Enter` | Änderung oder Markierung vom Modell prüfen lassen |
+| `Strg+S` | Datei speichern |
+| `Strg+W` | Code-Fenster schließen |
+| `←` / `→`, `Pos1` | Trennlinie mit Fokus: verschieben, Standardbreite |
+
+**Datei- und Ordnerauswahl** (geöffnet)
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `Bild↑` / `Bild↓`, `Pos1` / `Ende` | Eintrag markieren (mit `Umschalt` mehrere Dateien beim Anhängen) |
+| `Enter` | Ordner öffnen bzw. Datei übernehmen; im Pfadfeld: dorthin wechseln |
+| `Rücktaste` | übergeordneter Ordner |
+| `Strg+Enter` | Auswahl übernehmen |
+| `Esc` | zuerst die Zeile „Neuer Ordner“, dann das Fenster schließen |
+
+### Datei- und Ordnerauswahl
+
+Arbeitsordner, Anhänge, Hintergrundbild und Setup-Archive wählst du überall im selben Fenster:
+
+- **Eigenes Fenster:** frei verschiebbar und in der Größe änderbar. Hauptfenster, Einzel-Fenster, Code-Fenster und laufende
+  Aufträge arbeiten währenddessen normal weiter. Es gibt immer nur eines: Ein neuer Aufruf zeigt darin die neue Auswahl.
+- **Zugehörigkeit:** Die Wahl gilt dem Tab, aus dem das Fenster geöffnet wurde, auch wenn inzwischen ein anderer angezeigt
+  wird. Arbeitet dieser Tab gerade, lässt sich sein Arbeitsordner erst danach ändern; das Fenster nennt den Grund.
+- **Tastatur:** Die Liste hat sofort den Fokus.
+- **Pfadfeld:** oben, direkt beschreibbar, auch mit `~` oder relativ zum gezeigten Ordner. Der Pfeil daneben führt eine Ebene
+  nach oben.
+- **Schnellzugriff:** links Home, `gitprojekte` (falls vorhanden), Schreibtisch, Dokumente und Downloads.
+- **Liste:** Ordner zuerst, dann Dateien mit Größe und Änderungszeit. Ein Klick markiert, ein Doppelklick öffnet. Beim Anhängen
+  wählen `Strg` und `Umschalt` mehrere Dateien.
+- **Ordner wählen:** Ohne Markierung gilt der gezeigte Ordner. **Neuer Ordner** legt einen Unterordner an und markiert ihn.
+- **Filter:** Je nach Zweck erscheinen nur passende Dateien (z. B. `.zip`); **Alle Dateien** hebt das auf. **Versteckte zeigen**
+  blendet Namen mit Punkt am Anfang ein.
+- **Speichern:** Eine fehlende Endung wird ergänzt. Vor dem Ersetzen einer vorhandenen Datei fragt CLAUDiA nach.
+
 ### Maus im Gespräch und in den Modell-Menüs
 
 **Gespräch:**
@@ -731,13 +837,26 @@ zurückgerissen. Sobald die Ansicht wieder ganz unten steht (Maus, `Bild↓`, `E
 Höhe mit Scrollbalken. Am unteren Rand liegt ein 40-dp-Suchfeld **„Modell oder Anbieter suchen …“** (mehrere Wörter =
 alle müssen passen, `×` leert).
 
-**Hintergrundbild:** CLAUDiA bringt ein Hintergrundbild mit. Es erscheint hinter Arbeitsfläche und Gespräch, unten links
-am Fenster angeheftet und ohne Skalierung: ein Bildpunkt entspricht einem Bildschirmpunkt, kleinere Fenster schneiden das
-Bild an. Die Grundfarbe bleibt darunter. Ein eigenes Bild ersetzt das mitgelieferte, wenn es als `background.png` im
-Konfigurationsordner (`~/.config/claudia/`) liegt. Eine neue oder ausgetauschte Datei gilt nach einem Neustart.
+**Hintergrundbild:** CLAUDiA bringt ein Hintergrundbild mit. Es erscheint hinter Arbeitsfläche und Gespräch
+und wächst und schrumpft mit der Fenstergröße. Die Grundfarbe bleibt darunter. Alle Einstellungen stehen unter **Einstellungen → Oberfläche & Darstellung → Hintergrundbild**, wirken sofort
+in allen Fenstern und bleiben gespeichert:
 
-Die Deckkraft ist auf 70 % voreingestellt. Sie lässt sich unter **Einstellungen → Oberfläche & Darstellung →
-Hintergrundbild** von 10 % bis 100 % in 5-%-Schritten regeln; sie wirkt sofort und bleibt gespeichert.
+- **Bild wählen …:** eigenes PNG, WebP oder JPG (höchstens 40 Megapixel). CLAUDiA merkt sich den Pfad und kopiert das Bild
+  nicht. Fehlt die Datei später, erscheint das Standardbild und die Einstellungen nennen den Grund.
+- **Standard (Tarantel):** zurück zum mitgelieferten Bild. Die übrigen Einstellungen bleiben.
+- **Aus:** kein Hintergrundbild.
+- **Ausrichtung:** neun Kästchen für Oben/Mitte/Unten × Links/Mitte/Rechts, Standard ist Unten-Links. Bezug ist der
+  Chat-Bereich zwischen Kopfzeile, Seitenleiste bzw. angedocktem Code und Fensterrand, bei Einzel-Fenstern das ganze Fenster.
+- **Bildgröße:** 25 % bis 150 % in 5-%-Schritten, voreingestellt 100 %. Bei 100 % hat das Bild in einem Fenster von
+  1920 × 1080 seine Originalgröße; in anderen Fenstern ändert es sich im gleichen Verhältnis.
+- **Deckkraft:** 10 % bis 100 % in 5-%-Schritten, voreingestellt 70 %.
+- **Nur im Hauptfenster:** Einzel-Fenster zeigen dann nur die Grundfarbe. Hinter Code steht nie ein Bild.
+
+Hinter Texten dämpft eine Fläche in der Grundfarbe das Bild so weit, dass der Kontrast mindestens 4,5 : 1 beträgt – im
+Hell- und Dunkelmodus und bei jedem Bild. Ein PNG mit transparentem Hintergrund passt sich beiden Modi an.
+
+Solange nichts gewählt ist, ersetzt eine Datei `background.png` im Konfigurationsordner (`~/.config/claudia/`) das
+mitgelieferte Bild (gilt nach einem Neustart).
 
 ## 6. Zeitplan (Automationen)
 
@@ -1519,7 +1638,7 @@ nötig). arm64-Klone nutzen das Java des Servers.
 
 - **Zugang:** MCP nur mit dem eincompilierten Schlüssel (sonst 401).
 - **Netz:** keine LAN-Discovery, nur `127.0.0.1` (außer `--bind-all`).
-- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 1.6.0`.
+- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 2.0.0`.
 - **Ablauf:** Danach antwortet er mit `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64), `start.sh`,
@@ -1633,14 +1752,14 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_1.6.0_amd64.deb` bzw. `claudia-headless_1.6.0_amd64.tar.gz`.
+`claudia-headless_2.0.0_amd64.deb` bzw. `claudia-headless_2.0.0_amd64.tar.gz`.
 
 Es bringt eine eigene Java-Laufzeit, den Befehl `claudia-headless` und den systemd-Dienst `claudia-headless.service` mit
 (installiert, nicht gestartet). Optionen stehen in `/etc/default/claudia-headless`, beim `.tar.gz` über
 `sudo ./install-service.sh [--no-auth] [--port n]`.
 
 ```bash
-sudo dpkg -i claudia-headless_1.6.0_amd64.deb
+sudo dpkg -i claudia-headless_2.0.0_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -1685,17 +1804,17 @@ Die Karte *Einstellungen → 3 Klone → CLAUDiA-KLONE* hat drei Blöcke:
 
 - **Inhalt:** `.zip` mit `config.properties`, `catalog_sources.txt`, `cli_backends.txt` und globalem `memory.md`.
 - **Keys:** bleiben draußen – oder wandern mit „Keys verschlüsselt mitnehmen“ (AES-256-GCM, Passwort ≥ 8 Zeichen).
-- **Lokal bleiben:** eigenes MCP-Token und Arbeitsordner.
+- **Lokal bleiben:** eigenes MCP-Token, Arbeitsordner und Pfad des Hintergrundbilds.
 
 **Über** (Knopf oben rechts):
 
-- `v1.6.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
+- `v2.0.0 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
 - Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“** (zeigt `THIRD-PARTY-LICENSES.md`)
 - Repository https://github.com/meshchosei/claudia
 
 Unten stehen drei gleich breite Knöpfe in einer Reihe:
 
-- **Updates:** Meldung „CLAUDiA v1.6.0 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
+- **Updates:** Meldung „CLAUDiA v2.0.0 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
 - **Disclaimer**
 - **Schließen**
 
@@ -1776,7 +1895,7 @@ sofort übersprungen (nach einer Key-Änderung wieder zugelassen).
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_1.6.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_2.0.0_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

@@ -76,7 +76,7 @@ class LanConnectTest {
             discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder()) }
         val pkt = LanPacket.encode(LanAnnounce("calt0001", "bunker", port, null, "ready", System.currentTimeMillis(), role = "clone"), null)
         assertTrue(mother.lan.receive(pkt, pkt.size, InetAddress.getLoopbackAddress()))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, {}) } }
         mother.openSettings(SettingsPage.CLONES); waitForIdle()
         waitUntil(5_000) { onAllNodes(androidx.compose.ui.test.hasContentDescription(LAN_PAIR_TOKEN + "calt0001")).fetchSemanticsNodes().isEmpty() }
         onNodeWithText("Dieser Klon verlangt einen Token", useUnmergedTree = true).assertDoesNotExist()
@@ -110,7 +110,7 @@ class LanConnectTest {
         val pkt = LanPacket.encode(LanAnnounce("cbunker1", "bunker", port, "qwen", "ready", System.currentTimeMillis(), role = "clone", noAuth = true), null)
         assertTrue(mother.lan.receive(pkt, pkt.size, InetAddress.getLoopbackAddress()))
 
-        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, {}) } }
         mother.openSettings(SettingsPage.CLONES); waitForIdle()
         // drei Blöcke in der Reihenfolge Mutter → LAN → Klone
         val tops = listOf(CLONE_BLOCK_SELF, CLONE_BLOCK_LAN, CLONE_BLOCK_CLONES).map { onNodeWithContentDescription(it, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y }

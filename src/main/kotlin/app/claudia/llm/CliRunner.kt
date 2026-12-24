@@ -196,7 +196,7 @@ object CliBackends {
      * Schaltet `claude -p` auf `--output-format stream-json --verbose` um (eine JSON-Zeile je Ereignis; ohne `--verbose`
      * verweigert `claude -p` stream-json). Ein vorhandenes `--output-format …` wird ersetzt. Andere Programme bleiben unverändert.
      */
-    fun withStreamJson(command: List<String>): List<String> {
+    fun withStreamJson(command: List<String>, /** auch entstehende Werkzeugaufrufe melden */ partial: Boolean = false): List<String> {
         if (!isClaudePrint(command)) return command
         val out = mutableListOf<String>(); var i = 0
         while (i < command.size) {
@@ -209,9 +209,13 @@ object CliBackends {
             }
             i++
         }
-        val extra = listOf("--output-format", "stream-json") + (if ("--verbose" in out) emptyList() else listOf("--verbose"))
+        val extra = listOf("--output-format", "stream-json") + (if ("--verbose" in out) emptyList() else listOf("--verbose")) +
+            (if (partial && PARTIAL !in out) listOf(PARTIAL) else emptyList())
         return listOf(out[0]) + extra + out.drop(1)
     }
+
+    /** Option von `claude -p` für Teilstücke der Antwort; ältere Versionen kennen sie nicht. */
+    const val PARTIAL = "--include-partial-messages"
 
     /** Präfix der Live-Statusschritte in der Denk-/Statusanzeige. */
     const val STATUS_PREFIX = "CLI · "
@@ -289,11 +293,11 @@ object CliBackends {
     }
 
     /** Argumentliste für [model]; `null` für den Prompt = über stdin. [stream] = `claude -p` auf stream-json umstellen. */
-    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false, stream: Boolean = false, noTools: Boolean = false): Pair<List<String>, String?> {
+    fun command(model: LlmModel, dir: File, prompt: String, allowTools: Boolean = false, stream: Boolean = false, noTools: Boolean = false, partial: Boolean = false): Pair<List<String>, String?> {
         val spec = model.provider.cli ?: error("${model.id} ist kein CLI-Modell")
         val arg = spec.modelArgs[model.id] ?: model.id
         var viaArg = false
-        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.let { if (stream) withStreamJson(it) else it }.let { if (noTools) withoutTools(it) else it }.mapIndexed { i, t ->
+        val cmd = guardPrompt(spec.command).let { if (allowTools) withAllowedTools(it) else it }.let { if (stream) withStreamJson(it, partial) else it }.let { if (noTools) withoutTools(it) else it }.mapIndexed { i, t ->
             if (i == 0) t else {
                 if ("{prompt}" in t) viaArg = true
                 t.replace("{model}", arg).replace("{dir}", dir.path).replace("{prompt}", prompt)
@@ -343,6 +347,9 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
               private val allowTools: () -> Boolean = { true },
               /** Live-Fortschritt (`cli_live_progress`): `claude -p` mit stream-json starten und Werkzeugschritte melden. */
               private val liveProgress: () -> Boolean = { false }) : ChatBackend {
+    /** Die installierte `claude` kennt [CliBackends.PARTIAL] nicht. */
+    @Volatile private var noPartial = false
+
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply = run(model, messages, timeoutMs)
     override suspend fun ask(model: LlmModel, messages: List<JSONObject>, timeoutMs: Long): ChatReply = run(model, messages, timeoutMs)
 
@@ -352,7 +359,9 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
         val dir = workDir().takeIf { it.isDirectory } ?: File(System.getProperty("user.home"))
         val stream = liveProgress() && model.provider.cli?.command?.let(CliBackends::isClaudePrint) == true
         val noTools = coroutineContext[CliNoTools] != null
-        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools() && !noTools, stream, noTools)
+        val live = if (stream && !noTools) coroutineContext[ToolStream] else null
+        val partial = live != null && !noPartial
+        val (cmd, stdin) = CliBackends.command(model, dir, prompt, allowTools() && !noTools, stream, noTools, partial)
         if (stdin == null && prompt.length > CliBackends.MAX_ARG)
             throw LlmException("$label: Prompt zu lang für ein Kommandozeilen-Argument (${prompt.length} Zeichen) – {prompt} aus dem Befehl entfernen, dann geht er über stdin.")
         val proc = try {
@@ -365,15 +374,17 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
         }
             catch (e: Exception) { throw LlmException("$label nicht startbar (${cmd.first()}): ${e.message}") }
         val report = coroutineContext[CliProgress]
+        val files = live?.let(::CliToolEvents)
         try {
             // stdout/stderr parallel lesen, damit volle Puffer den Prozess nicht blockieren
             val out = StringBuilder(); val err = StringBuilder()
             val readers = listOf(proc.inputStream to out, proc.errorStream to err).map { (s, b) ->
-                val live = stream && s === proc.inputStream
+                val lines = stream && s === proc.inputStream
                 Thread({ runCatching {
-                    if (!live) b.append(s.bufferedReader().readText())
+                    if (!lines) b.append(s.bufferedReader().readText())
                     // stream-json: Zeile für Zeile, Werkzeugschritte sofort an die Statusanzeige
                     else s.bufferedReader().forEachLine { line ->
+                        if (files?.line(line) == true) return@forEachLine
                         synchronized(b) { b.append(line).append('\n') }
                         CliBackends.streamStatus(line)?.let { st -> runCatching { report?.onStatus?.invoke(st) } }
                     }
@@ -391,6 +402,8 @@ class CliChat(private val workDir: () -> File, private val timeoutMs: Long = 30 
             readers.forEach { it.join(2000) }
             val code = proc.exitValue()
             val text = if (stream) synchronized(out) { out.toString() } else out.toString()
+            // unbekannte Option: das Programm hat noch nichts getan, also ohne sie neu starten
+            if (code != 0 && partial && CliBackends.PARTIAL in err) { noPartial = true; return@withContext run(model, messages, timeoutMs) }
             if (code != 0) throw LlmException("$label (Exit $code): ${err.toString().trim()
                 .ifEmpty { if (stream) CliBackends.streamError(text) ?: CliBackends.streamResult(text) else text.trim() }.take(500)}")
             if (!stream) return@withContext ChatReply(text.trim(), emptyList())

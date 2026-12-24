@@ -3,7 +3,10 @@ package app.claudia.agent
 import app.claudia.i18n.tr
 import app.claudia.llm.ChatBackend
 import app.claudia.llm.LlmModel
+import app.claudia.llm.FileEdit
 import app.claudia.llm.TextToolCalls
+import app.claudia.llm.ToolEvent
+import app.claudia.llm.ToolStream
 import app.claudia.tools.ConfirmationGate
 import app.claudia.tools.Forbidden
 import app.claudia.tools.ToolOutput
@@ -43,6 +46,19 @@ class AgentLoop(
     private val toolsAllowed: () -> Boolean = { true },
     /** Pausen (ms) vor den Neuversuchen bei vorübergehenden Fehlern; leer = keine Neuversuche. */
     private val retryDelaysMs: () -> List<Long> = { emptyList() },
+    /** Ein Datei-Werkzeug hat diese Datei geschrieben. */
+    private val onFileChanged: (String) -> Unit = {},
+    /** Beginnt die Beobachtung des Arbeitsordners vor einem Shell-Befehl oder CLI-Lauf; das Ergebnis beendet sie. */
+    private val watchFiles: () -> (() -> Unit) = { {} },
+    /** Antworten als Datenstrom anfordern, damit [onTool] entstehende Dateien schon während der Antwort meldet? */
+    private val streamTools: () -> Boolean = { false },
+    /**
+     * Dasselbe für CLI-Programme. Ihr ganzer Auftrag ist eine einzige Anfrage: würde hier erst auf ein offenes Code-Fenster
+     * gewartet, bliebe ein während des Laufs geöffnetes bis zum Ende leer.
+     */
+    private val streamCli: () -> Boolean = { false },
+    /** Schreibende Datei-Aufrufe dieses Tabs (Live-Anzeige im Code-Fenster). */
+    private val onTool: (ToolEvent) -> Unit = {},
 ) {
     private val signals = app.claudia.llm.RouterSignals()
     /** Gesperrte/abgelehnte Aufrufe dieses Auftrags (Signatur → Anzahl) für die Schleifenbremse. */
@@ -222,6 +238,8 @@ class AgentLoop(
                     onChange()
                     return msg
                 }
+                val edit = FileEdit.of(call.name, call.arguments)
+                if (edit != null) onTool(ToolEvent.Writing(call.id, edit, running = true, untouched = true))
                 val out = if (!toolsAllowed()) ToolOutput("GESPERRT: Werkzeuge sind ausgeschaltet.", isError = true)
                     else if (lastCallRepeats == 2) ToolOutput(REPEAT_HINT)
                     else execute(call.name, call.arguments)
@@ -247,7 +265,8 @@ class AgentLoop(
                         return msg
                     }
                 }
-                out.changedFile?.let { history.add(HistoryEvent.Kind.FILE_CHANGE, tr("geändert: {0}", it), tool = call.name, file = it) }
+                out.changedFile?.let { onFileChanged(it); history.add(HistoryEvent.Kind.FILE_CHANGE, tr("geändert: {0}", it), tool = call.name, file = it) }
+                if (edit != null) onTool(ToolEvent.Finished(call.id, out.changedFile != null, out.changedFile))
                 history.add(HistoryEvent.Kind.TOOL_RESULT, out.text.take(4000), tool = call.name)
                 conversation += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("name", call.name)
                     .put("content", (if (out.isError) "FEHLER: " else "") + out.text)
@@ -258,7 +277,7 @@ class AgentLoop(
         history.add(HistoryEvent.Kind.ERROR, msg)
         onChange()
         return msg
-        } finally { onActivity(null) }
+        } finally { onTool(ToolEvent.Idle); onActivity(null) }
     }
 
     private fun withoutToolTurns(list: List<JSONObject>): List<JSONObject> = list.mapNotNull { m ->
@@ -294,12 +313,17 @@ class AgentLoop(
     /** Modell-Anfrage, bei gesetztem [requestTimeoutMs] hart begrenzt (die laufende HTTP-Anfrage wird dabei verworfen). */
     private suspend fun completeWithin(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply =
         // CLI-Modelle mit Live-Fortschritt melden ihre Werkzeugschritte (`CLI · Read App.kt`) direkt in die Statusanzeige des Tabs
-        if (!model.cli) completeLimited(model, msgs, schemas)
-        else {
+        if (!model.cli) {
+            if (!streamTools()) completeLimited(model, msgs, schemas)
+            else try { kotlinx.coroutines.withContext(ToolStream(onTool)) { completeLimited(model, msgs, schemas) } }
+            catch (e: Throwable) { onTool(ToolEvent.Idle); throw e }     // halb empfangene Aufrufe nicht stehen lassen
+        } else {
             // CLI-Programme führen Werkzeuge selbst aus: „aus“ muss dort über die Kommandozeile gelten
             var ctx: kotlin.coroutines.CoroutineContext = app.claudia.llm.CliProgress { onActivity("▸ $it") }
             if (!toolsAllowed()) ctx += app.claudia.llm.CliNoTools
-            kotlinx.coroutines.withContext(ctx) { completeLimited(model, msgs, schemas) }
+            if (streamCli() || streamTools()) ctx += ToolStream(onTool)
+            val done = watchFiles()
+            try { kotlinx.coroutines.withContext(ctx) { completeLimited(model, msgs, schemas) } } finally { done() }
         }
 
     private suspend fun completeLimited(model: LlmModel, msgs: List<JSONObject>, schemas: JSONArray): app.claudia.llm.ChatReply {
@@ -318,8 +342,10 @@ class AgentLoop(
             history.add(HistoryEvent.Kind.SYSTEM, tr("Für diese Aufgabe erlaubt: {0}", req.summary), tool = name)
         } else if (req != null && !gate.confirm(req)) return ToolOutput("Vom Nutzer abgelehnt: ${req.summary}. Nicht erneut versuchen, sondern nachfragen oder anders vorgehen.", isError = true)
         // Abbruch (Abbrechen/Esc) nie als Werkzeug-Fehler verschlucken – sonst liefe der Agent weiter
+        val done = if (name == "run_shell") watchFiles() else null
         return try { tool.run(args).also { coroutineContext.ensureActive() } }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { coroutineContext.ensureActive(); ToolOutput("Fehler: ${e.message ?: e.javaClass.simpleName}", isError = true) }
+        finally { done?.invoke() }
     }
 }

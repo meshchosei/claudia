@@ -77,7 +77,7 @@ class Release0927Test {
 
     private fun ComposeUiTest.start(c: Claudia) {
         I18n.lang = Lang.DE
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
     }
 
@@ -198,7 +198,7 @@ class Release0927Test {
         mother.secureClones.add(SecureClone("x", token, 0, "amd64", clone.server.actualPort))
         mother.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, token, "claudia-clone-x (SSH-Tunnel)"))
         runBlocking { mother.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, {}) } }
         mother.openAdmin(CloneList.of(mother.peers.peers.value, mother.remotes.list.value, mother.secureClones.list.value).single()); waitForIdle()
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + usable[0].id, substring = true, useUnmergedTree = true).assertExists() }.isSuccess }
         open(mother)

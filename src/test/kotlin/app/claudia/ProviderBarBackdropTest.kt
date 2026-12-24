@@ -69,7 +69,7 @@ class ProviderBarBackdropTest {
 
     @Test fun providerFieldListsAllFirstThenProvidersFromAToZ() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun openProviders() { onNodeWithContentDescription(PROVIDER_FIELD).performClick(); waitForIdle() }
         fun top(desc: String) = onNodeWithContentDescription(PROVIDER_ITEM + desc).fetchSemanticsNode().positionInRoot.y
@@ -98,7 +98,7 @@ class ProviderBarBackdropTest {
 
     @Test fun providerMenuShowsScrollbarInSmallWindow() = runDesktopComposeUiTest(width = 1000, height = 360) {
         val c = claudia((1..14).map { "Anbieter %02d".format(it) })
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PROVIDER_FIELD).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.PROVIDER_MENU_SCROLLBAR).assertIsDisplayed()
@@ -107,7 +107,7 @@ class ProviderBarBackdropTest {
 
     @Test fun shortProviderMenuHasNoScrollbar() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia(listOf("Groq", "Ollama"))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(PROVIDER_FIELD).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.PROVIDER_MENU_SCROLLBAR).assertDoesNotExist()
@@ -115,7 +115,7 @@ class ProviderBarBackdropTest {
 
     @Test fun tabSettingsShowScrollbarsInSmallWindowAndKeepButtons() = runDesktopComposeUiTest(width = 900, height = 460) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openTabPrefs(c.activeTab.value.id); waitForIdle()
         onNodeWithContentDescription(PREFS_SCROLLBAR).assertExists()
@@ -125,7 +125,7 @@ class ProviderBarBackdropTest {
 
     @Test fun shortModelListHasNoScrollbar() = runDesktopComposeUiTest(width = 1600, height = 1000) {
         val c = claudia(listOf("Groq", "Ollama"))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openTabPrefs(c.activeTab.value.id); waitForIdle()
         onNodeWithContentDescription(PREFS_MODEL_SCROLLBAR).assertDoesNotExist()
@@ -143,9 +143,9 @@ class ProviderBarBackdropTest {
     @Test fun bundledImageIsUsedUnlessTheUserProvidesOne() {
         val dir = tmp.newFolder()
         fun size() = loadBackdrop(dir)!!.let { it.width to it.height }
-        assertEquals(2400 to 1350, size())
+        assertEquals(827 to 625, size())
         File(dir, BACKDROP_FILE).writeText("kein Bild")
-        assertEquals(2400 to 1350, size())
+        assertEquals(827 to 625, size())
         redPng(dir, 8)
         assertEquals(8 to 8, size())
     }
@@ -159,7 +159,7 @@ class ProviderBarBackdropTest {
         runDesktopComposeUiTest(width = 1400, height = 900) {
             val c = claudia(listOf("Ollama"), dir)
             assertEquals(70, c.backgroundOpacity.value)
-            setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+            setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
             waitForIdle()
             fun corner() = onRoot().captureToImage().toPixelMap().let { tint(it[2, 897]) }
             val strong = corner()
@@ -177,7 +177,7 @@ class ProviderBarBackdropTest {
     @Test fun sliderIsShownForBundledImage() = runDesktopComposeUiTest(width = 1400, height = 900) {
         val c = claudia(listOf("Ollama"))
         assertEquals(70, c.backgroundOpacity.value)
-        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.INTERFACE); waitForIdle()
         onNodeWithContentDescription(BACKDROP_SLIDER).assertExists()
@@ -188,21 +188,22 @@ class ProviderBarBackdropTest {
         redPng(dir, 300)
         runDesktopComposeUiTest(width = width, height = height) {
             val c = claudia(listOf("Ollama"), dir)
-            setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+            setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
             waitForIdle()
             val px = onRoot().captureToImage().toPixelMap()
             fun at(x: Int, fromBottom: Int) = tint(px[x, height - 1 - fromBottom])
-            // Fensterecke (Arbeitsfläche) und Gesprächs-Kachel tragen das Bild
-            listOf(at(2, 2), at(40, 200), at(296, 4)).forEachIndexed { i, t ->
+            // Fensterecke (Arbeitsfläche) und Gesprächs-Kachel (neben Banner und Eingabe) tragen das Bild
+            val side = app.claudia.ui.backdropSize(androidx.compose.ui.unit.IntSize(300, 300), androidx.compose.ui.unit.IntSize(width, height), 100).width
+            listOf(at(2, 2), at(40, 110), at(side - 4, 4)).forEachIndexed { i, t ->
                 assertTrue("Bild fehlt an Messpunkt $i: $t", t > 0.4f)
             }
-            // nicht skaliert: außerhalb der 300 × 300 Bildpunkte bleibt die Grundfarbe
-            assertTrue("rechts vom Bild: ${at(304, 4)}", at(304, 4) < 0.02f)
-            assertTrue("über dem Bild: ${at(2, 304)}", at(2, 304) < 0.02f)
+            // passend zum Fenster skaliert: außerhalb bleibt die Grundfarbe
+            assertTrue("rechts vom Bild: ${at(side + 4, 4)}", at(side + 4, 4) < 0.02f)
+            assertTrue("über dem Bild: ${at(2, side + 4)}", at(2, side + 4) < 0.02f)
         }
     }
 
-    @Test fun backgroundPngSitsBottomLeftUnscaled() {
+    @Test fun backgroundPngSitsBottomLeftScaledToTheWindow() {
         backdropPixels(1400, 900)
         backdropPixels(900, 640)
     }

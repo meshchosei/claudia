@@ -56,8 +56,6 @@ import app.claudia.i18n.tr
 import java.awt.Dimension
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
-import java.io.File
-import javax.swing.JFileChooser
 
 /*
  * Einzel-Fenster („Pop-out“): jeder ausgelöste Tab ([Claudia.detached]) bekommt ein eigenes natives Fenster im selben
@@ -72,32 +70,27 @@ const val DETACHED_MODEL = "Modell Einzel-Fenster"
 
 /** Je ausgelöstem Tab ein Fenster. */
 @Composable
-fun ApplicationScope.DetachedWindows(app: Claudia, dark: Boolean, palette: Palette) {
+fun ApplicationScope.DetachedWindows(app: Claudia, dark: Boolean, palette: Palette, files: FilePickerState) {
     val tabs by app.sessions.collectAsState()
     val detached by app.detached.collectAsState()
     tabs.forEachIndexed { index, tab ->
-        if (tab.id in detached) key(tab.id) { DetachedWindow(app, tab, index, dark, palette) }
+        if (tab.id in detached) key(tab.id) { DetachedWindow(app, tab, index, dark, palette, files) }
     }
 }
 
 @Composable
-private fun DetachedWindow(app: Claudia, tab: ChatSession, index: Int, dark: Boolean, palette: Palette) {
+private fun DetachedWindow(app: Claudia, tab: ChatSession, index: Int, dark: Boolean, palette: Palette, files: FilePickerState) {
     val title by tab.title.collectAsState()
     val state = rememberWindowState(size = DpSize(760.dp, 820.dp))
     val icon = remember { BitmapPainter(Signet.icon(256).toComposeImageBitmap()) }
-    var picker by remember { mutableStateOf<(() -> File?)?>(null) }
+    val pickFolder: FolderPicker = { files.folder(tab.workspace.value, it) }
     val raise by app.raise.collectAsState()
     LaunchedEffect(raise) { if (raise.first == tab.id) state.isMinimized = false }
     Window(onCloseRequest = { app.closeDetachedWindow(tab.id) }, title = detachedTitle(title, index), icon = icon, state = state,
-        onPreviewKeyEvent = { detachedKey(app, tab.id, it, picker) }) {
+        onPreviewKeyEvent = { detachedKey(app, tab.id, it, pickFolder) }) {
         window.minimumSize = Dimension(640, 560)
         WindowFocusEffect(app, tab.id, window)
-        val pickFolder: () -> File? = {
-            val c = JFileChooser(tab.workspace.value).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = tr("Arbeitsordner wählen") }
-            if (c.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
-        }
-        picker = pickFolder
-        ClaudiaTheme(dark, palette) { DetachedTabContent(app, tab, pickFolder) }
+        ClaudiaTheme(dark, palette, files) { DetachedTabContent(app, tab, pickFolder) }
     }
 }
 
@@ -119,15 +112,16 @@ fun WindowFocusEffect(app: Claudia, id: String?, window: java.awt.Window) {
 
 /** Inhalt eines Einzel-Fensters: die vollständige Chat-Ansicht des Tabs samt seinen Dialogen. */
 @Composable
-fun DetachedTabContent(app: Claudia, tab: ChatSession, pickFolder: () -> File?) {
+fun DetachedTabContent(app: Claudia, tab: ChatSession, pickFolder: FolderPicker) {
     val host by app.overlayHost.collectAsState()
-    ProvideBackdrop(app) {
+    ProvideBackdrop(app, main = false) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(8.dp)) {
             ChatPane(app, Modifier.fillMaxSize(), tab = tab, header = { DetachedHead(app, tab) }, primary = false, detached = true)
             if (host == tab.id) OverlayLayers(app)
         }
         ConfirmDialog(app, tab)
         CloseBusyTabDialog(app, window = tab.id)
+        CodeCloseDialog(app) { it.tab != null && it.id == tab.id }
         TabPrefsDialog(app, pickFolder, window = tab.id)
     }
 }
@@ -166,7 +160,7 @@ private fun RowScope.DetachedHead(app: Claudia, tab: ChatSession) {
  * Tasten eines Einzel-Fensters: Esc schließt zuerst dessen Dialog, Strg+W gibt das Fenster auf, die Modell-Wahl öffnet die
  * Tab-Einstellungen (die Modell-Leiste gibt es nur im Hauptfenster); alles übrige wie im Hauptfenster ([handleShortcut]).
  */
-fun detachedKey(app: Claudia, id: String, e: KeyEvent, pickFolder: (() -> File?)? = null): Boolean =
+fun detachedKey(app: Claudia, id: String, e: KeyEvent, pickFolder: FolderPicker? = null): Boolean =
     (e.type == KeyEventType.KeyDown && detachedKey(app, id, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed, e.isMetaPressed)) ||
         handleShortcut(app, e, pickFolder)
 
@@ -175,6 +169,7 @@ fun detachedKey(app: Claudia, id: String, key: Key, ctrl: Boolean = false, alt: 
     if (app.shortcutRecording) return false
     val plain = !ctrl && !alt && !shift && !meta
     if (plain && key == Key.Escape) {
+        if (app.codeAsk.value?.let { it.id == id && it.tab != null } == true) { app.resolveCodeClose(Claudia.CodeCloseChoice.CANCEL); return true }
         if (app.closeAsk.value == id) { app.resolveCloseTab(id, Claudia.CloseChoice.KEEP); return true }
         if (app.prefsFor.value == id) { app.closeTabPrefs(); return true }
     }

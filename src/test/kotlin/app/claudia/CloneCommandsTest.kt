@@ -72,7 +72,7 @@ class CloneCommandsTest {
         add(c, SecureClone("hetzner-1", secret, 0, "amd64", 47950, packages = listOf("$home/claudia-clones/claudia-clone-hetzner-1.tar.gz", "$home/claudia-clones/claudia-clone-hetzner-1.deb")))
         add(c, SecureClone("testbox", "7a".repeat(32), 0, "amd64", 47923, remotePort = 47923, local = true, packages = listOf("$home/claudia-clones/claudia-clone-testbox.tar.gz")))
         var clip: String? = null; Clip.sink = { clip = it; true }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         // Server-Klon: Paket (.tar.gz + .deb), Start, SSH-Tunnel, Dienst, Token
         onNodeWithText("~/claudia-clones/claudia-clone-hetzner-1.tar.gz").assertExists()
@@ -108,7 +108,7 @@ class CloneCommandsTest {
         claudia(MotherLock(lock))                                                                  // Mutter
         val s = claudia(MotherLock(lock))                                                          // Schwester
         add(s, SecureClone("hetzner-1", secret, 0, "amd64", 47950))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(s, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(s, "LIGHT", {}, {}) } }
         s.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithText("ssh -f -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -N -L 47950:127.0.0.1:47920 <nutzer>@<server>").assertExists()
         onNodeWithContentDescription(CLONE_COPY_TOKEN + "hetzner-1").assertIsNotEnabled()

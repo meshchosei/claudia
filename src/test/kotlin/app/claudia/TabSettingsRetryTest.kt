@@ -72,7 +72,7 @@ class TabSettingsRetryTest {
 
     @Test fun gearOnUnnamedTabOpensSettingsAndEnterReturnsToInput() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_PREFS + "Chat").performClick(); waitForIdle()
         onNodeWithContentDescription(PREFS_DIALOG + "Chat").assertExists()
@@ -85,7 +85,7 @@ class TabSettingsRetryTest {
     @Test fun newTabButtonOpensItsSettings() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         val first = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_NEW).performClick(); waitForIdle()
         assertEquals(2, c.sessions.value.size)
@@ -97,7 +97,7 @@ class TabSettingsRetryTest {
     @Test fun tilesHaveGearAndNewTileTabOpensSettings() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_PREFS + "Chat").assertExists()
         onNodeWithContentDescription(PANE_NEW_TAB + 2).performClick(); waitForIdle()

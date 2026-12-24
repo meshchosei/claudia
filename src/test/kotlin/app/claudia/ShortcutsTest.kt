@@ -39,7 +39,7 @@ class ShortcutsTest {
     /** Taste wie im Fenster gedrückt (KeyDown); [ctrl] = Strg. */
     private data class K(val key: Key, val ctrl: Boolean)
     private fun key(k: Key, ctrl: Boolean = false) = K(k, ctrl)
-    private fun handleShortcut(app: Claudia, k: K, pickFolder: (() -> File?)? = null) = uiShortcut(app, k.key, ctrl = k.ctrl, pickFolder = pickFolder)
+    private fun handleShortcut(app: Claudia, k: K, pickFolder: app.claudia.ui.FolderPicker? = null) = uiShortcut(app, k.key, ctrl = k.ctrl, pickFolder = pickFolder)
 
     private var discoveries = 0
     private val gate = CompletableDeferred<Unit>()
@@ -66,7 +66,7 @@ class ShortcutsTest {
         assertTrue(handleShortcut(c, key(Key.N, ctrl = true))); assertTrue(c.chatFrom.value > before)
         // Strg+O: Ordnerwahl → Arbeitsordner
         val target = tmp.newFolder("neu")
-        assertTrue(handleShortcut(c, key(Key.O, ctrl = true)) { target })
+        assertTrue(handleShortcut(c, key(Key.O, ctrl = true)) { it(target) })
         assertEquals(target.canonicalPath, c.workspace.value.canonicalPath)
         assertFalse("ohne Ordnerwahl nicht verbraucht", handleShortcut(c, key(Key.O, ctrl = true), null))
         // Strg+R: Modelle neu laden
@@ -104,7 +104,7 @@ class ShortcutsTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun keysAreShownInButtonsAndDocumented() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // keine Kürzel-Kästchen in den Knöpfen (Kürzel stehen in Tooltips, Hilfe und Handbuch)
         listOf("F1", "F2", "Strg+N", "Strg+O", "Strg+R", "Strg+,").forEach { onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }

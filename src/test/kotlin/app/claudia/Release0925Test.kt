@@ -133,7 +133,7 @@ class Release0925Test {
 
     @OptIn(ExperimentalTestApi::class)
     private fun ComposeUiTest.openCloneMenu(ctrl: Claudia) {
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + active.id, substring = true, useUnmergedTree = true).assertExists() }.isSuccess }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
@@ -214,7 +214,7 @@ class Release0925Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun altWDoesNothingOutsideCloneMode() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val ctrl = motherFor(cloneWith(listOf(active)), listOf(active) + blocked, Config(tmp.newFolder()))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         waitUntil(5000) { has(MODEL_ITEM + ollama.key) }
         altW()

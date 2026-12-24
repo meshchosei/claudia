@@ -71,6 +71,18 @@ object ShortcutOverview {
             item("Editor, Formular oder Overlay schließen", "Esc"),
             item("Einzeilige Felder (Modell-ID, Warnlimit …): übernehmen", "Enter"),
         )),
+        Group("CODE-FENSTER", listOf(
+            item("Änderung oder Markierung vom Modell prüfen lassen", "Ctrl+Enter"),
+            item("Datei im Code-Fenster speichern", "Ctrl+S"),
+            item("Code-Fenster schließen", "Ctrl+W"),
+        )),
+        Group("DATEI- UND ORDNERAUSWAHL", listOf(
+            item("Eintrag markieren", "Up", "Down", "PageUp", "PageDown", "Home", "End"),
+            item("Ordner öffnen bzw. Datei übernehmen", "Enter"),
+            item("Übergeordneter Ordner", "Backspace"),
+            item("Auswahl übernehmen", "Ctrl+Enter"),
+            item("Dateiauswahl schließen", "Esc"),
+        )),
     )
 
     /** Komplette Übersicht: zuerst die belegbaren Kürzel mit der aktuellen Belegung, dann die festen. */

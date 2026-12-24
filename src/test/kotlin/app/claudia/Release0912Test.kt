@@ -51,7 +51,7 @@ class Release0912Test {
 
     @Test fun versionAndStep() {
         assertEquals(48f, CHAT_STEP.value, 0f)
-        assertEquals("1.6.0", AppVersion.NAME)
+        assertEquals("2.0.0", AppVersion.NAME)
     }
 
     /** Das Menü reicht den Text-Manager nach außen (für Strg+C). */
@@ -87,7 +87,7 @@ class Release0912Test {
                 if (state.status is ContextMenuState.Status.Open) captured = items()
             }
         }
-        setContent { CompositionLocalProvider(androidx.compose.foundation.LocalContextMenuRepresentation provides rep) { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } } }
+        setContent { CompositionLocalProvider(androidx.compose.foundation.LocalContextMenuRepresentation provides rep) { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } } }
         waitForIdle()
         onNodeWithText("Die ganze Antwort").performMouseInput { rightClick() }
         waitForIdle()

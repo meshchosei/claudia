@@ -186,14 +186,17 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
      * Live-Katalog holen und einarbeiten. true = Anbieterliste hat sich geändert. Netzfehler lassen den Cache unverändert.
      */
     fun refresh(hasKey: (String) -> Boolean = { false }): Boolean {
-        val before0 = _providers.value
+        // nur Anfang und Ende vergleichen: dazwischen setzt reloadDefaults die Einträge auf den Standard zurück und refreshLive
+        // ergänzt sie wieder – das ist keine Änderung. Die separat gelesenen Modelllisten zählen nicht mit.
+        fun state() = _providers.value.map { it.copy(liveModels = emptyList(), liveAt = 0) }.sortedBy { it.slug }
+        val before = state()
         runCatching { reloadDefaults(hasKey) }                          // Standard-Anbieter von GitHub (still, falls offline)
-        val defaultsChanged = _providers.value != before0
-        return refreshLive() || defaultsChanged
+        refreshLive()
+        return state() != before
     }
 
     /** Nur die freien Live-Kataloge (catalog_sources.txt) einarbeiten. */
-    private fun refreshLive(): Boolean {
+    private fun refreshLive() {
         val active = sources.enabled()
         val loaded = mutableListOf<String>()
         fun fetch(src: CatalogSources.Source): String? = (if (src.url.startsWith("file:")) runCatching { File(java.net.URI(src.url)).readText() }.getOrNull()
@@ -208,18 +211,16 @@ class FreeCatalog(val file: File, private val http: Http, private val now: () ->
         }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
         val readmes = active.filter { it.type == CatalogSources.Type.README }.mapNotNull { src -> fetch(src)?.also { loaded += src.label } }
         val fromReadme = readmes.flatMap { runCatching { parseReadmeProviders(it, rules) + parseReadmeSections(it, rules) }.getOrNull().orEmpty() }.distinctBy { it.slug }.takeIf { it.isNotEmpty() }
-        val base = fromStatus ?: fromReadme ?: return false
+        val base = fromStatus ?: fromReadme ?: return
         val models = readmes.map { runCatching { parseReadmeModels(it) }.getOrNull().orEmpty() }.fold(emptyMap<String, List<CatalogModel>>()) { a, m -> m + a }
         val fresh = base.map { p ->
             val ms = models[p.name].orEmpty()
             p.copy(models = ms.ifEmpty { p.models }, anonymous = p.anonymous || ms.any { it.anonymous })
         }
-        val before = _providers.value
-        _providers.value = merge(before, fresh, removed)
+        _providers.value = merge(_providers.value, fresh, removed)
         updatedAt = updated ?: updatedAt
         source = loaded.distinct().joinToString(" + ")
         save()
-        return _providers.value != before
     }
 
     private fun update(slug: String, f: (CatalogProvider) -> CatalogProvider) {

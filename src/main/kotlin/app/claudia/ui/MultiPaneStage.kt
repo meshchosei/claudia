@@ -36,12 +36,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,7 +62,7 @@ import app.claudia.MAX_TABS
 import app.claudia.PaneLayout
 import app.claudia.WorkStage
 import app.claudia.i18n.tr
-import java.io.File
+import kotlin.math.roundToInt
 
 /*
  * v0.9.35: Multi-Tab-Arbeitsmodus. Die Chat-Bühne zeigt 1, 2 oder 3 Tabs nebeneinander bzw. 4 im 2×2-Raster; jede Kachel
@@ -84,12 +86,6 @@ const val PANE_TITLEBAR = "Titelleiste Kachel "
 const val PANE_RESTORE = "Benannten Tab wiederherstellen in Kachel "
 const val PANE_RESTORE_ENTRY = "In Kachel wiederherstellen: "
 const val FOLDER_BUTTON = "Arbeitsordner schnell wechseln"
-const val FOLDER_POPUP = "Ordner-Fenster"
-const val FOLDER_FIELD = "Ordner-Pfad"
-const val FOLDER_APPLY = "Ordner übernehmen"
-const val FOLDER_ENTRY = "Ordner: "
-const val FOLDER_PICK = "Ordner wählen"
-const val FOLDER_ERROR = "Ordner-Fehler"
 const val STAGE_CONTROLS = "Layout-Wahl"
 const val SIDE_RAIL = "Schmale Seitenleiste"
 
@@ -98,6 +94,12 @@ val SIDE_RAIL_WIDTH = 46.dp
 
 /** Abstand zwischen zwei Kacheln; getrennt werden sie allein durch ihre eigenen 1-px-Rahmen. */
 val PANE_GAP = 9.dp
+
+/** Anteil des Gesprächs neben dem angedockten Code-Inspektor ab Werk. */
+const val CHAT_SHARE = 1f / 3f
+
+/** Rand der Chat-Bühne zu Kopfzeile, Seitenleiste und Fensterrand. */
+private val STAGE_MARGIN = 14.dp
 
 /** Anzeigename eines Layouts (Tooltip). */
 fun layoutName(l: PaneLayout): String = when (l) {
@@ -123,8 +125,26 @@ fun MultiPaneStage(app: Claudia, modifier: Modifier = Modifier) {
     val tabs = all.filterNot { it.id in detached }
     val active by app.mainTab.collectAsState()
     if (layout == PaneLayout.ONE) {
-        Box(modifier.semantics { contentDescription = STAGE + layout.label }) {
-            key(active.id) { ChatPane(app, Modifier.fillMaxSize(), tab = active) }
+        // Code-Inspektor des angezeigten Tabs daneben: ab Werk 1/3 Gespräch, 2/3 Code; die 1-px-Trennlinie ist der Rahmen des Gesprächs
+        val code by app.codeWindows.collectAsState()
+        val popped by app.codePopped.collectAsState()
+        val inspector = code[active.id]?.takeIf { active.id !in popped && active.id !in detached }
+        val share = app.codeChatShare.collectAsState().value ?: CHAT_SHARE
+        val width = remember { mutableIntStateOf(0) }
+        Row(modifier.onSizeChanged { width.intValue = it.width }.semantics { contentDescription = STAGE + layout.label }) {
+            // das Hintergrundbild richtet sich am Gespräch aus, sonst läge es rechts unter dem Code
+            Box(Modifier.weight(if (inspector != null) share else 1f).fillMaxHeight().backdropFrame(STAGE_MARGIN)) {
+                key(active.id) { ChatPane(app, Modifier.fillMaxSize(), tab = active) }
+            }
+            if (inspector != null) key(active.id) {
+                Box(Modifier.weight(1f - share).fillMaxHeight()) {
+                    DockedCode(app, inspector, Modifier.fillMaxSize())
+                    Splitter(CODE_CHAT_SPLIT, "${(share * 100).roundToInt()} %", Modifier.align(Alignment.CenterStart), onReset = { app.setCodeChatShare(null) },
+                        onDone = app::saveCodeSplits, position = { (app.codeChatShare.value ?: CHAT_SHARE) * width.intValue }) {
+                        if (width.intValue > 0) app.setCodeChatShare(it / width.intValue)
+                    }
+                }
+            }
         }
         return
     }
@@ -132,7 +152,7 @@ fun MultiPaneStage(app: Claudia, modifier: Modifier = Modifier) {
     val vacated by app.stage.vacated.collectAsState()
     val shown = WorkStage.resolve(layout, assigned, tabs.map { it.id }, active.id, app.stage.focus, vacated)
     LaunchedEffect(shown, active.id) { app.stage.keep(shown, active.id) }
-    Column(modifier.semantics { contentDescription = STAGE + layout.label }) {
+    Column(modifier.backdropFrame(STAGE_MARGIN).semantics { contentDescription = STAGE + layout.label }) {
         for (r in 0 until layout.rows) {
             if (r > 0) Spacer(Modifier.height(PANE_GAP))
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -237,7 +257,7 @@ private fun EmptyPane(app: Claudia, pane: Int, shown: List<String?>) {
     val tabs by app.sessions.collectAsState()
     Box(Modifier.fillMaxSize().border(1.dp, b.line, Square).background(MaterialTheme.colorScheme.surface).backdrop(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(tr("Kachel ist leer"), fontSize = 12.sp, color = b.muted)
+            Text(tr("Kachel ist leer"), fontSize = 12.sp, color = b.muted, modifier = Modifier.textPlate().padding(horizontal = 4.dp))
             Spacer(Modifier.height(10.dp))
             CalmButton("+ " + tr("Neuer Chat-Tab"), b.accent, Modifier.semantics { contentDescription = PANE_NEW_TAB + (pane + 1) },
                 enabled = tabs.size < MAX_TABS) { newTabIn(app, pane, shown) }
@@ -291,7 +311,7 @@ fun SideToggle(app: Claudia) {
 
 /** Eingeklappte Seitenleiste: schmale Symbol-Spalte am rechten Rand – Aufklappen, Arbeitsordner, Layouts 1 · 2 · 3 · 2×2. */
 @Composable
-fun SideRail(app: Claudia, pickFolder: () -> File?, modifier: Modifier = Modifier) {
+fun SideRail(app: Claudia, pickFolder: FolderPicker, modifier: Modifier = Modifier) {
     val b = LocalBauhaus.current
     val onePx = with(LocalDensity.current) { 1f.toDp() }
     Row(modifier.width(SIDE_RAIL_WIDTH).background(MaterialTheme.colorScheme.surfaceVariant).semantics { contentDescription = SIDE_RAIL }) {
@@ -339,15 +359,15 @@ private fun DrawScope.layoutGlyph(l: PaneLayout, color: Color) {
     drawRect(color, Offset(left + step * (sheets - 1), top + step * (sheets - 1)), Size(w, h), style = line)
 }
 
-/** Rechteck mit abgetrennter rechter Leiste (wie in Chrome); ausgeklappt ist die Leiste gefüllt. */
-private fun DrawScope.sidebarGlyph(open: Boolean, color: Color) {
+/** Rechteck mit abgetrennter rechter ([left] = linker) Leiste (wie in Chrome); ausgeklappt ist die Leiste gefüllt. */
+internal fun DrawScope.sidebarGlyph(open: Boolean, color: Color, left: Boolean = false) {
     val line = 1.5.dp.toPx()
     val top = 2.dp.toPx()
     val h = size.height - 2 * top
-    val x = size.width * 0.64f
+    val x = size.width * if (left) 0.36f else 0.64f
     drawRect(color, Offset(0f, top), Size(size.width, h), style = Stroke(line))
     drawLine(color, Offset(x, top), Offset(x, top + h), line)
-    if (open) drawRect(color, Offset(x, top), Size(size.width - x, h))
+    if (open) drawRect(color, Offset(if (left) 0f else x, top), Size(if (left) x else size.width - x, h))
 }
 
 private fun DrawScope.folderGlyph(color: Color) {
@@ -363,9 +383,9 @@ private fun DrawScope.folderGlyph(color: Color) {
 
 /** Kleiner, rahmenloser Symbol-Schalter: gewählt = dezent hinterlegt mit feiner Akzentlinie darunter. */
 @Composable
-private fun StageChip(selected: Boolean, tooltip: String, desc: String, onClick: () -> Unit, glyph: DrawScope.() -> Unit) {
+internal fun StageChip(selected: Boolean, tooltip: String, desc: String, onClick: () -> Unit, delayMillis: Int = 600, glyph: DrawScope.() -> Unit) {
     val b = LocalBauhaus.current
-    Tip(tooltip) {
+    Tip(tooltip, delayMillis = delayMillis) {
         Box(Modifier.size(width = 30.dp, height = 28.dp)
             .background(if (selected) b.ink.copy(alpha = 0.09f) else Color.Transparent, RectangleShape)
             .clickable(onClick = onClick)
@@ -377,59 +397,15 @@ private fun StageChip(selected: Boolean, tooltip: String, desc: String, onClick:
     }
 }
 
-/** Ordner-Symbol: kleines Fenster zum schnellen Wechseln des Arbeitsordners des angezeigten Tabs. */
+/** Ordner-Symbol der eingeklappten Leiste: öffnet dieselbe Ordnerauswahl wie die Karte „Arbeitsordner“ ([changeWorkspace]). */
 @Composable
-private fun FolderQuickButton(app: Claudia, pickFolder: () -> File?) {
-    val b = LocalBauhaus.current
+private fun FolderQuickButton(app: Claudia, pickFolder: FolderPicker) {
     val ws by app.workspace.collectAsState()
-    val busy by app.busy.collectAsState()
     val ink = MaterialTheme.colorScheme.onSurface
-    var open by remember { mutableStateOf(false) }
-    Box {
-        StageChip(open, withKeys(tr("Arbeitsordner wechseln"), ShortcutOverview.OPEN_FOLDER) + ": " + ws.path, FOLDER_BUTTON, { open = true }) {
-            folderGlyph(ink)
-        }
-        DropdownMenu(open, { open = false }, modifier = Modifier.widthIn(min = 340.dp, max = 440.dp)) {
-            var path by remember(ws) { mutableStateOf(ws.path) }
-            var error by remember(ws) { mutableStateOf<String?>(null) }
-            fun go(dir: File) {
-                if (app.busy.value) return
-                if (!dir.isAbsolute || !dir.isDirectory) { error = tr("Ordner nicht gefunden: {0}", dir.path); return }
-                app.setWorkspace(dir); open = false
-            }
-            fun typed() {
-                val p = path.trim()
-                go(File(if (p == "~" || p.startsWith("~/")) System.getProperty("user.home") + p.drop(1) else p))
-            }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = FOLDER_POPUP },
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("ARBEITSORDNER"), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                if (busy) Text(tr("Der Tab arbeitet gerade – den Arbeitsordner erst danach ändern."), fontSize = 11.sp, color = b.red)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TinyField(path, { path = it; error = null }, FOLDER_FIELD, 300.dp, onEnter = ::typed)
-                    TinyButton(tr("Wechseln"), FOLDER_APPLY, enabled = !busy, onClick = ::typed)
-                }
-                error?.let { Text(it, fontSize = 11.sp, color = b.red, modifier = Modifier.semantics { contentDescription = FOLDER_ERROR }) }
-                recentFolders(app).filter { it != ws }.forEach { dir ->
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { go(dir) }.semantics { contentDescription = FOLDER_ENTRY + dir.path }
-                        .padding(vertical = 3.dp)) {
-                        Text(dir.name.ifEmpty { dir.path }, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Spacer(Modifier.width(8.dp))
-                        Text(dir.parent.orEmpty(), fontSize = 11.sp, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                TinyButton(tr("Ordner wählen …"), FOLDER_PICK, enabled = !busy) { pickFolder()?.let(::go) }
-            }
-        }
+    StageChip(false, withKeys(tr("Arbeitsordner wechseln"), ShortcutOverview.OPEN_FOLDER) + ": " + ws.path, FOLDER_BUTTON, { changeWorkspace(app, pickFolder) }) {
+        folderGlyph(ink)
     }
 }
-
-/** Ordner der offenen und geschlossenen benannten Tabs, dazu der Home-Ordner (höchstens 8). */
-private fun recentFolders(app: Claudia): List<File> =
-    (app.sessions.value.map { it.workspace.value } +
-        app.namedTabs.closed.value.mapNotNull { it.state.optString("workspace").takeIf { p -> p.isNotBlank() }?.let(::File) } +
-        File(System.getProperty("user.home")))
-        .filter { it.isDirectory }.distinct().take(8)
 
 /**
  * Fensterlage zum Arbeitsmodus: an → maximiert (vorherige Lage gemerkt), aus → zurück zur gemerkten Lage. Liefert

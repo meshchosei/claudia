@@ -2,6 +2,8 @@ package app.claudia.llm
 
 import app.claudia.i18n.tr
 import app.claudia.core.Http
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,6 +37,8 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
 
     /** Modelle, die Werkzeuge abgelehnt haben – für den Rest der Sitzung ohne `tools`. */
     private val noTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Modelle, deren Server keinen (vollständigen) Datenstrom liefert – für den Rest der Sitzung ohne Live-Anzeige. */
+    private val noStream = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply {
         val withTools = model.tools && tools.length() > 0 && model.key !in noTools
@@ -63,11 +67,35 @@ class ChatClient(private val http: Http, private val keyFor: (Provider) -> Strin
             }
             if (model.provider.name == Provider.OPENROUTER.name) put("X-Title", "CLAUDiA")
         }
+        val url = "${model.provider.baseUrl}/chat/completions"
+        val live = if (tools != null && model.key !in noStream) currentCoroutineContext()[ToolStream] else null
+        if (live != null) stream(model, url, body, headers, timeoutMs, live)?.let { return it }
         // abbrechbar: Abbrechen/Esc beendet die laufende Anfrage sofort (auch bei hängendem Anbieter, 502, Timeout)
-        val r = http.postAbortable("${model.provider.baseUrl}/chat/completions", body.toString(), headers, timeoutMs = timeoutMs)
+        val r = http.postAbortable(url, body.toString(), headers, timeoutMs = timeoutMs)
             ?: throw LlmException("${model.provider.label} nicht erreichbar", network = true)
         if (r.status !in 200..299) throw LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
-        return parseReply(r.body)
+        // ohne Datenstrom klappt es: diesen Server nicht jedes Mal vergeblich danach fragen
+        return parseReply(r.body).also { if (live != null) noStream += model.key }
+    }
+
+    /** Dieselbe Anfrage als Datenstrom; null = der Server kann das nicht, die Anfrage geht dann ohne Datenstrom hinaus. */
+    private suspend fun stream(model: LlmModel, url: String, plain: JSONObject, headers: Map<String, String>, timeoutMs: Long, live: ToolStream): ChatReply? {
+        val body = JSONObject(plain, *JSONObject.getNames(plain)).put("stream", true).put("stream_options", JSONObject().put("include_usage", true))
+        val sse = SseReply(live)
+        // das Zeitlimit des HTTP-Clients endet mit den Kopfzeilen, die beim Datenstrom sofort kommen
+        val r = withTimeoutOrNull(timeoutMs) { http.postLines(url, body.toString(), headers, timeoutMs, sse::line) }
+            ?: throw LlmException("${model.provider.label} nicht erreichbar", network = true)
+        if (r.status !in 200..299) {
+            val e = LlmException("${model.provider.label}: HTTP ${r.status} ${errorText(r.body)}", r.status)
+            if ((r.status == 400 || r.status == 422) && !toolsUnsupported(e)) return null
+            throw e
+        }
+        sse.error?.let { return parseReply(it.toString()) }
+        return when {
+            !sse.started -> parseReply(r.body)                          // `stream` ignoriert: normale Antwort
+            sse.finished -> parseReply(sse.body())
+            else -> null
+        }
     }
 
     companion object {

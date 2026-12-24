@@ -39,7 +39,7 @@ class TokenSaverUiTest {
     @Test fun globalSwitchSitsWithModelSettingsOnly() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val cfg = Config(tmp.newFolder())
         val c = claudia(cfg)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TOKEN_SAVER_GLOBAL).assertDoesNotExist()     // nichts Neues in Haupt- oder Seitenleiste
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
@@ -57,7 +57,7 @@ class TokenSaverUiTest {
         val c = claudia(Config(tmp.newFolder()))
         val s = c.activeTab.value
         c.renameTab(s.id, "Chatter")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun choose(value: String) {
             c.openTabPrefs(s.id); waitForIdle()
             onNodeWithContentDescription(PREFS_SAVER + value).performScrollTo().performClick()

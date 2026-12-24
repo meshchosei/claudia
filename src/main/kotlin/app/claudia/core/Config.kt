@@ -76,6 +76,31 @@ class Config(val dir: File = defaultDir()) {
     var backgroundOpacity: Int
         get() = (this["background_opacity"]?.toIntOrNull() ?: 70).coerceIn(10, 100)
         set(v) { this["background_opacity"] = v.coerceIn(10, 100).toString() }
+    /**
+     * Hintergrundbild: Pfad eines eigenen Bilds, [BACKGROUND_STANDARD] (mitgeliefert) oder [BACKGROUND_OFF]; null = nie
+     * gewählt → `background.png` im Konfigurationsordner, sonst das mitgelieferte.
+     */
+    var backgroundImage: String? get() = this[BACKGROUND_KEY]; set(v) { this[BACKGROUND_KEY] = v }
+    /** Ausrichtung des Hintergrundbilds (Standard unten links). */
+    var backgroundPosition: BackdropPosition
+        get() = BackdropPosition.of(this["background_position"])
+        set(v) { this["background_position"] = v.name }
+    /** Größe des Hintergrundbilds in Prozent (25–150, Standard 100), bezogen auf ein Fenster von 1920 × 1080. */
+    var backgroundScale: Int
+        get() = (this["background_scale"]?.toIntOrNull() ?: 100).coerceIn(25, 150)
+        set(v) { this["background_scale"] = v.coerceIn(25, 150).toString() }
+    /** Hintergrundbild nur im Hauptfenster zeigen, nicht in den Einzel-Fenstern (Standard aus). */
+    var backgroundMainOnly: Boolean get() = this["background_main_only"] == "true"; set(v) { this["background_main_only"] = v.toString() }
+    /** Dateibaum im Code-Inspektor eingeklappt (Standard aufgeklappt). */
+    var codeTreeCollapsed: Boolean get() = this["code_tree_collapsed"] == "true"; set(v) { this["code_tree_collapsed"] = v.toString() }
+    /** Selbst gezogene Breite des Dateibaums in dp; null = Standard. */
+    var codeTreeWidth: Float?
+        get() = this["code_tree_width"]?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0 }
+        set(v) { this["code_tree_width"] = v?.toString() }
+    /** Anteil des Gesprächs neben dem angedockten Code-Inspektor (0,2–0,7); null = Standard 1/3. */
+    var codeChatShare: Float?
+        get() = this["code_chat_share"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.2f, 0.7f)
+        set(v) { this["code_chat_share"] = v?.coerceIn(0.2f, 0.7f)?.toString() }
     /** Oberflächensprache (`de`/`en`); null = noch nie gewählt → Systemsprache. */
     var language: String? get() = this["language"]; set(v) { this["language"] = v }
     /** MCP-Server im LAN erreichbar (0.0.0.0) statt nur 127.0.0.1. */
@@ -167,6 +192,9 @@ class Config(val dir: File = defaultDir()) {
     }
 
     companion object {
+        const val BACKGROUND_KEY = "background_image"
+        const val BACKGROUND_STANDARD = "standard"
+        const val BACKGROUND_OFF = "off"
         /** Eigener Konfigurationsordner (`--config-dir`, Systemeigenschaft [DIR_PROPERTY]) bzw. `~/.config/claudia`. */
         const val DIR_PROPERTY = "claudia.config.dir"
         fun defaultDir(): File = System.getProperty(DIR_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)

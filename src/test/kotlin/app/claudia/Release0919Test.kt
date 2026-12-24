@@ -45,11 +45,11 @@ class Release0919Test {
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } } }
 
     @Test fun versionIs0919() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"2.0.0\""))
     }
 
     /** Claudia mit Stub-Modell; Peer-Verkehr über echtes HTTP (Mutter ↔ Klon), Modell-Erkennung über [discovery]. */
@@ -181,7 +181,7 @@ class Release0919Test {
         val mother = app(dir = dir, gui = true)
         runBlocking { mother.peers.refresh() }
         clone.cloneTasks.add("Festplatten-Check", "Wie voll ist /var?", 120, null, true, System.currentTimeMillis())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(mother, "LIGHT", {}, {}) } }
         mother.openSettings(SettingsPage.CLONES); waitForIdle()
         waitUntil(10_000) { runCatching { onNodeWithText("Festplatten-Check").assertExists(); true }.getOrDefault(false) }
         onNodeWithText("alle 2 h").assertExists()

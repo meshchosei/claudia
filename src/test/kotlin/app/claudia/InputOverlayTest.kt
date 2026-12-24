@@ -64,7 +64,7 @@ class InputOverlayTest {
     @Test fun inputGrowsOverTheChatAndScrollsAtTheLimit() = runDesktopComposeUiTest(width = 1280, height = 860) {
         val c = claudia()
         val s = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun bounds(desc: String) = onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
         fun count(desc: String) = onAllNodesWithContentDescription(desc).fetchSemanticsNodes().size
         fun range() = onNodeWithContentDescription(CHAT_LIST).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
@@ -117,7 +117,7 @@ class InputOverlayTest {
     @Test fun queueBarOverlaysTheChatWithoutHidingTheEnd() = runDesktopComposeUiTest(width = 1280, height = 860) {
         val c = claudia()
         val s = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun bounds(desc: String) = onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
         fun range() = onNodeWithContentDescription(CHAT_LIST).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         c.send((1..80).joinToString("\n") { "Zeile $it" }, session = s)

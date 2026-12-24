@@ -515,11 +515,108 @@ class Claudia(
             onStepModel = { m -> s.routedModel.value = m.takeIf { s.routerOn.value } },
             toolsAllowed = { toolsOn(s) },
             // Teilaufträge eines Klons melden Fehler sofort an die Mutter – sie entscheidet über Modell oder Klon
-            retryDelaysMs = { if (s.runningDelegated) emptyList() else retryDelaysMs })
+            retryDelaysMs = { if (s.runningDelegated) emptyList() else retryDelaysMs },
+            onFileChanged = { path -> fileWritten(path, s); markChanged(s, setOf(path)) },
+            watchFiles = { watchFiles(s) },
+            // nur bei offenem Code-Fenster: sonst bleiben die Anfragen wie bisher
+            streamTools = { s.id in _codeWindows.value }, streamCli = { gui }, onTool = { onToolEvent(s, it) })
         return s
+    }
+
+    // ---- Vom Modell geänderte Dateien je Tab (Markierung im Code-Fenster)
+
+    /** Zuletzt bekannter Schreiber einer Datei: Tab-ID bzw. "" = Nutzer im Code-Fenster, mit Zeitpunkt. */
+    private val lastWriter = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private fun fileWritten(path: String, s: ChatSession?) { lastWriter[path] = (s?.id ?: "") to System.nanoTime() }
+    /** Laufende Datei-Aufrufe je Tab, damit ein währenddessen geöffnetes Code-Fenster sie sofort zeigt; zugleich Sperre für die Reihenfolge. */
+    private val liveCalls = java.util.concurrent.ConcurrentHashMap<String, LinkedHashMap<String, app.claudia.llm.ToolEvent.Writing>>()
+    private fun callsOf(id: String) = liveCalls.computeIfAbsent(id) { LinkedHashMap() }
+    /** Datei-Aufrufe des Modells an das Code-Fenster genau dieses Tabs melden. */
+    private fun onToolEvent(s: ChatSession, e: app.claudia.llm.ToolEvent) {
+        if (!gui) return
+        // CLI-Programme schreiben selbst: die Markierung kommt so schon während des Laufs
+        if (e is app.claudia.llm.ToolEvent.Finished && e.ok && e.path != null) runCatching {
+            app.claudia.code.CodeInspector.resolve(s.workspace.value, e.path).takeIf { it.isFile }?.let { fileWritten(it.path, s); markChanged(s, setOf(it.path)) }
+        }
+        val calls = callsOf(s.id)
+        synchronized(calls) {
+            when (e) {
+                is app.claudia.llm.ToolEvent.Writing -> calls[e.id] = e
+                is app.claudia.llm.ToolEvent.Finished -> calls.remove(e.id)
+                app.claudia.llm.ToolEvent.Idle -> calls.clear()
+            }
+            runCatching { _codeWindows.value[s.id]?.onTool(e) }
+        }
+    }
+    private fun markChanged(s: ChatSession, paths: Set<String>) { if (paths.isNotEmpty()) s.changedFiles.update { it + paths } }
+
+    /** Abstand (ms), in dem der Arbeitsordner während eines CLI-Laufs oder Shell-Befehls geprüft wird. */
+    private val watchMs = 250L
+
+    /**
+     * Shell-Befehle und CLI-Programme schreiben an den Datei-Werkzeugen vorbei: den Arbeitsordner beobachten, bei offenem
+     * Code-Fenster laufend ([watchMs]), sonst einmal am Ende. Nicht zugerechnet wird, was in der Zeit nachweislich der
+     * Nutzer (Code-Fenster) oder ein anderer Tab geschrieben hat, und nichts, solange ein anderer Tab im selben Ordner
+     * arbeitet – dann ist der Urheber unklar (gemeldete Datei-Aufrufe erscheinen trotzdem, siehe [onToolEvent]).
+     */
+    private fun watchFiles(s: ChatSession): () -> Unit {
+        if (!gui) return {}
+        val root = s.workspace.value.canonicalFile
+        fun shared() = (_sessions.value + _background.value).any { o -> o !== s && o.busy.value && o.workspace.value.canonicalPath.let { p ->
+            p == root.path || p.startsWith(root.path + File.separator) || root.path.startsWith(p + File.separator) } }
+        var since = System.nanoTime()
+        var unclear = shared()
+        val first = app.claudia.code.FileSnapshot.take(root)
+        val whole = first != null                              // Ordner zu groß: nur die offenen Dateien beobachten
+        var known = first.orEmpty()
+        // eben erst entstandene Dateien sind oft Zwischendateien, die gleich umbenannt werden: erst melden, wenn sie bleiben
+        var fresh = emptySet<String>()
+        fun check(last: Boolean) {
+            val w = _codeWindows.value[s.id]
+            if (w == null && !last) return
+            val now = System.nanoTime()
+            val full = if (whole) app.claudia.code.FileSnapshot.take(root) else null
+            val after = full ?: w?.watched() ?: return
+            val news = after.filter { (p, v) -> known[p] != v && (full != null || p in known) }.keys
+            val created = news.filterTo(HashSet()) { it !in known }
+            val held = if (last) emptySet() else created - fresh
+            // war eben noch ein anderer Tab beteiligt, gehört auch dieser Abschnitt noch niemandem
+            val busy = shared(); val skip = busy || unclear
+            val from = since
+            known = if (full != null) full - held else known + after
+            fresh = held; since = now; unclear = busy
+            if (skip) return
+            val changed = (news - held).filterTo(HashSet()) { p -> lastWriter[p]?.let { (who, at) -> who == s.id || at < from } ?: true }
+            if (changed.isEmpty()) return
+            markChanged(s, changed)
+            runCatching { w?.filesChanged(changed, created = changed intersect created) }
+        }
+        val lock = Any()
+        val stopped = java.util.concurrent.atomic.AtomicBoolean()
+        val job = scope.launch(Dispatchers.IO) {
+            var pause = watchMs
+            while (!stopped.get()) {
+                if (whole) _codeWindows.value[s.id]?.let { w -> val at = synchronized(lock) { known }; runCatching { w.remember(at) } }
+                delay(pause)
+                val start = System.nanoTime()
+                synchronized(lock) { if (!stopped.get()) runCatching { check(last = false) } }
+                pause = maxOf(watchMs, (System.nanoTime() - start) / 1_000_000 * 4)     // große Ordner seltener
+            }
+        }
+        return {
+            stopped.set(true); job.cancel()
+            synchronized(lock) { runCatching { check(last = true) } }
+        }
     }
     /** Ansicht der Chat-Bühne (Aufteilung, Kacheln, Seitenleiste). Muss vor dem Laden der Tabs stehen. */
     val stage = WorkStage()
+    // Code-Inspektoren: ebenfalls vor dem Laden der Tabs, das sie wieder öffnet
+    private val _codeWindows = MutableStateFlow<Map<String, app.claudia.code.CodeInspector>>(emptyMap())
+    /** Offene Code-Fenster: Tab-ID → Inspektor. Höchstens eines je Tab; Werkzeuge und MCP haben darauf keinen Zugriff. */
+    val codeWindows: StateFlow<Map<String, app.claudia.code.CodeInspector>> = _codeWindows
+    private val _codePopped = MutableStateFlow<Set<String>>(emptySet())
+    /** Tabs, deren Code-Inspektor ein eigenes Fenster behalten soll, bis er zurückgeholt wird. */
+    val codePopped: StateFlow<Set<String>> = _codePopped
     init { _sessions.value.forEach(::attachAgent); restoreTabs(); stage.onChange = ::saveTabs }
     /** Ein laufender Teilauftrag ohne Fortschritt so lange gilt als hängend und wird von einem neuen Teilauftrag abgelöst. */
     var SUPERSEDE_AFTER_MS = 60_000L
@@ -1740,6 +1837,27 @@ class Claudia(
         _backgroundOpacity.value = v
         config.backgroundOpacity = v
     }
+    private val _backgroundImage = MutableStateFlow(config.backgroundImage)
+    /** Gewähltes Hintergrundbild (Werte wie [Config.backgroundImage]); wirkt sofort in allen Fenstern. */
+    val backgroundImage: StateFlow<String?> = _backgroundImage
+    fun setBackgroundImage(source: String?) { _backgroundImage.value = source; config.backgroundImage = source }
+    private val _backgroundPosition = MutableStateFlow(config.backgroundPosition)
+    /** Ausrichtung des Hintergrundbilds im Chat-Fenster. */
+    val backgroundPosition: StateFlow<app.claudia.core.BackdropPosition> = _backgroundPosition
+    fun setBackgroundPosition(p: app.claudia.core.BackdropPosition) { _backgroundPosition.value = p; config.backgroundPosition = p }
+    private val _backgroundScale = MutableStateFlow(config.backgroundScale)
+    /** Bildgröße in Prozent ([Config.backgroundScale]). */
+    val backgroundScale: StateFlow<Int> = _backgroundScale
+    fun setBackgroundScale(percent: Int) {
+        val v = percent.coerceIn(25, 150)
+        if (v == _backgroundScale.value) return
+        _backgroundScale.value = v
+        config.backgroundScale = v
+    }
+    private val _backgroundMainOnly = MutableStateFlow(config.backgroundMainOnly)
+    /** „Nur im Hauptfenster“: Einzel-Fenster zeigen dann nur die Grundfarbe. */
+    val backgroundMainOnly: StateFlow<Boolean> = _backgroundMainOnly
+    fun setBackgroundMainOnly(on: Boolean) { _backgroundMainOnly.value = on; config.backgroundMainOnly = on }
 
     private val _settings = MutableStateFlow<SettingsPage?>(null)
     /** Geöffnete Einstellungs-Kategorie (null = Overlay zu). */
@@ -2056,8 +2174,18 @@ class Claudia(
     private fun splitModelIds(text: String): List<String> = text.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Arbeitsordner des angezeigten Tabs wechseln (andere Tabs behalten ihren). */
-    fun setWorkspace(dir: File) {
-        val s = _active.value
+    /**
+     * Arbeitsordner aus dem Auswahlfenster für den Tab [s], der es geöffnet hat (angezeigt ist inzwischen vielleicht ein
+     * anderer). Liefert den Grund, falls es nicht geht: ein laufender Auftrag verlöre sonst sein Gespräch.
+     */
+    fun pickWorkspace(s: ChatSession, dir: File): String? {
+        if (s !in _sessions.value) return tr("Der zugehörige Tab ist geschlossen. Bitte abbrechen und neu wählen.")
+        if (s.busy.value) return tr("Der Tab arbeitet gerade – den Arbeitsordner erst danach ändern.")
+        setWorkspace(dir, s)
+        return null
+    }
+
+    fun setWorkspace(dir: File, s: ChatSession = _active.value) {
         s.workspace.value = dir.canonicalFile
         // hat der Tab einen eigenen Ordner (Tab-Preferences), bleibt die Wahl bei ihm
         if (s.prefs.value.workspace != null) s.prefs.value = s.prefs.value.copy(workspace = dir.canonicalPath)
@@ -2230,7 +2358,186 @@ class Claudia(
         if (s.busy.value || s.pending.value != null || s.queue.value.isNotEmpty()) { requestCloseTab(id); return }
         val content = s.draft.isNotBlank() || s.attachments.value.isNotEmpty() ||
             s.history.events.value.any { it.kind == HistoryEvent.Kind.PROMPT && it.seq >= s.chatFrom.value }
-        if (content) attachTab(id) else closeTab(id)
+        if (content) attachTab(id) else requestCloseTab(id)
+    }
+
+    // ------------------------------------------------------------------ Code-Fenster (Code-Inspektor, 1:1 je Tab)
+
+    /** Ist der Code-Inspektor des Tabs geöffnet (angedockt oder als eigenes Fenster)? */
+    fun isCodeInspectorOpen(id: String): Boolean = id in _codeWindows.value
+
+    /** Ist der geöffnete Code-Inspektor des Tabs als eigenes Fenster herausgelöst? */
+    fun isCodeInspectorDetached(id: String): Boolean = isCodeInspectorOpen(id) && id in _codePopped.value
+
+    /** Ist im Hauptfenster Platz für den Code-Inspektor des Tabs (Einzelansicht, Tab nicht herausgelöst)? */
+    fun canDockCode(id: String): Boolean = stage.layout.value == PaneLayout.ONE && id !in _detached.value
+
+    /** Steht der Code-Inspektor des Tabs im Hauptfenster neben dem Gespräch? Sonst hat er ein eigenes Fenster. */
+    fun codeDocked(id: String): Boolean = id in _codeWindows.value && id !in _codePopped.value && canDockCode(id)
+
+    /** Im Hauptfenster gerade sichtbarer Code-Inspektor (der des angezeigten Tabs) oder null. */
+    fun dockedCode(): app.claudia.code.CodeInspector? = _mainTab.value.id.let { id -> _codeWindows.value[id]?.takeIf { codeDocked(id) } }
+
+    /** Liegt der Tastatur-Fokus im angedockten Code-Inspektor? Dann gilt Strg+W ihm und nicht dem Chat-Tab. */
+    @Volatile var codeFocused = false
+
+    /** Code-Inspektor in ein eigenes Fenster herauslösen. */
+    fun popCode(id: String): Boolean {
+        if (!codeDocked(id)) return false
+        _codePopped.value = _codePopped.value + id
+        saveTabs()
+        raiseCode(id)
+        return true
+    }
+
+    /** Code-Inspektor zurück ins Hauptfenster holen und dort mit seinem Tab zeigen; false = dort ist kein Platz ([canDockCode]). */
+    fun dockCode(id: String): Boolean {
+        if (id !in _codeWindows.value || !canDockCode(id)) return false
+        _codePopped.value = _codePopped.value - id
+        saveTabs()
+        selectTab(id)
+        raiseWindow(null)
+        return true
+    }
+
+    /** Code-Inspektor sichtbar machen: sein Fenster nach vorn holen bzw. seinen Tab anzeigen. */
+    private fun raiseCode(id: String) {
+        if (codeDocked(id)) { selectTab(id); raiseWindow(null) } else _codeRaise.value = id to _codeRaise.value.second + 1
+    }
+
+    private fun dropCode(ids: Set<String>) {
+        _codeWindows.value = _codeWindows.value - ids
+        _codePopped.value = _codePopped.value - ids
+    }
+
+    private val _codeRaise = MutableStateFlow<Pair<String?, Int>>(null to 0)
+    /** Bitte, das Code-Fenster eines Tabs nach vorn zu holen (Tab-ID, laufende Nummer). */
+    val codeRaise: StateFlow<Pair<String?, Int>> = _codeRaise
+
+    private val _codeTreeOpen = MutableStateFlow(!config.codeTreeCollapsed)
+    /** Dateibaum im Code-Inspektor aufgeklappt? Gilt für alle Tabs und bleibt gespeichert. */
+    val codeTreeOpen: StateFlow<Boolean> = _codeTreeOpen
+    fun setCodeTreeOpen(open: Boolean) {
+        // der Statuspunkt im schmalen Streifen meldet nur, was nach dem Einklappen passiert
+        if (!open) _codeWindows.value.values.forEach { it.treeSeen() }
+        _codeTreeOpen.value = open
+        config.codeTreeCollapsed = !open
+    }
+    private val _codeTreeWidth = MutableStateFlow(config.codeTreeWidth)
+    /** Gezogene Breite des Dateibaums in dp (null = Standard); [saveCodeSplits] speichert sie nach dem Ziehen. */
+    val codeTreeWidth: StateFlow<Float?> = _codeTreeWidth
+    fun setCodeTreeWidth(dp: Float?) { _codeTreeWidth.value = dp }
+    private val _codeChatShare = MutableStateFlow(config.codeChatShare)
+    /** Gezogener Anteil des Gesprächs neben dem angedockten Code-Inspektor (null = 1/3). */
+    val codeChatShare: StateFlow<Float?> = _codeChatShare
+    fun setCodeChatShare(share: Float?) { _codeChatShare.value = share?.coerceIn(0.2f, 0.7f) }
+    /** Lage der Trennlinien speichern (nach dem Loslassen, nicht bei jeder Mausbewegung). */
+    fun saveCodeSplits() { config.codeTreeWidth = _codeTreeWidth.value; config.codeChatShare = _codeChatShare.value }
+
+    /**
+     * Code-Inspektor des Tabs öffnen oder, falls schon offen, nach vorn holen; null = unbekannter Tab. Er öffnet sich im
+     * Hauptfenster neben dem Gespräch; ist dort kein Platz ([canDockCode]), als eigenes Fenster.
+     */
+    @Synchronized fun openCodeWindow(id: String): app.claudia.code.CodeInspector? {
+        val s = _sessions.value.firstOrNull { it.id == id } ?: return null
+        val open = _codeWindows.value[id] ?: newInspector(s).also {
+            if (!canDockCode(id)) _codePopped.value = _codePopped.value + id
+            val calls = callsOf(id)
+            synchronized(calls) {
+                _codeWindows.value = _codeWindows.value + (id to it)
+                // mitten im Lauf geöffnet: was gerade geschrieben wird, sofort zeigen
+                calls.values.forEach { e -> runCatching { it.onTool(e.copy(untouched = false)) } }
+            }
+            saveTabs()
+        }
+        if (!codeDocked(id)) raiseCode(id)
+        return open
+    }
+
+    private fun newInspector(s: ChatSession) = app.claudia.code.CodeInspector(s) { fileWritten(it.path, null) }
+
+    /** Anlass der Rückfrage zu ungespeicherten Änderungen: Code-Fenster schließen, Tab schließen ([tab]) oder Programm beenden. */
+    data class CodeCloseAsk(/** Tab-ID, null = Programm beenden. */ val id: String?, val tab: CloseChoice? = null)
+    enum class CodeCloseChoice { SAVE, DISCARD, CANCEL }
+    private val _codeAsk = MutableStateFlow<CodeCloseAsk?>(null)
+    val codeAsk: StateFlow<CodeCloseAsk?> = _codeAsk
+    private var quitAction: (() -> Unit)? = null
+
+    private fun codeDirty(id: String): Boolean = _codeWindows.value[id]?.dirty == true
+
+    /** × bzw. Strg+W am Code-Fenster; mit ungespeicherten Änderungen wird erst gefragt. true = geschlossen. */
+    fun requestCloseCodeWindow(id: String): Boolean {
+        if (codeDirty(id)) { _codeAsk.value = CodeCloseAsk(id); return false }
+        dropCode(setOf(id))
+        saveTabs()
+        return true
+    }
+
+    /** Programm beenden; mit ungespeicherten Änderungen in Code-Fenstern wird erst gefragt. */
+    fun requestQuit(quit: () -> Unit) {
+        if (_codeWindows.value.keys.none(::codeDirty)) return quit()
+        quitAction = quit
+        _codeAsk.value = CodeCloseAsk(null)
+    }
+
+    /** Antwort auf [codeAsk]; true = geschlossen. Klappt das Speichern nicht, bleibt alles offen und das Code-Fenster zeigt den Grund. */
+    fun resolveCodeClose(choice: CodeCloseChoice): Boolean {
+        val ask = _codeAsk.value ?: return false
+        _codeAsk.value = null
+        val quit = quitAction; quitAction = null
+        if (choice == CodeCloseChoice.CANCEL) return false
+        val windows = _codeWindows.value.filterKeys { ask.id == null || it == ask.id }
+        if (choice == CodeCloseChoice.SAVE) for ((id, w) in windows) for (doc in w.dirtyDocs) if (!w.save(doc)) {
+            w.open(doc.file)
+            raiseCode(id)
+            return false
+        }
+        // beim Beenden bleiben die Inspektoren geöffnet, damit sie beim nächsten Start wieder da sind
+        if (ask.id == null) {
+            for (w in windows.values) w.dirtyDocs.forEach(w::discard)
+            quit?.invoke()
+            return true
+        }
+        dropCode(windows.keys)
+        saveTabs()
+        return if (ask.tab != null) leaveTab(ask.id, ask.tab) else true
+    }
+
+    /** Ergebnis von [requestCodeReview]. */
+    sealed interface CodeReview {
+        /** Prüfung läuft im verknüpften Tab. */
+        data object Sent : CodeReview
+        /** Der Tab arbeitet noch; die Prüfung steht in seiner Warteschlange. */
+        data object Queued : CodeReview
+        /** Der Pfad sieht nach Zugangsdaten aus – vor dem Senden an das Modell nachfragen. */
+        data object AskSensitive : CodeReview
+        data class Refused(val reason: String) : CodeReview
+    }
+
+    /**
+     * „Änderung prüfen“: angezeigte Datei des Code-Fensters von Tab [id] speichern und die Prüf-Anfrage in genau diesem
+     * Tab abschicken – unabhängig davon, welcher Tab gerade angezeigt wird.
+     */
+    @Synchronized fun requestCodeReview(id: String, sensitiveOk: Boolean = false): CodeReview {
+        val w = _codeWindows.value[id]
+        val s = _sessions.value.firstOrNull { it.id == id }
+        val doc = w?.current
+        if (w == null || s == null || doc == null || !w.reviewable) return CodeReview.Refused(tr("Nichts zu prüfen: Bitte zuerst etwas ändern oder markieren."))
+        if (outletOf(s) != null) return CodeReview.Refused(tr("Dieser Tab gehört zu einem Nachrichtenkanal – Eingaben gingen dort nach außen. Bitte einen normalen Chat-Tab nutzen."))
+        if (s.model.value == null) return CodeReview.Refused(tr("Der Tab hat kein Modell. Bitte zuerst eines auswählen."))
+        if (!sensitiveOk && FileGuard.isSensitive(doc.file.path)) return CodeReview.AskSensitive
+        // gespeichert wird genau der Stand, der auch in der Anfrage steht
+        if (doc.dirty && !w.save(doc)) return CodeReview.Refused(w.notice?.text ?: tr("Nicht gesendet: Die Datei wurde außerhalb geändert."))
+        val text = doc.base
+        val prompt = app.claudia.code.CodeInspector.reviewPrompt(doc)
+        val started = !s.busy.value && send(prompt, session = s)
+        // Anhänge und Entwurf im Eingabefeld des Tabs bleiben unberührt
+        if (!started) {
+            s.queue.value = s.queue.value + QueuedPrompt(s.queueIds.incrementAndGet(), prompt)
+            startNextQueued(s); saveTabs()
+        }
+        w.reviewed(doc, text)
+        return if (started) CodeReview.Sent else CodeReview.Queued
     }
 
     /** Nächsten (+1) bzw. vorigen (−1) Tab anzeigen. */
@@ -2370,6 +2677,7 @@ class Claudia(
         val wasDetached = s.id in _detached.value
         val i = mainTabs().indexOf(s)
         release(s.id)
+        dropCode(setOf(s.id))        // das Code-Fenster gehört zum Tab und schließt mit ihm
         _sessions.value = list - s
         // das Hauptfenster bleibt nie leer: notfalls kehrt ein ausgelöster Tab zurück
         if (mainTabs().isEmpty()) _sessions.value.firstOrNull()?.let { release(it.id) }
@@ -2409,7 +2717,7 @@ class Claudia(
     fun requestCloseTab(id: String): Boolean {
         val s = _sessions.value.firstOrNull { it.id == id } ?: return false
         if (_sessions.value.size < 2) return false
-        if (!s.busy.value && s.pending.value == null && s.queue.value.isEmpty()) return closeTab(id)
+        if (!s.busy.value && s.pending.value == null && s.queue.value.isEmpty()) { leaveTab(id, CloseChoice.STOP_CLOSE); return true }
         _closeAsk.value = id
         return true
     }
@@ -2417,6 +2725,12 @@ class Claudia(
     /** Antwort auf den Schließen-Dialog umsetzen; true = Tab hat die Leiste verlassen. */
     fun resolveCloseTab(id: String, choice: CloseChoice): Boolean {
         if (_closeAsk.value == id) _closeAsk.value = null
+        return leaveTab(id, choice)
+    }
+
+    /** Tab nach [choice] schließen; mit ungespeicherten Änderungen in seinem Code-Fenster wird zuerst gefragt ([codeAsk]). */
+    private fun leaveTab(id: String, choice: CloseChoice): Boolean {
+        if (choice != CloseChoice.KEEP && codeDirty(id)) { _codeAsk.value = CodeCloseAsk(id, choice); return false }
         return when (choice) {
             CloseChoice.KEEP -> false
             CloseChoice.BACKGROUND -> sendToBackground(id)
@@ -2522,7 +2836,7 @@ class Claudia(
         TabInfo.State.OPEN, TabInfo.State.WORKING -> e.id?.let { id ->
             if (_sessions.value.none { it.id == id }) return false
             if (_sessions.value.size < 2) newTab()
-            closeTab(id, forget = true)
+            leaveTab(id, CloseChoice.STOP_DELETE)
         } ?: false
     }
 
@@ -2534,7 +2848,11 @@ class Claudia(
         if (!persistTabs || wiping) return
         runCatching {
             val json = JSONObject().put("version", 1).put("active", _mainTab.value.id)
-                .put("tabs", JSONArray(_sessions.value.map { it.toJson().apply { if (it.id in _detached.value) put("detached", true) } }))
+                .put("tabs", JSONArray(_sessions.value.map { it.toJson().apply {
+                    if (it.id in _detached.value) put("detached", true)
+                    if (isCodeInspectorOpen(it.id)) put("code_inspector_open", true)
+                    if (isCodeInspectorDetached(it.id)) put("code_inspector_detached", true)
+                } }))
                 .put("stage", stage.toJson { id -> _sessions.value.firstOrNull { it.id == id && it.named.value }?.title?.value })
             config.dir.mkdirs()
             val tmp = File(config.dir, "$TABS_FILE.tmp")
@@ -2569,6 +2887,24 @@ class Claudia(
                     ?: restored.firstOrNull { it.id == id })?.id
             }
         }
+        // Code-Inspektoren wieder öffnen, angedockt oder als eigenes Fenster wie beim Beenden
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)?.takeIf { it.optBoolean("code_inspector_open") } ?: continue
+            val s = restored.firstOrNull { it.id == o.optString("id") } ?: continue
+            val w = runCatching { newInspector(s) }.getOrNull() ?: continue
+            _codeWindows.value = _codeWindows.value + (s.id to w)
+            if (o.optBoolean("code_inspector_detached")) _codePopped.value = _codePopped.value + s.id
+        }
+    }
+
+    /**
+     * Gespeicherte Einträge eines Tabs ohne Gespräch (Startbildschirm): die Katalog-Meldung des letzten Starts ist überholt
+     * und entfällt, von gleichen Statusmeldungen bleibt die jüngste. Ein begonnenes Gespräch bleibt unverändert.
+     */
+    private fun withoutStaleNotes(events: List<JSONObject>): List<JSONObject> {
+        if (events.any { it.optString("kind") == HistoryEvent.Kind.PROMPT.name }) return events
+        return events.filterNot { e -> e.optString("kind") == HistoryEvent.Kind.SYSTEM.name && CATALOG_NOTES.any { e.optString("text").startsWith(it) } }
+            .asReversed().distinctBy { it.optString("kind") to it.optString("text") }.asReversed()
     }
 
     private fun restoreTab(o: JSONObject): ChatSession {
@@ -2594,12 +2930,12 @@ class Claudia(
             s.queuePaused.value = s.queue.value.isNotEmpty()
         }
         val ev = o.optJSONArray("events") ?: JSONArray()
-        for (i in 0 until ev.length()) {
-            val e = ev.getJSONObject(i)
+        for (e in withoutStaleNotes((0 until ev.length()).map(ev::getJSONObject))) {
             val kind = runCatching { HistoryEvent.Kind.valueOf(e.getString("kind")) }.getOrNull() ?: continue
             val delivery = HistoryEvent.Delivery.entries.firstOrNull { it.name == e.optString("delivery") }
             s.history.restore(kind, e.optString("text"), e.optLong("time", System.currentTimeMillis()), e.optString("tool").ifEmpty { null }, e.optString("file").ifEmpty { null }, delivery)
             when (kind) {
+                HistoryEvent.Kind.FILE_CHANGE -> e.optString("file").takeIf { it.isNotEmpty() }?.let { markChanged(s, setOf(it)) }
                 HistoryEvent.Kind.PROMPT -> if (delivery != HistoryEvent.Delivery.FAILED) s.agent.conversation += JSONObject().put("role", "user").put("content", e.optString("text"))
                 HistoryEvent.Kind.ANSWER -> s.agent.conversation += JSONObject().put("role", "assistant").put("content", e.optString("text"))
                 else -> {}
@@ -3238,7 +3574,7 @@ class Claudia(
 
 
     /** Chat leeren: Anzeige und Gesprächskontext zurücksetzen, ohne die Sitzung ins Archiv zu legen. */
-    fun clearChat() { val s = _active.value; if (!s.busy.value) { s.agent.reset(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")); saveTabs() } }
+    fun clearChat() { val s = _active.value; if (!s.busy.value) { s.agent.reset(); s.changedFiles.value = emptySet(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Chat geleert")); saveTabs() } }
 
     /** Einstellungen zeichnen gerade ein Kürzel auf – globale Kürzel ruhen so lange. */
     @Volatile var shortcutRecording = false
@@ -3259,7 +3595,7 @@ class Claudia(
     fun newChat() {
         val s = _active.value
         if (s.busy.value) return
-        archiveSession(); s.agent.reset(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch"))
+        archiveSession(); s.agent.reset(); s.changedFiles.value = emptySet(); s.routedModel.value = null; s.chatFrom.value = s.history.nextSeq; s.history.add(HistoryEvent.Kind.SYSTEM, tr("Neues Gespräch"))
         s.autoTitle = true; s.title.value = "Chat"; saveTabs()
     }
 
@@ -4010,6 +4346,8 @@ class Claudia(
 val CLONE_SCAN_PORTS = 47920..47949
 /** Offene Chat-Tabs (Titel, Ordner, Modell, sichtbares Gespräch) – über Neustarts hinweg. */
 const val TABS_FILE = "tabs.json"
+/** Anfang der Meldung „Free-LLM-Katalog aktualisiert“ (DE/EN; gespeichert ist sie in der Sprache von damals). */
+private val CATALOG_NOTES = listOf("Free-LLM-Katalog aktualisiert:", "Free LLM catalog updated:")
 const val MAX_TABS = 12
 /** Tab des laufenden Auftrags (im Coroutine-Kontext eines Laufs gesetzt, siehe [Claudia.current]). */
 internal val CURRENT_SESSION = ThreadLocal<ChatSession?>()

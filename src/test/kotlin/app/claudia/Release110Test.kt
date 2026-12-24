@@ -64,10 +64,10 @@ class Release110Test {
     private fun linux(): Map<ShortcutAction, KeyCombo> = ShortcutAction.entries.associateWith { KeyCombo.parse(it.linux)!! }
 
     @Test fun versionIs110() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"2.0.0\""))
         listOf("README.md", "HANDBUCH.md", "docs/index.html").forEach { assertTrue(it, File(it).readText().contains("Neu in 1.1.0")) }
     }
 
@@ -163,7 +163,7 @@ class Release110Test {
     @Test fun settingsListEveryShortcut() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.openSettings(Claudia.SettingsPage.INTERFACE)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(SHORTCUT_OVERVIEW).assertExists()
         ShortcutOverview.groups(c.shortcuts.state.value.bindings).forEach { g ->
@@ -178,7 +178,7 @@ class Release110Test {
     @Test fun tooltipsNameTheShortcutAndLetClicksThrough() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.shortcuts.applyPreset(ShortcutPreset.LINUX)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun tipShown(text: String, sub: Boolean = false) =
             onAllNodes(hasText(text, substring = sub), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

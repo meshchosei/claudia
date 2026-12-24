@@ -15,6 +15,10 @@ data class HistoryEvent(val timeMs: Long, val kind: Kind, val text: String, val 
     enum class Kind { PROMPT, TOOL_CALL, TOOL_RESULT, FILE_CHANGE, ANSWER, ERROR, REVIEW, SYSTEM }
 }
 
+/** Die [n] jüngsten Meldungen für den Startbildschirm; gleiche Meldungen erscheinen nur einmal, an der Stelle der jüngsten. */
+fun startNotes(events: List<HistoryEvent>, n: Int = 3): List<HistoryEvent> =
+    events.asReversed().distinctBy { it.kind to it.text }.take(n).asReversed()
+
 class History(private val max: Int = 1000, private val now: () -> Long = System::currentTimeMillis) {
     private val _events = MutableStateFlow<List<HistoryEvent>>(emptyList())
     val events: StateFlow<List<HistoryEvent>> = _events

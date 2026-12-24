@@ -32,6 +32,13 @@ interface Http {
     suspend fun postAbortable(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000): HttpResult? =
         kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { post(url, body, headers, timeoutMs) }
             .also { currentCoroutineContext().ensureActive() }
+
+    /**
+     * Wie [postAbortable], meldet aber jede Zeile der Antwort an [onLine], sobald sie da ist (Datenstrom). Das Ergebnis
+     * enthält danach den ganzen Text. Standard: alle Zeilen auf einmal am Ende.
+     */
+    suspend fun postLines(url: String, body: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 120_000, onLine: (String) -> Unit): HttpResult? =
+        postAbortable(url, body, headers, timeoutMs)?.also { it.body.lines().forEach(onLine) }
 }
 
 /** Zähler hart abgebrochener HTTP-Anfragen (Diagnose und Tests). */
@@ -62,11 +69,26 @@ class JdkHttp(followRedirects: Boolean = true) : Http {
         return abortable(req)
     }
 
+    override suspend fun postLines(url: String, body: String, headers: Map<String, String>, timeoutMs: Long, onLine: (String) -> Unit): HttpResult? {
+        val req = request(HttpRequest.newBuilder(URI(url)).POST(HttpRequest.BodyPublishers.ofString(body)), mapOf("Content-Type" to "application/json") + headers, timeoutMs)
+        return abortable(req) {
+            HttpResponse.BodySubscribers.fromLineSubscriber(LineCollector(onLine), { it.text.toString() }, Charsets.UTF_8, null)
+        }
+    }
+
+    private class LineCollector(private val onLine: (String) -> Unit) : java.util.concurrent.Flow.Subscriber<String> {
+        val text = StringBuilder()
+        override fun onSubscribe(s: java.util.concurrent.Flow.Subscription) = s.request(Long.MAX_VALUE)
+        override fun onNext(line: String) { text.append(line).append('\n'); onLine(line) }
+        override fun onError(e: Throwable) = Unit
+        override fun onComplete() = Unit
+    }
+
     override suspend fun getAbortable(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResult? =
         abortable(request(HttpRequest.newBuilder(URI(url)).GET(), headers, timeoutMs))
 
-    private suspend fun abortable(req: HttpRequest): HttpResult? {
-        val f = client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+    private suspend fun abortable(req: HttpRequest, handler: HttpResponse.BodyHandler<String> = HttpResponse.BodyHandlers.ofString()): HttpResult? {
+        val f = client.sendAsync(req, handler)
         return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { if (f.cancel(true)) HttpAborts.count.incrementAndGet() }
             f.whenComplete { r, e -> if (cont.isActive) cont.resumeWith(Result.success(if (e == null && r != null) runCatching { result(r) }.getOrNull() else null)) }

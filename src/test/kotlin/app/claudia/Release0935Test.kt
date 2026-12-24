@@ -57,11 +57,11 @@ class Release0935Test {
         autoFollowUp = false, instancesDir = tmp.newFolder(), gui = true).also { apps += it }
 
     @Test fun versionIs0935() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.6.0_amd64.deb"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_2.0.0_amd64.deb"))
         assertTrue(File("src/main/kotlin/app/claudia/ui/MultiPaneStage.kt").isFile)
     }
 
@@ -148,7 +148,7 @@ class Release0935Test {
     @Test fun layoutButtonsSwitchPanes() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         repeat(3) { c.newTab() }                                                          // 4 Tabs
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(STAGE + "1").assertExists()
         onNodeWithContentDescription(TAB_BAR).assertExists()                              // Einzelansicht mit Tab-Leiste
@@ -178,7 +178,7 @@ class Release0935Test {
         c.renameTab(t1.id, "Alpha"); c.renameTab(t2.id, "Beta"); c.renameTab(t3.id, "Gamma")
         c.selectTab(t1.id)
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onAllNodesWithText("Alpha").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
         onAllNodesWithText("Beta").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
@@ -215,7 +215,7 @@ class Release0935Test {
         val t1 = c.activeTab.value
         val t2 = c.newTab(); c.selectTab(t1.id)
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // Klick in Kachel 2 → ihr Tab wird der angezeigte
         onAllNodesWithContentDescription(CHAT_INPUT)[1].performClick(); waitForIdle()
@@ -227,7 +227,7 @@ class Release0935Test {
     @Test fun workModeCollapsesSidebarWithToggle() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.newTab()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(SIDE_CARDS).assertExists()
         onNodeWithContentDescription(SIDE_TOGGLE).assertIsDisplayed()

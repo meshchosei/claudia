@@ -133,7 +133,7 @@ class CloneDeployTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun formShowsSshTargetAndCheckboxOnlyForServer() = runDesktopComposeUiTest(width = 1360, height = 1000) {
         val (runner, _) = recorder(); val m = mother(runner)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(m, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(m, "LIGHT", {}, {}) } }
         m.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(CLONE_SSH_TARGET).performScrollTo().assertExists()

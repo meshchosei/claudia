@@ -62,11 +62,11 @@ class Release0923Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0923() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"2.0.0\""))
     }
 
     // ------------------------------------------------------------------ Klon-Modell: nur was der Klon meldet
@@ -121,7 +121,7 @@ class Release0923Test {
     @Test fun cloneAdminShowsTheModelAsTextWithCapabilitiesAndAnAutomaticCheck() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val clone = cloneWith(listOf(blind, seeing), active = seeing)
         val ctrl = motherFor(clone, listOf(blind))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
         waitUntil(10_000) { runCatching { onNodeWithContentDescription(MODEL_ACTIVE).assertExists(); true }.getOrDefault(false) }
@@ -146,7 +146,7 @@ class Release0923Test {
             }).also { apps += it }
         assertTrue(broken.startServer()); setModels(broken, listOf(seeing)); broken.selectModel(seeing)
         val ctrl = motherFor(broken, listOf(seeing))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
         waitUntil(10_000) { runCatching { onNodeWithText("✕ HTTP 429 (Rate-Limit)", substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
@@ -160,7 +160,7 @@ class Release0923Test {
         val unknown = LlmModel(groq, "unknown-8b")                           // nur die Mutter kennt
         val ctrl = motherFor(clone, listOf(blind, seeing, unknown, cli, ollama))
         val motherBefore = ctrl.model.value?.key
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         // oben steht das LLM des Klons
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + blind.id, substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
@@ -183,7 +183,7 @@ class Release0923Test {
         val many = (1..120).map { LlmModel(groq, "modell-%03d".format(it)) }
         val clone = cloneWith(many, active = many.last())
         val ctrl = motherFor(clone, many)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + many.last().id, substring = true, useUnmergedTree = true).assertExists(); true }.getOrDefault(false) }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()

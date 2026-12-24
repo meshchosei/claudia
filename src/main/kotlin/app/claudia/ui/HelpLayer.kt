@@ -213,6 +213,7 @@ internal sealed interface HbBlock {
 
 private val HB_HEADING_RE = Regex("""^(#{1,3}) (.+)$""")
 private val HB_ITEM_RE = Regex("""^(\s*)([-*]|\d+\.)\s+(.*)$""")
+private val HB_IMAGE_RE = Regex("""^!\[[^\]]*]\([^)]*\)$""")
 private val HB_TABLE_RULE_RE = Regex("""^\|[\s:|-]+\|$""")
 
 /** Markdown in Blöcke zerlegen; im Quelltext umbrochene Zeilen gehören zum selben Absatz bzw. Listenpunkt. */
@@ -235,7 +236,8 @@ internal fun handbookBlocks(text: String): List<HbBlock> {
         val last = blocks.lastOrNull()
         when {
             fence -> { code = mutableListOf(); open = false }
-            t.isEmpty() -> open = false
+            // reine Bildzeilen (Screenshots für GitHub) liegen nicht im Paket und entfallen in der App
+            t.isEmpty() || HB_IMAGE_RE.matches(t) -> open = false
             heading != null -> { blocks += HbBlock.Heading(heading[1].length, heading[2].trim()); open = false }
             t == "---" -> { blocks += HbBlock.Rule; open = false }
             t.startsWith("|") -> {

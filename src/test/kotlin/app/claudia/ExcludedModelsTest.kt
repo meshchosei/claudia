@@ -135,7 +135,7 @@ class ExcludedModelsTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun providerNameExpandsModelListWithToggle() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(SETTINGS_BUTTON).performClick(); waitForIdle()
         val header = onNodeWithContentDescription(PROVIDER_EXPAND + "llm7-io")

@@ -335,7 +335,7 @@ const val PREFS_MODEL_SCROLLBAR = "Bildlaufleiste Pref-Modelle"
 
 /** Einstellungs-Fenster eines Tabs: Überschreibungen der globalen Einstellungen nur für diesen Tab. */
 @Composable
-fun TabPrefsDialog(app: Claudia, pickFolder: () -> File?, /** Einzel-Fenster (Tab-ID), null = Hauptfenster. */ window: String? = null) {
+fun TabPrefsDialog(app: Claudia, pickFolder: FolderPicker, /** Einzel-Fenster (Tab-ID), null = Hauptfenster. */ window: String? = null) {
     val id by app.prefsFor.collectAsState()
     val detached by app.detached.collectAsState()
     val s = id?.takeIf { if (window == null) it !in detached else it == window }?.let { app.tabById(it) } ?: return
@@ -343,7 +343,7 @@ fun TabPrefsDialog(app: Claudia, pickFolder: () -> File?, /** Einzel-Fenster (Ta
 }
 
 @Composable
-private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File?) {
+private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: FolderPicker) {
     val b = LocalBauhaus.current
     val models by app.models.collectAsState()
     val globalRole by app.agentRole.collectAsState()
@@ -359,6 +359,9 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
     var query by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var providerFilter by remember { mutableStateOf<String?>(null) }
+    // das Auswahlfenster kann diesen Dialog überdauern
+    var closed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { closed = true } }
     // Tastatur-Anker: Enter übernimmt sofort (danach steht der Fokus wieder im Eingabefeld)
     val anchor = remember { FocusRequester() }
     val active by s.model.collectAsState()
@@ -435,7 +438,11 @@ private fun TabPrefsContent(app: Claudia, s: ChatSession, pickFolder: () -> File
                         Text("×", fontSize = 16.sp, color = b.muted, modifier = Modifier.semantics { contentDescription = PREFS_WORKSPACE_RESET }
                             .clickable { workspace = ""; error = null }.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
-                    TinyButton(tr("Wählen …"), PREFS_PICK_FOLDER) { pickFolder()?.let { workspace = it.path } }
+                    TinyButton(tr("Wählen …"), PREFS_PICK_FOLDER) {
+                        pickFolder {
+                            if (closed) tr("Die Tab-Einstellungen sind geschlossen. Bitte abbrechen und neu wählen.") else { workspace = it.path; error = null; null }
+                        }
+                    }
                 }
                 head("ARBEITSPROFIL")
                 PrefChoice(listOf<Pair<AgentRole?, String>>(null to tr("Global")) + AgentRole.entries.map { it to tr(it.label) }, role,

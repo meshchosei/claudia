@@ -57,7 +57,7 @@ class CopyUiTest {
         val c = claudia()
         c.history.add(HistoryEvent.Kind.PROMPT, "Wie spät ist es?")
         val answer = c.history.add(HistoryEvent.Kind.ANSWER, "Es ist 12:00 Uhr.")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         mainClock.autoAdvance = false
 

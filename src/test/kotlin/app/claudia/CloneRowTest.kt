@@ -71,7 +71,7 @@ class CloneRowTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun rowHasLargeTextButtonsAndDeleteNeedsConfirmation() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = controller(47999)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         // keine Mini-Symbole mehr, sondern Text-Buttons mit Mindestgröße und Abstand; Löschen abgesetzt ganz rechts
         listOf("▼", " ✎", " ✕", " ▸").forEach { onNodeWithText(it).assertDoesNotExist() }
@@ -108,7 +108,7 @@ class CloneRowTest {
     @Test fun checkButtonConnectsAndReportsFailure() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val clone = claudia(SecureLock(secret)); assertTrue(clone.startServer())
         val c = controller(clone.server.actualPort)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithText("  nicht erreichbar").assertExists()                                       // noch kein Durchlauf
         onNodeWithContentDescription(CLONE_CHECK + name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
@@ -168,7 +168,7 @@ class CloneRowTest {
         val cfg = Config(tmp.newFolder("cfg")); cfg["clone_source_dir"] = sources().path
         val c = claudia(cfg = cfg)
         c.cloneRunner = CloneBuild.Runner { cm, _, _, onLine -> onLine("PAKET: /x/claudia-clone-${cm[cm.indexOf("--name") + 1]}.tar.gz"); 0 }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_TARGET + "Server (SSH-Tunnel 47950+)").assertExists()

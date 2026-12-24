@@ -137,7 +137,7 @@ class SlashCommandsTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun helpOverlayOpensViaButtonAndF1AndSearches() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia(mutableListOf()); c.slash.seed()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(HELP_LAYER).assertDoesNotExist()
         onNodeWithContentDescription(HELP_BUTTON).assertIsDisplayed().performClick(); waitForIdle()

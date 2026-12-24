@@ -208,7 +208,7 @@ class Release093Test {
         val c = claudia()
         c.setWorkspace(tmp.newFolder("ws")); c.selectModel(model)
         c.history.add(HistoryEvent.Kind.PROMPT, "Nachricht im ersten Tab")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_PREFIX + "Chat").assertIsSelected()
         onNodeWithContentDescription(TAB_CLOSE + "Chat").assertDoesNotExist()          // × erst ab 2 Tabs
@@ -247,7 +247,7 @@ class Release093Test {
     }
 
     @Test fun versionIs093() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
     }
 }

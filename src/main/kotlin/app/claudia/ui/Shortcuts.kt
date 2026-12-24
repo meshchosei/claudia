@@ -25,7 +25,6 @@ import app.claudia.Claudia
 import app.claudia.KeyCombo
 import app.claudia.ShortcutAction
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * Globale Kürzel auswerten; true = verbraucht. [pickFolder] = Ordnerwahl (null = Strg+O nicht verfügbar).
@@ -33,17 +32,20 @@ import java.io.File
  * des [app.claudia.ShortcutManager] (u. a. „Laufende Antwort abbrechen“ = Esc). Fest und still bleiben F2 (Einstellungen
  * auf/zu), Alt+M (Modell-Auswahl auf/zu), Strg+O (Ordner) und Strg+R (Modelle neu laden).
  */
-fun handleShortcut(app: Claudia, e: KeyEvent, pickFolder: (() -> File?)? = null): Boolean =
+fun handleShortcut(app: Claudia, e: KeyEvent, pickFolder: FolderPicker? = null): Boolean =
     if (e.type == KeyEventType.KeyDown) handleShortcut(app, e.key, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed, pickFolder, meta = e.isMetaPressed)
     // Zeichen- und Loslass-Ereignis zu Alt+M verbrauchen, damit kein „m“ in ein Textfeld gerät
     else !app.shortcutRecording && altKey(e, Key.M, 'm') {}
 
 /** Dieselbe Auswertung ohne Ereignis-Objekt (Taste + Modifikatoren) – auch für Tests. */
-fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, pickFolder: (() -> File?)? = null,
+fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, pickFolder: FolderPicker? = null,
                    meta: Boolean = false): Boolean {
     if (app.shortcutRecording) return false                     // Einstellungen zeichnen gerade ein Kürzel auf
     val plain = !ctrl && !alt && !shift && !meta
     if (plain && key == Key.Escape) when {
+        // Rückfrage zu ungespeicherten Änderungen liegt über allem; Esc = Abbrechen
+        app.focusedWindow == null && app.codeAsk.value?.let { it.id == null || it.tab != null || app.codeDocked(it.id) } == true -> { app.resolveCodeClose(Claudia.CodeCloseChoice.CANCEL); return true }
+        app.focusedWindow == null && app.dockedCode()?.ask != null -> { app.dockedCode()?.ask = null; return true }
         // nur Overlays des fokussierten Fensters; sonst bricht Esc den Lauf dieses Fensters ab
         app.modelMenu.value && app.focusedWindow == null -> { app.setModelMenu(false); return true }   // liegt über allen Overlays
         app.editing.value != null && app.overlaysHere() -> { app.closeConfig(); return true }
@@ -60,7 +62,7 @@ fun handleShortcut(app: Claudia, key: Key, ctrl: Boolean = false, alt: Boolean =
         plain && key == Key.F11 -> { app.stage.toggleWorkMode(); true }
         ctrl && shift && !alt && !meta && key == Key.M -> { app.stage.toggleWorkMode(); true }
         plain && key == Key.F2 -> { if (app.settings.value != null && app.overlaysHere()) app.closeSettings() else { app.closeHelp(); app.openSettings() }; true }
-        cmd && key == Key.O && pickFolder != null -> { pickFolder()?.let { app.setWorkspace(it) }; true }
+        cmd && key == Key.O && pickFolder != null -> { changeWorkspace(app, pickFolder); true }
         cmd && key == Key.R -> { if (!app.discovering.value) app.scope.launch { runCatching { app.discoverModels() } }; true }
         else -> false
     }

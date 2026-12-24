@@ -194,7 +194,7 @@ class ChannelIntegrationTest {
         val c = claudia()
         c.saveMatrixConfig(matrix())
         connected(c)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openChannelChat(ChannelType.MATRIX); waitForIdle()
         onNodeWithContentDescription(CHAT_INPUT).performTextInput("Hallo Raum")
         onNodeWithText("Senden").performClick()
@@ -237,7 +237,7 @@ class ChannelIntegrationTest {
     @Test fun testButtonTurnsGreenOrRedAndResetsOnEdit() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
         var theme: Bauhaus? = null
-        setContent { ClaudiaTheme(false) { theme = LocalBauhaus.current; ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { theme = LocalBauhaus.current; ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); waitForIdle()
         fun button() = onNodeWithContentDescription(MATRIX_TEST)
         fun state() = button().fetchSemanticsNode().config[SemanticsProperties.StateDescription]
@@ -306,7 +306,7 @@ class ChannelIntegrationTest {
 
     @Test fun switchesAndFieldsSurviveLeavingThePageAndReloading() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); waitForIdle()
         onNodeWithContentDescription(MATRIX_AUTO_REPLY).performScrollTo().assertIsNotSelected().performClick(); waitForIdle()
         assertTrue("Umschalten speichert sofort", MatrixConfig.load(Config(c.config.dir)).autoReplyWithAi)
@@ -402,7 +402,7 @@ class ChannelIntegrationTest {
 
     @Test fun chatButtonIsMarkedWhileTheTabIsVisible() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         c.saveMatrixConfig(matrix(autoReply = false))
         connected(c)
@@ -424,7 +424,7 @@ class ChannelIntegrationTest {
 
     @Test fun gearNextToTheChatIconOpensTheChannelSettings() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         c.saveMatrixConfig(matrix(autoReply = false))
         connected(c)
@@ -458,7 +458,7 @@ class ChannelIntegrationTest {
 
     @Test fun sidebarShowsChannelBlockOnlyWhenActive() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         waitForIdle()
         onNodeWithContentDescription(CHANNEL_CARD_ROW + "Matrix").assertDoesNotExist()
@@ -561,7 +561,7 @@ class ChannelIntegrationTest {
 
     @Test fun settingsPageTakesOverTheCurrentModelAndProfile() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = withModels()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); waitForIdle()
         onNodeWithContentDescription(MATRIX_CHANNEL_MODEL).assert(hasText("Standard (aktives Modell)"))
         onNodeWithContentDescription(MATRIX_RESET_MODEL).assertDoesNotExist()
@@ -581,7 +581,7 @@ class ChannelIntegrationTest {
 
     @Test fun takingOverTheModelKeepsFieldEditsAndViceVersa() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = withModels()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); waitForIdle()
         onNodeWithContentDescription(MATRIX_SENDERS).performScrollTo().performTextInput("@ich:test"); waitForIdle()
         onNodeWithContentDescription(MATRIX_TAKE_MODEL).performScrollTo().performClick(); waitForIdle()

@@ -72,7 +72,7 @@ class TemplateEditTest {
         val c = claudia()
         val before = c.templates.list.value
         val mid = before[1]
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
 
         // Stift sitzt direkt vor dem Papierkorb

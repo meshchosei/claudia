@@ -124,7 +124,7 @@ class Release099Test {
         val app = claudia()
         setModels(app, listOf(local, a, bModel, c))
         app.selectModel(c)                    // zweistufig: das Menü zeigt nur den Anbieter des gewählten Modells (Groq)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(app, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(app, "LIGHT", {}, {}) } }
         waitForIdle()
         fun openMenu() { onNodeWithText("gamma-32b  ·", substring = true).performClick(); waitForIdle() }
         openMenu()

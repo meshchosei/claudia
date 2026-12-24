@@ -118,7 +118,7 @@ class SettingsOverlayTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun escapeClosesAndEditorOpensAboveSettings() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
         // Editor aus den Einstellungen: liegt darüber, nach Abbrechen sind die Einstellungen wieder da
@@ -137,7 +137,7 @@ class SettingsOverlayTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun ctrlCommaOpensSettings() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val input = onNode(androidx.compose.ui.test.hasSetTextAction())
         input.requestFocus()
@@ -158,7 +158,7 @@ class SettingsOverlayTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun navigationScrollsInLowWindowWithoutStealingContentScroll() = runDesktopComposeUiTest(width = 1360, height = 520) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
         val last = SETTINGS_NAV_PREFIX + "System-Check"
@@ -174,7 +174,7 @@ class SettingsOverlayTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun navigationItemsHaveNoRedundantTooltip() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(SettingsPage.MODELS); waitForIdle()
         val item = onNodeWithContentDescription(SETTINGS_NAV_PREFIX + "Klone")

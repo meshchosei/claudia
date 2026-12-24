@@ -120,8 +120,8 @@ class SetupBackupTest {
         val c = Claudia(src, FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder("ws")) }
         val zip = File(tmp.root, "ui.zip")
-        FilePickers.saveZip = { zip }; FilePickers.openZip = { zip }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        FilePickers.saveZip = { _, _, done -> done(zip) }; FilePickers.openZip = { _, done -> done(zip) }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(SETUP_WITH_KEYS).performScrollTo().performClick(); waitForIdle()
         onNodeWithContentDescription(SETUP_EXPORT).performScrollTo().performClick(); waitForIdle()

@@ -195,7 +195,7 @@ class MotherRoleTest {
         val b = gui(); b.startServer()
         b.secureClones.add(SecureClone("probe", "ab".repeat(32), 0, "amd64", 47999))
         b.remotes.add(RemoteInstance("127.0.0.1", 47999, "ab".repeat(32), "claudia-clone-probe (SSH-Tunnel)"))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(b, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(b, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithText("Schwester").assertExists()                                                  // Cockpit
         onNodeWithText("Mutter: ${a.instances.selfId} · Port ${a.server.actualPort} (dieser Rechner)").assertExists()
@@ -306,7 +306,7 @@ class MotherRoleTest {
         ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
         ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
         runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
         waitUntil(5000) { runCatching { onNodeWithContentDescription(KEY_STATUS_ROW + "groq").assertExists(); true }.getOrDefault(false) }
@@ -471,7 +471,7 @@ class MotherRoleTest {
         ctrl.secureClones.add(SecureClone("x", "cd".repeat(32), 0, "amd64", clone.server.actualPort))
         ctrl.remotes.add(RemoteInstance("127.0.0.1", clone.server.actualPort, "cd".repeat(32), "claudia-clone-x (SSH-Tunnel)"))
         runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Klon-Steuerung").performClick()
         waitUntil(5000) { runCatching { onNodeWithContentDescription(app.claudia.ui.KEYS_FROM_MOTHER).assertExists(); true }.getOrDefault(false) }
@@ -498,7 +498,7 @@ class MotherRoleTest {
         try { runBlocking { ctrl.cloneCall(id, CloneAdmin.SERVICES) }; fail() }
         catch (e: IllegalStateException) { assertEquals("Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren", e.message) }
         assertTrue(outdated(IllegalStateException("x", RuntimeException("t: Unbekanntes Werkzeug „clone_logs“"))))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         onNodeWithContentDescription(ADMIN_TAB + "Dienste & Prozesse").performClick()
         waitUntil(5000) { runCatching { onNodeWithText("✕ Dieser Klon nutzt eine ältere Build-Version – bitte Klon neu bauen/aktualisieren").assertExists(); true }.getOrDefault(false) }

@@ -93,11 +93,11 @@ class Release0936Test {
     }
 
     @Test fun versionIs0936() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.6.0_amd64.deb"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_2.0.0_amd64.deb"))
         assertTrue(File("src/main/kotlin/app/claudia/llm/TokenTracker.kt").isFile)
         assertTrue(File("src/main/kotlin/app/claudia/ui/TokenAndTabPanels.kt").isFile)
     }
@@ -320,7 +320,7 @@ class Release0936Test {
         val c = claudia()
         val s = c.activeTab.value
         s.tokens.value = TokenCount(10_000, 2_437, 2, 0)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_TOKENS + "Chat").assertTextContains("12,4k", substring = true)
         // Stift im Tab: Name direkt in der Leiste
@@ -357,7 +357,7 @@ class Release0936Test {
         val long = "ein sehr langer Tab-Name für wenig Platz"
         assertNull(c.renameTab(s.id, long))
         s.tokens.value = TokenCount(40_000, 8_234, 4, 0)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_TOKEN_HIDDEN + long).assertExists()               // passt nicht → ausgeblendet
         // kurzer Name: Zähler sichtbar
@@ -370,7 +370,7 @@ class Release0936Test {
         val c = claudia()
         val m = c.activeTab.value.model.value!!
         c.tokenTracker.record(m, TokenUsage(40_000, 8_234))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         onNodeWithContentDescription(MODEL_TOKENS + m.key).assertTextContains("48,2k Tok")
@@ -392,7 +392,7 @@ class Release0936Test {
         val b = c.newTab(); c.renameTab(b.id, "ZephCore")
         c.closeTab(a.id); c.closeTab(b.id)
         assertEquals(1, c.sessions.value.size)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(NAMED_TABS_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(NAMED_TAB_RESTORE + "meshchosei").assertExists()

@@ -68,7 +68,8 @@ val LocalBauhaus = staticCompositionLocalOf { BauhausLight }
 val Square = RoundedCornerShape(2.dp)
 
 @Composable
-fun ClaudiaTheme(dark: Boolean, palette: Palette = Palette.BAUHAUS, content: @Composable () -> Unit) {
+fun ClaudiaTheme(dark: Boolean, palette: Palette = Palette.BAUHAUS, /** Auswahlfenster der App, in jedem Fenster dasselbe */ files: FilePickerState = androidx.compose.runtime.remember { FilePickerState() },
+                 content: @Composable () -> Unit) {
     val b = palette.applyTo(if (dark) BauhausDark else BauhausLight, dark)
     val variant = if (dark) DARK_VARIANT else LIGHT_VARIANT
     // Auch die Material-Containerfarben (Menüs, Popups, Dialoge, Tooltips) festlegen – deren Standard wäre (fast) Weiß
@@ -84,7 +85,9 @@ fun ClaudiaTheme(dark: Boolean, palette: Palette = Palette.BAUHAUS, content: @Co
         MaterialTheme(colorScheme = scheme) {
             // Ohne Surface wäre LocalContentColor = Schwarz: jedes Text() ohne eigene Farbe wäre im Dunkelmodus schwarz
             // auf Dunkelgrau. Deshalb Standard-Schriftfarbe = onBackground (hell im Dunkel-, dunkel im Hellmodus).
-            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground, content = content)
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground, LocalFilePicker provides files) {
+                content()
+            }
         }
     }
 }
@@ -143,6 +146,7 @@ fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modif
     val style = textStyle.merge(androidx.compose.ui.text.TextStyle(color = if (enabled) c.onSurface else c.onSurfaceVariant,
         fontSize = if (textStyle.fontSize == androidx.compose.ui.unit.TextUnit.Unspecified) 13.sp else textStyle.fontSize))
     val cursor = androidx.compose.ui.graphics.SolidColor(c.onSurface)
+    val corners = LocalControlShape.current
     val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         val content: @Composable () -> Unit = if (scroll == null) inner else { {
             androidx.compose.foundation.layout.Box(Modifier.verticalScroll(scroll).padding(end = SCROLLBAR_WIDTH)) { inner() }
@@ -154,7 +158,7 @@ fun CompactField(value: String, onValueChange: (String) -> Unit, modifier: Modif
             colors = colors, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             container = {
                 androidx.compose.material3.OutlinedTextFieldDefaults.ContainerBox(enabled, false, interaction, colors,
-                    androidx.compose.foundation.shape.RoundedCornerShape(4.dp), focusedBorderThickness = 1.dp, unfocusedBorderThickness = 1.dp)
+                    corners, focusedBorderThickness = 1.dp, unfocusedBorderThickness = 1.dp)
             })
     }
     val field = modifier.heightIn(min = FIELD_HEIGHT)

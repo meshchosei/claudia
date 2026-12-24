@@ -28,3 +28,4 @@ keys.json
 config.properties
 secure_clones.json
 remotes.json
+.claude/

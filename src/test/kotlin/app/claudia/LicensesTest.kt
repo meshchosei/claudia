@@ -62,7 +62,7 @@ class LicensesTest {
         val c = Claudia(Config(tmp.newFolder()), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) })
         try {
-            setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+            setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
             waitForIdle()
             onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
             onNodeWithText("Lizenz: GPL-3.0 (Open Source)").assertExists()
@@ -120,7 +120,7 @@ class LicensesTest {
             discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) })
         try {
             var disclaimer by androidx.compose.runtime.mutableStateOf(false)
-            setContent { ClaudiaTheme(false) { if (disclaimer) StartDisclaimer({}, {}) else ClaudiaApp(c, "LIGHT", {}, { null }) } }
+            setContent { ClaudiaTheme(false) { if (disclaimer) StartDisclaimer({}, {}) else ClaudiaApp(c, "LIGHT", {}, {}) } }
             waitForIdle()
             onNodeWithContentDescription(ABOUT_BUTTON).performClick(); waitForIdle()
             // Lizenz (2 Zeilen) + Datenschutz, alle ruhig untereinander

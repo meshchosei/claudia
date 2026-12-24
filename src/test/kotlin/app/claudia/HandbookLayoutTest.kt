@@ -21,6 +21,12 @@ class HandbookLayoutTest {
         assertEquals(listOf(table), handbookHits(blocks, "y"))
     }
 
+    /** Screenshots liegen nicht im Paket: In der App bleibt von der Bildzeile nichts übrig. */
+    @Test fun imageLinesAreSkippedInTheApp() {
+        assertEquals(listOf(HbBlock.Paragraph("Davor."), HbBlock.Paragraph("Danach.")),
+            handbookBlocks("Davor.\n\n![Startbildschirm](docs/screenshot1.png)\n\nDanach."))
+    }
+
     @Test fun headingsListsTablesAndCodeAreSurroundedByBlankLines() {
         val lines = File("HANDBUCH.md").readLines()
         val item = Regex("""^\s*([-*]|\d+\.) .*""")

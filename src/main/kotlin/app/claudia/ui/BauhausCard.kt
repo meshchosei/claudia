@@ -28,14 +28,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -148,8 +153,23 @@ fun BauhausDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () ->
     }
 }
 
+/** Eckiger Umschalter: Quadrat gefüllt = an, leer = aus; [mark] färbt es (z. B. Gelb = pausiert). */
+@Composable
+fun SquareSwitch(text: String, on: Boolean, desc: String, state: String, enabled: Boolean = true, mark: Color = LocalBauhaus.current.blue, onClick: () -> Unit) {
+    val b = LocalBauhaus.current
+    // gleiche Trefferfläche wie die Knöpfe daneben, damit alle auf einer Linie stehen
+    Row(Modifier.minimumInteractiveComponentSize().height(38.dp).border(1.dp, if (on) b.blue else b.line, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+        .semantics { contentDescription = desc; stateDescription = state; selected = on; role = Role.Switch }
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).border(1.dp, if (on) mark else b.muted).background(if (on) mark else Color.Transparent))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
 /** Kantige Ecken (4 dp) aller Knöpfe (meshchōsei-Stil). */
 val CALM_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+/** Ecken von [CalmButton] und [CompactField]; neue Dialoge setzen hier [Square] (2 dp laut Design-Vorlage). */
+val LocalControlShape = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Shape> { CALM_SHAPE }
 
 /** Knopf-Füllung: eine Nuance abgesetzt von der Kartenfläche (hell: etwas dunkleres Creme, dunkel: etwas heller). */
 @Composable
@@ -163,7 +183,7 @@ fun calmFill(): Color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorSch
 fun CalmButton(text: String, color: Color? = null, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = color ?: MaterialTheme.colorScheme.onSurface
     val line = if (color != null && strong) c else LocalBauhaus.current.line
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = CALM_SHAPE, border = BorderStroke(1.dp, line.copy(alpha = if (enabled) 1f else 0.4f)),
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = LocalControlShape.current, border = BorderStroke(1.dp, line.copy(alpha = if (enabled) 1f else 0.4f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = c, containerColor = calmFill(), disabledContentColor = c.copy(alpha = 0.4f),
             disabledContainerColor = calmFill().copy(alpha = 0.5f)),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), modifier = modifier.heightIn(min = 38.dp)) {

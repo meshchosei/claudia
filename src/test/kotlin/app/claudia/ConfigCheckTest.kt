@@ -118,7 +118,7 @@ class ConfigCheckTest {
             discovery = { LlmDiscovery(FakeHttp(), home, env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder("ws")); it.selectModel(model) }
         c.memory.saveText(app.claudia.agent.MemoryStore.Scope.GLOBAL, "# Gedächtnis\n\n- Fakt 1\n- Fakt 1 doppelt\n")
         c.openConfig(Claudia.ConfigKind.MEMORY_GLOBAL)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(EDITOR_CHECK).assertIsDisplayed().performClick()
         waitUntil(5000) { runCatching { onNodeWithText("Einschätzung von qwen2.5-coder:7b:").assertExists() }.isSuccess }

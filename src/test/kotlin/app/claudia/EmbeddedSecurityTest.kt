@@ -210,7 +210,7 @@ class EmbeddedSecurityTest {
         val cfg = Config(tmp.newFolder("cfg")); cfg["clone_source_dir"] = sources().path
         val c = clone(SecureLock.NONE, cfg = cfg)
         val fake = FakeRunner(); c.cloneRunner = fake
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(CLONE_NAME).assertDoesNotExist()                         // Aktion ist zugeklappt
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick); waitForIdle()

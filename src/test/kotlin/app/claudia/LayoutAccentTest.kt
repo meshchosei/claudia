@@ -170,7 +170,7 @@ class LayoutAccentTest {
         assertTrue(c.startServer())
         c.addReview("Bitte Tests ergänzen.", "warning", "src/A.kt", 3)
         kotlinx.coroutines.runBlocking { c.discoverModels() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(SETTINGS_BUTTON).assertIsDisplayed()
         listOf("ARBEITSORDNER", "MCP-SERVER", "CLAUDiA-KLONE", "EXTERNE HINWEISE").forEach { onNodeWithContentDescription("Einklappen: $it").assertExists() }
@@ -198,7 +198,7 @@ class LayoutAccentTest {
         val c = claudia()
         assertTrue(c.startServer())
         repeat(4) { c.addReview("Hinweis $it mit etwas längerem Text, damit die Spalte überläuft und gescrollt werden muss.", "info", "src/F$it.kt", it) }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val cards = onNodeWithContentDescription(SIDE_CARDS).getBoundsInRoot()
         val bar = onNodeWithContentDescription(SIDE_SCROLLBAR).assertIsDisplayed().getBoundsInRoot()
@@ -224,7 +224,7 @@ class LayoutAccentTest {
         val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (field.get(c) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = many
         c.selectModel(many.first())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithText("modell-01  ·", substring = true).performClick()
         waitForIdle()
@@ -257,7 +257,7 @@ class LayoutAccentTest {
         val field = Claudia::class.java.getDeclaredField("_models").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (field.get(c) as kotlinx.coroutines.flow.MutableStateFlow<List<LlmModel>>).value = ms
         c.selectModel(ms.first())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // zweistufig: je Anbieter eine Gruppe (Anbieter-Dropdown → Modell-Menü zeigt nur dessen Modelle)
         val headers = listOf("LOKAL" to "OLLAMA", "CLAUDE CLI (ABO)" to "CLAUDE_CLI", "KOSTENLOS MIT KEY · TOOLS & CODING" to "groq",
@@ -289,7 +289,7 @@ class LayoutAccentTest {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun bannerInEmptyConversation() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
         waitForIdle()
         val banner = onNodeWithContentDescription(CHAT_BANNER).assertIsDisplayed().getBoundsInRoot()
         onNodeWithText(CHAT_SUBLINE).assertIsDisplayed()

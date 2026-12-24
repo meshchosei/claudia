@@ -149,7 +149,7 @@ class Release092Test {
         val c = instance()
         c.history.add(HistoryEvent.Kind.PROMPT, "Frage")
         repeat(30) { c.history.add(HistoryEvent.Kind.ANSWER, "Antwort $it\nzweite Zeile") }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun range() = onNodeWithContentDescription(CHAT_LIST).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         fun atEnd() = range().let { it.maxValue() > 0f && it.value() >= it.maxValue() - 1f }
         waitUntil(5000) { atEnd() }

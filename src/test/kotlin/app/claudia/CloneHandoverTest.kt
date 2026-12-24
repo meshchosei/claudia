@@ -144,7 +144,7 @@ class CloneHandoverTest {
     @Test fun cloneFormTakesOwnTargetsForAnUnusedChannel() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = mother(mainConfig())
         val runner = Recorder(); c.cloneRunner = runner
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(cloneTargetField(ChannelType.NTFY, "Thema")).assertDoesNotExist()
@@ -228,7 +228,7 @@ class CloneHandoverTest {
     @Test fun cloneFormShowsCheckboxesAndBuildsWithTheSelection()= runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = mother(mainConfig())
         val runner = Recorder(); c.cloneRunner = runner
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(BUILD_CLONE_TOGGLE).performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); waitForIdle()
         onNodeWithContentDescription(CLONE_CHANNEL + "Matrix").assertIsSelected()

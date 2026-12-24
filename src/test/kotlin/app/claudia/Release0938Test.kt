@@ -19,11 +19,7 @@ import app.claudia.llm.ToolCall
 import app.claudia.ui.CHAT_PANE
 import app.claudia.ui.ClaudiaApp
 import app.claudia.ui.ClaudiaTheme
-import app.claudia.ui.FOLDER_APPLY
 import app.claudia.ui.FOLDER_BUTTON
-import app.claudia.ui.FOLDER_ERROR
-import app.claudia.ui.FOLDER_FIELD
-import app.claudia.ui.FOLDER_POPUP
 import app.claudia.ui.LAYOUT_PREFIX
 import app.claudia.ui.PANE_CLOSE
 import app.claudia.ui.PANE_NEW_TAB
@@ -89,11 +85,11 @@ class Release0938Test {
     }
 
     @Test fun versionIs0938() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("claudia_1.6.0_amd64.deb"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("claudia_2.0.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Werkzeuge aus / Prüfer
@@ -194,7 +190,7 @@ class Release0938Test {
     @Test fun prefsWindowOpensFromGearOfNamedTab() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         val s = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(TAB_PREFS + "Chat").assertExists()
         c.renameTab(s.id, "ZephCore"); waitForIdle()
@@ -215,7 +211,7 @@ class Release0938Test {
         val b = c.newTab(); val d = c.newTab()
         c.selectTab(a.id)
         c.stage.setLayout(PaneLayout.TWO)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         assertEquals(listOf(a.id, b.id), c.stage.assigned.value.take(2))
         // × der angezeigten Kachel: die Stelle bleibt leer, obwohl noch ein dritter Tab offen ist
@@ -234,29 +230,22 @@ class Release0938Test {
 
     // ---------------------------------------------------------------- Kopfzeile: Seitenleiste und Ordner
 
-    @Test fun folderPopupAppearsOnlyWithCollapsedSidebar() = runDesktopComposeUiTest(width = 1600, height = 900) {
-        val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+    @Test fun folderButtonAppearsOnlyWithCollapsedSidebar() = runDesktopComposeUiTest(width = 1600, height = 900) {
+        val c = claudia(); val dir = tmp.newFolder().canonicalFile; var asked = 0
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, pickFolder = { done -> asked++; assertNull(done(dir)) }) } }
         waitForIdle()
         listOf("1", "2", "3", "2×2").forEach { onNodeWithContentDescription(LAYOUT_PREFIX + it).assertExists() }
         onNodeWithContentDescription(FOLDER_BUTTON).assertDoesNotExist()
         onNodeWithContentDescription(SIDE_TOGGLE).performClick(); waitForIdle()
         onNodeWithContentDescription(SIDE_CARDS).assertDoesNotExist()
         onNodeWithContentDescription(FOLDER_BUTTON).performClick(); waitForIdle()
-        onNodeWithContentDescription(FOLDER_POPUP).assertExists()
-        onNodeWithContentDescription(FOLDER_FIELD).performTextReplacement("/gibt/es/nicht")
-        onNodeWithContentDescription(FOLDER_APPLY).performClick(); waitForIdle()
-        onNodeWithContentDescription(FOLDER_ERROR).assertExists()
-        val dir = tmp.newFolder().canonicalFile
-        onNodeWithContentDescription(FOLDER_FIELD).performTextReplacement(dir.path)
-        onNodeWithContentDescription(FOLDER_APPLY).performClick(); waitForIdle()
+        assertEquals("ein Klick, direkt zur Ordnerauswahl", 1, asked)
         assertEquals(dir, c.activeTab.value.workspace.value)
-        onNodeWithContentDescription(FOLDER_POPUP).assertDoesNotExist()
     }
 
     @Test fun collapsedSidebarBecomesNarrowIconRail() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun bounds(id: String) = onNodeWithContentDescription(id).fetchSemanticsNode().boundsInRoot
         onNodeWithContentDescription(SIDE_RAIL).assertDoesNotExist()

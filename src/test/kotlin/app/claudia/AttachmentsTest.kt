@@ -145,8 +145,8 @@ class AttachmentsTest {
     @Test fun paperclipAddsChipsThatCanBeRemoved() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val f = files()
         val c = claudia(Capture())
-        FilePickers.attach = { listOf(f.getValue("kt"), f.getValue("png"), f.getValue("pdf")) }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        FilePickers.attach = { _, done -> done(listOf(f.getValue("kt"), f.getValue("png"), f.getValue("pdf"))) }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(ATTACH_BUTTON).assertIsDisplayed().performClick(); waitForIdle()
         onNodeWithContentDescription("Anhang: Main.kt").assertIsDisplayed()

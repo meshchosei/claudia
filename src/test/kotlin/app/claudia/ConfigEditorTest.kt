@@ -131,7 +131,7 @@ class ConfigEditorTest {
         var clipboard = ""
         Clip.sink = { clipboard = it; true }; Clip.source = { " | eingefügt" }
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.SETTINGS_NAV_PREFIX + "Profile & Sitzungen").performClick(); waitForIdle()

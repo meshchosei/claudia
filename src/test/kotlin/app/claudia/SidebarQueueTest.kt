@@ -106,7 +106,7 @@ class SidebarQueueTest {
     @Test fun sidebarUsesUniformIconButtonsInTheirRows() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = claudia()
         val target = tmp.newFolder("ziel")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { target }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { it(target) }) } }
         if (!c.stage.sideOpen.value) c.stage.toggleSide()
         waitForIdle()
         // keine breiten Text-Buttons mehr
@@ -153,8 +153,8 @@ class SidebarQueueTest {
         val c = claudia()
         val s = c.activeTab.value
         val file = tmp.newFile("Notiz.kt").apply { writeText("val a = 1\n") }
-        FilePickers.attach = { listOf(file) }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        FilePickers.attach = { _, done -> done(listOf(file)) }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         assertTrue(c.send("eins", session = s))
         waitFor("läuft") { gates.size == 1 }
         waitForIdle()
@@ -171,7 +171,7 @@ class SidebarQueueTest {
         c.stop(session = s)
         assertTrue(s.queuePaused.value)
         assertFalse(s.busy.value)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         assertTrue(c.requestCloseTab(s.id))
         waitForIdle()
         assertEquals(s.id, c.closeAsk.value)
@@ -199,7 +199,7 @@ class SidebarQueueTest {
     @Test fun busyTabWithQueueOffersAllFourChoices() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         val s = busyTabWithQueue(c)
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.requestCloseTab(s.id); waitForIdle()
         onNodeWithText("Wartende Aufträge in der Warteschlange: 1").assertExists()
         listOf(CLOSE_KEEP, CLOSE_BACKGROUND, CLOSE_STOP, CLOSE_DELETE).forEach { onNodeWithContentDescription(it).assertExists() }

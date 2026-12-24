@@ -39,7 +39,7 @@ class MotherCountTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun motherIsNotCountedAndLabelledAsMother() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia(); c.startServer()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val mother = "Mutter (diese Instanz · Port ${c.server.actualPort})"
         onNodeWithText("CLAUDiA-KLONE (0)").assertExists()                                        // Cockpit rechts

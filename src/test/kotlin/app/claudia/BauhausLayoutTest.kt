@@ -60,7 +60,7 @@ class BauhausLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun headerFieldMenuAndCards() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // Kopfleiste ruhig: neutrale Theme-Fläche (kein Rot), darunter feine Akzentlinie in Akzentfarbe
         val px = onNodeWithContentDescription(TOP_BAR).captureToImage().toPixelMap()
@@ -111,7 +111,7 @@ class BauhausLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun stripeHeadersFittingOverlayIconsAndCalmSettingsButton() = runDesktopComposeUiTest(width = 1000, height = 640) {
         val c = claudia()
-        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
         waitForIdle()
         // Kartenkopf: Balken 4 dp breit in Bauhaus-Farbe, Kopf daneben neutral (keine Vollfläche)
         val bar = onNodeWithContentDescription(CARD_BAR + "ARBEITSORDNER").captureToImage().toPixelMap()
@@ -145,7 +145,7 @@ class BauhausLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun meshchoseiMenuCalmFooterAndCalmDialogButtons() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, { null }) } }
+        setContent { ClaudiaTheme(true) { ClaudiaApp(c, "DARK", {}, {}) } }
         waitForIdle()
         // Fuß wieder ruhig: Design-Icons und Flaggen ohne Kachel-Rahmen, keine dreifarbigen Zierlinien
         val icon = onNodeWithContentDescription("Design: Dunkel").getBoundsInRoot()

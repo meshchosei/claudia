@@ -70,10 +70,10 @@ class Release09Test {
     // ------------------------------------------------------------------ Version
 
     @Test fun versionIs091() {
-        assertEquals("1.6.0", CLAUDIA_VERSION); assertEquals("1.6.0", AppVersion.NAME)
+        assertEquals("2.0.0", CLAUDIA_VERSION); assertEquals("2.0.0", AppVersion.NAME)
         assertTrue(File("build-release.sh").readText().contains("appVersion"))           // Paketnamen folgen build.gradle.kts
-        assertTrue(File("README.md").readText().contains("claudia-headless_1.6.0_amd64.deb"))
-        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_1.6.0_amd64.deb"))
+        assertTrue(File("README.md").readText().contains("claudia-headless_2.0.0_amd64.deb"))
+        assertTrue(File("HANDBUCH.md").readText().contains("claudia-headless_2.0.0_amd64.deb"))
         assertFalse(Regex("""_0\.5_amd64|CLAUDiA v0\.5|Version 0\.5""").containsMatchIn(File("README.md").readText() + File("HANDBUCH.md").readText()))
     }
 
@@ -208,14 +208,14 @@ class Release09Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun aboutDialogShortTitleAndThreeEqualButtonsInOneRow() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = instance(tmp.newFolder())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
         val dlg = onNodeWithContentDescription(app.claudia.ui.ABOUT_DIALOG).fetchSemanticsNode().boundsInRoot
         val titles = onAllNodes(androidx.compose.ui.test.hasText("Über"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
         assertTrue("Titel „Über“ im Dialog: $titles / $dlg", titles.any { it.top >= dlg.top && it.bottom <= dlg.top + 60 && it.left >= dlg.left })
         onNodeWithText("ÜBER CLAUDiA", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithText("v1.6.0 · Linux").assertExists()
+        onNodeWithText("v2.0.0 · Linux").assertExists()
         val btns = listOf(app.claudia.ui.ABOUT_CHECK, app.claudia.ui.ABOUT_DISCLAIMER, app.claudia.ui.ABOUT_CLOSE)
             .map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
         assertTrue("eine Reihe: $btns", btns.all { kotlin.math.abs(it.top - btns[0].top) < 1f })
@@ -231,7 +231,7 @@ class Release09Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun topBarIconButtonsHaveNoBorderSameSizeAndHoverHighlight() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = instance(tmp.newFolder())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val icons = listOf(app.claudia.ui.REFRESH_MODELS, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON)
         val ids = icons + app.claudia.ui.ABOUT_BUTTON
@@ -266,7 +266,7 @@ class Release09Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun helpButtonAndF1OpenTheHandbookDirectly() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = instance(tmp.newFolder())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val handbook = app.claudia.ui.HELP_NAV + app.claudia.ui.HELP_HANDBOOK
         val selected = androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, true)
@@ -310,7 +310,7 @@ class Release09Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun topBarFourMenuItemsInOrderWithShortcutTooltipsAndCalmSidebar() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = instance(tmp.newFolder())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         val ids = listOf(app.claudia.ui.SETTINGS_BUTTON, app.claudia.ui.SCHEDULE_BUTTON, app.claudia.ui.HELP_BUTTON, app.claudia.ui.ABOUT_BUTTON)
         val r = ids.map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
@@ -361,7 +361,7 @@ class Release09Test {
         }
         listOf("THIRD-PARTY-LICENSES.md", "README.md", "HANDBUCH.md").forEach { assertTrue(it, File(it).readText().contains("Copyleft 🄯 2026 AHGH")) }
         val third = File("THIRD-PARTY-LICENSES.md").readText()
-        listOf("claudia_1.6.0_amd64.deb", "claudia-headless_1.6.0_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
+        listOf("claudia_2.0.0_amd64.deb", "claudia-headless_2.0.0_amd64.deb").forEach { assertTrue(it, third.contains(it)) }
         assertEquals("Copyleft 🄯 2026 AHGH", app.claudia.ui.COPYLEFT_LINE)
     }
 
@@ -393,7 +393,7 @@ class Release09Test {
     @OptIn(ExperimentalTestApi::class)
     @Test fun closeButtonsNeutralAndSelectionBlueInDialogs() = runDesktopComposeUiTest(width = 1360, height = 900) {
         val c = instance(tmp.newFolder())
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_BUTTON).performClick(); waitForIdle()
         onNodeWithContentDescription(app.claudia.ui.ABOUT_COPYLEFT).assertExists()
@@ -541,7 +541,7 @@ class Release09Test {
         val c = instance(tmp.newFolder())
         repeat(40) { c.history.add(HistoryEvent.Kind.ANSWER, "Antwort $it\nmit zweiter Zeile") }
         c.history.add(HistoryEvent.Kind.PROMPT, "Frage")
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // Chat: Scrollbalken; „Gesamten Chat kopieren“ als kleines Icon direkt neben dem Chat-Leeren-Icon (kein Text-Button)
         onNodeWithContentDescription(app.claudia.ui.CHAT_SCROLLBAR).assertExists()
@@ -604,7 +604,7 @@ class Release09Test {
         assertEquals(KeyCombo("N", meta = true), c.shortcuts.binding(ShortcutAction.NEW_CHAT))
         onNodeWithContentDescription(app.claudia.ui.SHORTCUT_RESET).performClick(); waitForIdle()
         assertEquals(ShortcutPreset.LINUX, c.shortcuts.preset)
-        onNodeWithContentDescription(app.claudia.ui.SHORTCUT_KEY + "SCHEDULE").performClick(); waitForIdle()
+        onNodeWithContentDescription(app.claudia.ui.SHORTCUT_KEY + "SCHEDULE").performScrollTo().performClick(); waitForIdle()
         assertTrue(c.shortcutRecording)
         onNodeWithText("Taste drücken …", useUnmergedTree = true).assertExists()
         onNodeWithContentDescription(app.claudia.ui.SHORTCUT_KEY + "SCHEDULE").performKeyInput {

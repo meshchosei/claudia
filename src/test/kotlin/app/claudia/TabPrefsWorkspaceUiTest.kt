@@ -23,7 +23,7 @@ class TabPrefsWorkspaceUiTest {
         c.renameTab(s.id, "Ordner")
         val global = s.workspace.value.path
         val own = tmp.newFolder().canonicalPath
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
 
         c.openTabPrefs(s.id); waitForIdle()
         onNodeWithText("Global: $global").assertExists()

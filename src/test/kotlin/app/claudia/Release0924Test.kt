@@ -57,11 +57,11 @@ class Release0924Test {
     private val token = "cd".repeat(32)
 
     @Test fun versionIs0924() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
-        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"1.6.0\""))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
+        assertTrue(File("docs/index.html").readText().contains("\"softwareVersion\": \"2.0.0\""))
     }
 
     private fun cloneWith(models: List<LlmModel>): Claudia {
@@ -96,7 +96,7 @@ class Release0924Test {
 
     @OptIn(ExperimentalTestApi::class)
     private fun ComposeUiTest.openCloneMenu(ctrl: Claudia) {
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         ctrl.openAdmin(CloneList.of(ctrl.peers.peers.value, ctrl.remotes.list.value, ctrl.secureClones.list.value).single()); waitForIdle()
         waitUntil(10_000) { runCatching { onNodeWithText("→  " + active.id, substring = true, useUnmergedTree = true).assertExists() }.isSuccess }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
@@ -143,7 +143,7 @@ class Release0924Test {
     @Test fun rememberedFilterDoesNotTouchTheNormalSelection() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val ctrl = motherFor(cloneWith(listOf(active)), listOf(active) + blocked, Config(tmp.newFolder()))
         ctrl.toggleCloneOnlyUsable()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         onNodeWithContentDescription(MODEL_FIELD).performClick(); waitForIdle()
         waitUntil(5000) { has(MODEL_ITEM + ollama.key) }
         // Normalmodus: das Menü zeigt alle Anbieter – alle Einträge wählbar, der Klon-Filter fehlt

@@ -28,8 +28,8 @@ import javax.crypto.spec.SecretKeySpec
  * - [KeyMode.OMIT]: nicht im Archiv (Standard, z. B. zum Weitergeben),
  * - [KeyMode.ENCRYPTED]: in `secrets.enc`, AES-256-GCM mit einem Schlüssel aus dem Passwort (PBKDF2, 210 000 Runden).
  *
- * Rechnerbezogenes bleibt immer daheim: das eigene MCP-Token (`mcp_token`, jede Instanz hat ein eigenes) und der
- * Arbeitsordner (`workspace`).
+ * Rechnerbezogenes bleibt immer daheim: das eigene MCP-Token (`mcp_token`, jede Instanz hat ein eigenes), der
+ * Arbeitsordner (`workspace`) und der Pfad des Hintergrundbilds (`background_image`).
  */
 object SetupBackup {
     enum class KeyMode { OMIT, ENCRYPTED }
@@ -56,7 +56,7 @@ object SetupBackup {
     private fun allowed(name: String) = name in ALLOWED || COMMAND.matches(name)
 
     /** Nie exportiert und beim Import nie überschrieben. */
-    val LOCAL_ONLY = setOf("mcp_token", "workspace", SelfWipeService.EXPIRES_KEY, SelfWipeService.PIN_KEY, CloneDisplayName.KEY)
+    val LOCAL_ONLY = setOf("mcp_token", "workspace", /* Dateipfad dieses Rechners */ Config.BACKGROUND_KEY,SelfWipeService.EXPIRES_KEY, SelfWipeService.PIN_KEY, CloneDisplayName.KEY)
 
     private val SECRET = Regex("""^(provider\..+\.key|openrouter_api_key|freellmapi_key|team_secret|channel\.[a-z]+\.(access_token|token|password)|channel\.ntfy\.topic|mcp\.(server\.)?[a-z0-9_-]+\.token)$""")
     fun isSecret(key: String): Boolean = SECRET.matches(key)

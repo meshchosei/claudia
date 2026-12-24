@@ -309,7 +309,7 @@ class GitMonitorTest {
         val server = mock(GitPlatform.GITLAB)
         val c = Claudia(Config(tmp.newFolder()), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
             autoFollowUp = false, gui = true).also { apps += it }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(Claudia.SettingsPage.CHANNELS); c.focusChannel(ChannelType.GIT); waitForIdle()
         fun field(label: String) = onNodeWithContentDescription(channelField(ChannelType.GIT, label))
         fun test(state: String) {

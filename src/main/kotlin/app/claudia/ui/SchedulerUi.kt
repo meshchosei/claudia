@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -15,11 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +37,8 @@ import app.claudia.KeyCombo
 import app.claudia.Schedule
 import app.claudia.ShortcutAction
 import app.claudia.ShortcutPreset
+import app.claudia.core.BackdropPosition
+import app.claudia.core.Config
 import app.claudia.i18n.tr
 
 /** Kennungen (Tests, Barrierefreiheit). */
@@ -249,7 +255,7 @@ fun InterfacePage(app: Claudia) {
     var recording by remember { mutableStateOf<ShortcutAction?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { app.shortcutRecording = false } }
-    if (LocalBackdrop.current != null) BackdropBlock(app)
+    BackdropBlock(app)
     SectionBlock("TASTENKÜRZEL", b.yellow) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ShortcutPreset.entries.forEach { p -> Chip(tr(p.label), st.preset == p, SHORTCUT_PRESET + p.name) { app.shortcuts.applyPreset(p); recording = null; error = null } }
@@ -282,19 +288,107 @@ fun InterfacePage(app: Claudia) {
     ShortcutOverviewBlock(st.bindings)
 }
 
-/** Regler für die Deckkraft von `background.png` (10–100 % in 5-%-Schritten). */
+const val BACKDROP_PICK = "Bild wählen …"
+const val BACKDROP_STANDARD = "Standard (Tarantel)"
+const val BACKDROP_OFF = "Aus"
+const val BACKDROP_CHOICE = "Hintergrundbild: "
+const val BACKDROP_POSITION = "Bild-Ausrichtung: "
+const val BACKDROP_STATUS = "Hintergrundbild-Status"
+const val BACKDROP_MAIN_ONLY = "Nur im Hauptfenster"
+const val BACKDROP_HINT = "Tipp: Ein PNG mit transparentem Hintergrund (Alpha-Kanal) passt sich automatisch an Hell- und Dunkelmodus an und lässt sich sauber an jeder Ecke ausrichten."
+
+/** Hintergrundbild: Auswahl, Ausrichtung (3×3-Raster), Größe, Deckkraft und „Nur im Hauptfenster“. Alles wirkt sofort. */
 @Composable
 private fun BackdropBlock(app: Claudia) {
     val b = LocalBauhaus.current
+    val picker = LocalFilePicker.current
     val percent by app.backgroundOpacity.collectAsState()
+    val source by app.backgroundImage.collectAsState()
+    val position by app.backgroundPosition.collectAsState()
+    val scale by app.backgroundScale.collectAsState()
+    val mainOnly by app.backgroundMainOnly.collectAsState()
+    val off = source == Config.BACKGROUND_OFF
+    val standard = source == Config.BACKGROUND_STANDARD || (source == null && !java.io.File(app.config.dir, BACKDROP_FILE).isFile)
+    val own = source?.takeIf { !off && !standard }?.let { java.io.File(it) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // gespeichertes Bild verschoben oder beschädigt → Hinweis; gezeigt wird solange das Standardbild
+    val broken = remember(source) { own?.let { readBackdrop(it).exceptionOrNull()?.message } }
     SectionBlock("HINTERGRUNDBILD", b.blue) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tr("Deckkraft"), fontSize = 13.sp)
-            Slider(percent.toFloat(), { app.setBackgroundOpacity((it / 5f).roundToInt() * 5) }, valueRange = 10f..100f, steps = 17,
-                modifier = Modifier.weight(1f).semantics { contentDescription = BACKDROP_SLIDER },
-                colors = SliderDefaults.colors(thumbColor = b.blue, activeTrackColor = b.blue, inactiveTrackColor = b.line,
-                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
-            Text("$percent %", fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.widthIn(min = 48.dp))
+        val choices = @Composable {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(tr(BACKDROP_PICK), !off && !standard, BACKDROP_CHOICE + BACKDROP_PICK) {
+                    FilePickers.openImage(picker) { f ->
+                        readBackdrop(f).onSuccess { app.setBackgroundImage(f.absolutePath) }.exceptionOrNull()?.message.also { error = it }
+                    }
+                }
+                Chip(tr(BACKDROP_STANDARD), standard, BACKDROP_CHOICE + BACKDROP_STANDARD) { app.setBackgroundImage(Config.BACKGROUND_STANDARD); error = null }
+                Chip(tr(BACKDROP_OFF), off, BACKDROP_CHOICE + BACKDROP_OFF) { app.setBackgroundImage(Config.BACKGROUND_OFF); error = null }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 620.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                choices()
+                Text(tr(BACKDROP_HINT), fontSize = 11.sp, color = b.muted, modifier = Modifier.weight(1f))
+            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices()
+                Text(tr(BACKDROP_HINT), fontSize = 11.sp, color = b.muted)
+            }
+        }
+        val problem = error ?: broken?.let { it + " " + tr("Das Standardbild wird gezeigt.") }
+        if (problem != null) Text("✕ $problem", fontSize = 12.sp, color = b.red,
+            modifier = Modifier.padding(top = 8.dp).semantics { contentDescription = BACKDROP_STATUS })
+        else if (own != null) Text(own.name, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = b.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp).semantics { contentDescription = BACKDROP_STATUS })
+        Spacer(Modifier.height(12.dp))
+        // ohne Bild bleiben Raster und Regler sichtbar, aber gedimmt und gesperrt
+        Row(Modifier.alpha(if (off) 0.4f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            PositionGrid(position, enabled = !off) { app.setBackgroundPosition(it) }
+            Column(Modifier.weight(1f)) {
+                Text(tr("Ausrichtung") + ": " + tr(position.label), fontSize = 13.sp)
+                PercentSlider(tr("Bildgröße"), scale, 25..150, BACKDROP_SCALE, enabled = !off) { app.setBackgroundScale(it) }
+                PercentSlider(tr("Deckkraft"), percent, 10..100, BACKDROP_SLIDER, enabled = !off) { app.setBackgroundOpacity(it) }
+            }
+        }
+        Row(Modifier.padding(top = 8.dp).alpha(if (off) 0.4f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SquareSwitch(tr(BACKDROP_MAIN_ONLY), mainOnly, BACKDROP_MAIN_ONLY, tr(if (mainOnly) "an" else "aus"), enabled = !off) { app.setBackgroundMainOnly(!mainOnly) }
+            Text(tr("Einzel-Fenster zeigen dann nur die Grundfarbe. Hinter Code steht nie ein Bild."), fontSize = 11.sp, color = b.muted, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** Prozent-Regler in 5-%-Schritten mit Titel links und Wert rechts. */
+@Composable
+private fun PercentSlider(title: String, value: Int, range: IntRange, desc: String, enabled: Boolean, onChange: (Int) -> Unit) {
+    val b = LocalBauhaus.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, fontSize = 13.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(76.dp))
+        Slider(value.toFloat(), { onChange((it / 5f).roundToInt() * 5) }, valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = (range.last - range.first) / 5 - 1, enabled = enabled, modifier = Modifier.weight(1f).semantics { contentDescription = desc },
+            colors = SliderDefaults.colors(thumbColor = b.blue, activeTrackColor = b.blue, inactiveTrackColor = b.line,
+                activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+        Text("$value %", fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.widthIn(min = 48.dp))
+    }
+}
+
+/** Neun Kästchen für die Ausrichtung: gewählt = blau gefüllt, Tastaturfokus = kräftiger Rahmen. */
+@Composable
+private fun PositionGrid(selected: BackdropPosition, enabled: Boolean, onSelect: (BackdropPosition) -> Unit) {
+    val b = LocalBauhaus.current
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BackdropPosition.entries.chunked(3).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                line.forEach { p ->
+                    val on = p == selected
+                    var focused by remember { mutableStateOf(false) }
+                    Tip(tr(p.label), delayMillis = 400) {
+                        Box(Modifier.size(24.dp).background(if (on) b.blue else calmFill(), Square)
+                            .border(if (focused) 2.dp else 1.dp, if (focused && on) b.ink else if (on || focused) b.blue else b.muted, Square)
+                            .onFocusChanged { focused = it.isFocused }
+                            .semantics { contentDescription = BACKDROP_POSITION + p.label }
+                            .selectable(on, enabled = enabled, role = Role.RadioButton) { onSelect(p) })
+                    }
+                }
+            }
         }
     }
 }

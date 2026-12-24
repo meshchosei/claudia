@@ -64,13 +64,13 @@ class Release0934Test {
     private fun clone(name: String, port: Int = 1) = SecureClone(name, "geheim-$name", Long.MAX_VALUE, "amd64", port)
 
     @Test fun versionIs0934() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"1.6.0\""))
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
-        assertTrue(File("HANDBUCH.md").readText().contains("Version 1.6.0"))
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertTrue(File("build.gradle.kts").readText().contains("val appVersion = \"2.0.0\""))
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
+        assertTrue(File("HANDBUCH.md").readText().contains("Version 2.0.0"))
         val page = File("docs/index.html").readText()
-        assertTrue(page.contains("\"softwareVersion\": \"1.6.0\""))
-        assertTrue(page.contains("claudia_1.6.0_amd64.deb"))
+        assertTrue(page.contains("\"softwareVersion\": \"2.0.0\""))
+        assertTrue(page.contains("claudia_2.0.0_amd64.deb"))
     }
 
     // ---------------------------------------------------------------- Agenten-Profile
@@ -186,7 +186,7 @@ class Release0934Test {
     @Test fun cloneStatusLivesInClonesCardOnly() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         c.secureClones.add(clone("box", 47950))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         assertTrue(onAllNodesWithText("KLON-MONITOR", substring = true).fetchSemanticsNodes().isEmpty())
         assertEquals(1, onAllNodesWithContentDescription(MONITOR_CHECK).fetchSemanticsNodes().size)       // ↻ in CLAUDiA-KLONE
@@ -415,7 +415,7 @@ class Release0934Test {
     @Test fun settingsPagesWork() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         c.templates.save(PromptTemplate("t9", "Recherche-Test", "Suche News zu Kotlin", AgentRole.RESEARCH_NEWS.name))
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.AGENT_ROLES); waitForIdle()
         onNodeWithContentDescription(ROLE_PREFIX + AgentRole.CAREFUL_REVIEWER.name).performScrollTo().performClick(); waitForIdle()
         assertEquals(AgentRole.CAREFUL_REVIEWER, c.agentRole.value)
@@ -436,7 +436,7 @@ class Release0934Test {
         assertEquals("Profile & Sitzungen", SettingsPage.AGENT_ROLES.title)
         assertFalse(SettingsPage.values().any { "Gedächtnis" in it.title })
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         c.openSettings(SettingsPage.CLONES); waitForIdle()
         onNodeWithContentDescription(SECTION_PREFIX + "CLAUDiA-KLONE").assertExists()
         assertTrue(onAllNodesWithContentDescription(SECTION_PREFIX + "GEDÄCHTNIS").fetchSemanticsNodes().isEmpty())

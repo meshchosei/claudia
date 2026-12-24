@@ -128,7 +128,7 @@ class FinishTouchesTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun starterDialogButtons() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia(); c.checkStarter()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithContentDescription(STARTER_DIALOG).assertExists()
         onNodeWithContentDescription(STARTER_SELF).assertExists()
@@ -144,7 +144,7 @@ class FinishTouchesTest {
         val p = Provider("x", "X", "https://x/v1")
         assertEquals(listOf("Alpha", "beta", "Gamma", "zeta"), sortModelsAz(listOf("zeta", "Gamma", "Alpha", "beta").map { LlmModel(p, it) }).map { it.id })
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openSettings(Claudia.SettingsPage.MODELS); waitForIdle()
         onNodeWithContentDescription(PROVIDER_EXPAND + "llm7-io").performScrollTo().performClick(); waitForIdle()
@@ -263,7 +263,7 @@ class FinishTouchesTest {
     @Test fun tickerShowsDuringAnswerAndChatInputIsCompact() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val gate = CompletableDeferred<Unit>()
         val c = claudia(chat = object : ChatBackend { override suspend fun complete(model: LlmModel, messages: List<JSONObject>, tools: JSONArray): ChatReply { gate.await(); return ChatReply("fertig", emptyList()) } })
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         // Eingabe einzeilig 38–40 dp
         val h = onNodeWithContentDescription(CHAT_INPUT).getBoundsInRoot().let { it.bottom - it.top }
@@ -301,7 +301,7 @@ class FinishTouchesTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun handbookTocScrollsToChapter() = runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         c.openHelp(handbook = true); waitForIdle()
         val n = java.io.File("HANDBUCH.md").readLines().count { app.claudia.ui.HANDBOOK_CHAPTER_RE.matches(it) }

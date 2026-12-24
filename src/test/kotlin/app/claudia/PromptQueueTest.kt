@@ -143,7 +143,7 @@ class PromptQueueTest {
     @Test fun queueButtonBarAndRemoveInTheWindow() = runDesktopComposeUiTest(width = 1280, height = 860) {
         val c = claudia()
         val s = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun count(desc: String) = onAllNodesWithContentDescription(desc, substring = true).fetchSemanticsNodes().size
         fun type(text: String) { onNodeWithContentDescription(CHAT_INPUT).performTextReplacement(text); waitForIdle() }
         assertEquals(0, count(QUEUE_BUTTON))
@@ -177,7 +177,7 @@ class PromptQueueTest {
         javax.imageio.ImageIO.write(java.awt.image.BufferedImage(1280, 860, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", java.io.File(dir, app.claudia.ui.BACKDROP_FILE))
         val c = claudia(dir)
         val s = c.activeTab.value
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         fun count(desc: String) = onAllNodesWithContentDescription(desc, substring = true).fetchSemanticsNodes().size
         c.send("eins", session = s)
         c.enqueue("zwei", s); c.enqueue("drei", s)

@@ -117,7 +117,7 @@ class I18nNetTest {
     @Test fun flagsSwitchTheWholeUi() = androidx.compose.ui.test.runDesktopComposeUiTest(width = 1360, height = 860) {
         val c = claudia()
         runBlocking { c.discoverModels() }                                   // MODELL-ERKENNUNG erscheint erst nach einer Suche
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithText("GESPRÄCH").assertExists(); onNodeWithText("Senden").assertExists(); onNodeWithText("ARBEITSORDNER").assertExists()
         onNodeWithContentDescription("Sprache: Deutsch").assertIsSelected()

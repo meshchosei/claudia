@@ -54,13 +54,13 @@ class Release100Test {
     private val layouts = PaneLayout.entries.map { LAYOUT_PREFIX + it.label }
 
     @Test fun versionIs100() {
-        assertEquals("1.6.0", AppVersion.NAME)
-        assertEquals("# CLAUDiA v1.6.0", File("README.md").readLines().first())
+        assertEquals("2.0.0", AppVersion.NAME)
+        assertEquals("# CLAUDiA v2.0.0", File("README.md").readLines().first())
     }
 
     @Test fun layoutIconsSitBesideTheToggleWhenOpen() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun bounds(id: String): Rect = onNodeWithContentDescription(id).fetchSemanticsNode().boundsInRoot
         val toggle = bounds(SIDE_TOGGLE)
@@ -76,7 +76,7 @@ class Release100Test {
     @Test fun layoutIconsStackUnderFolderWhenCollapsed() = runDesktopComposeUiTest(width = 1600, height = 900) {
         val c = claudia()
         c.stage.toggleSide()
-        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(c, "LIGHT", {}, {}) } }
         waitForIdle()
         fun bounds(id: String): Rect = onNodeWithContentDescription(id).fetchSemanticsNode().boundsInRoot
         val rail = bounds(SIDE_RAIL)

@@ -134,7 +134,7 @@ class CloneAdminTest {
         val (clone, ctrl) = pair()
         val down = CountDownLatch(1); clone.onRemoteShutdown = { down.countDown() }
         runBlocking { ctrl.peers.refresh() }
-        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, { null }) } }
+        setContent { ClaudiaTheme(false) { ClaudiaApp(ctrl, "LIGHT", {}, {}) } }
         waitForIdle()
         onNodeWithText("claudia-clone-probe").assertExists()                                       // Cockpit rechts (Name ganz)
         onNodeWithText("Abgesichert · verbunden", substring = true).assertExists()
