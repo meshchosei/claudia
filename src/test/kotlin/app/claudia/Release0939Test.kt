@@ -88,8 +88,8 @@ class Release0939Test {
     }
 
     @Test fun versionIs0939() {
-        assertEquals("2.0.1", AppVersion.NAME)
-        assertEquals("# CLAUDiA v2.0.1", File("README.md").readLines().first())
+        assertEquals("2.0.2", AppVersion.NAME)
+        assertEquals("# CLAUDiA v2.0.2", File("README.md").readLines().first())
     }
 
     private fun narrowTiles(layout: PaneLayout, width: Int) = runDesktopComposeUiTest(width = width, height = 800) {

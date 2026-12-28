@@ -43,7 +43,7 @@ import java.time.format.DateTimeFormatter
 /*
  * v0.9.34: Klon-Monitor, Arbeitsprofile, Komplett-Backup, Sitzungssuche/Vorlagen/Verdichten und System-Doctor.
  * Der Klon-Status hängt als kompakte Zusatzzeile ([CloneMonitorLine]) und ↻ ([CloneCheckButton]) in der bestehenden Karte
- * CLAUDiA-KLONE; App.kt ruft sonst nur [TemplateInsertEffect] (Eingabefeld) auf, die übrigen Panels hängen in
+ * CLAUDiA-KLONE; ChatPane.kt ruft sonst nur [TemplateInsertEffect] (Eingabefeld) auf, die übrigen Panels hängen in
  * [SettingsLayer] an ihren Einstellungs-Seiten.
  */
 

@@ -1,6 +1,6 @@
 # CLAUDiA – Handbuch
 
-Version 2.0.1 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
+Version 2.0.2 · persönliche KI-Coding- & System-Schwester für den Linux-Desktop (Kotlin + Compose for Desktop) mit
 bidirektionalem MCP.
 
 Dieses Handbuch beschreibt alle Funktionen, Befehle und Einstellungen. Es ist auch in der App eingebaut:
@@ -65,7 +65,7 @@ exit
 
 ### Der allererste Start
 
-Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v2.0.1`, Banner, Disclaimer). CLAUDiA kann
+Beim allerersten Start erscheint ein eigenes Hinweis-Fenster (Signet, `CLAUDiA v2.0.2`, Banner, Disclaimer). CLAUDiA kann
 Shell-Befehle ausführen, Dateien ändern und sich mit Klonen und KI-APIs verbinden. Also:
 
 - **Backups** anlegen.
@@ -136,7 +136,7 @@ claudia --headless --name mini-server              # Klon im LAN, Port 47920 (od
 claudia --headless --local --port 47940 --daemon   # nur lokal, im Hintergrund
 ```
 
-Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 2.0.1`.
+Ein abgesicherter Klon ist immer headless und zeigt im Terminal nur `CLAUDiA 2.0.2`.
 
 ## 4. Die Oberfläche
 
@@ -289,6 +289,11 @@ Kontur-Knöpfe.
 **Gespräch:** Antworten, Werkzeugaufrufe, Freigaben und Systemmeldungen stehen chronologisch; Text ist markierbar. Es
 gibt Knöpfe zum Kopieren einzelner Einträge oder des ganzen Verlaufs („Alles kopieren“). „Verlauf löschen“ startet eine
 neue Sitzung, die alte wandert ins Sitzungsarchiv.
+
+### Neu in 2.0.2 – Modularisierte Architektur
+
+- **Wartungs-Release:** Der Quellcode von Kern (`Claudia.kt`) und Oberfläche (`ui/App.kt`) ist in kleinere thematische Dateien
+  aufgeteilt. An Bedienung, Aussehen und gespeicherten Daten ändert sich nichts.
 
 ### Neu in 2.0.1 – Standard-Hintergrundbild
 
@@ -1643,7 +1648,7 @@ nötig). arm64-Klone nutzen das Java des Servers.
 
 - **Zugang:** MCP nur mit dem eincompilierten Schlüssel (sonst 401).
 - **Netz:** keine LAN-Discovery, nur `127.0.0.1` (außer `--bind-all`).
-- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 2.0.1`.
+- **Anzeige:** immer ohne Fenster, im Terminal nur `CLAUDiA 2.0.2`.
 - **Ablauf:** Danach antwortet er mit `403 {"error":"expired"}` und beendet sich pünktlich von selbst.
 
 **Paket-Inhalt** (`claudia-clone-<name>.tar.gz`): `bin/claudia-clone-<name>`, `lib/`, `runtime/` (amd64), `start.sh`,
@@ -1757,14 +1762,14 @@ bauen/aktualisieren“.
 ## 17. Headless-Paket für das LAN (ohne Schlüssel-Zwang)
 
 Neben dem Desktop-Paket gibt es ein schlankes Headless-Paket ohne Desktop-/X11-Abhängigkeiten (nur `libc6`):
-`claudia-headless_2.0.1_amd64.deb` bzw. `claudia-headless_2.0.1_amd64.tar.gz`.
+`claudia-headless_2.0.2_amd64.deb` bzw. `claudia-headless_2.0.2_amd64.tar.gz`.
 
 Es bringt eine eigene Java-Laufzeit, den Befehl `claudia-headless` und den systemd-Dienst `claudia-headless.service` mit
 (installiert, nicht gestartet). Optionen stehen in `/etc/default/claudia-headless`, beim `.tar.gz` über
 `sudo ./install-service.sh [--no-auth] [--port n]`.
 
 ```bash
-sudo dpkg -i claudia-headless_2.0.1_amd64.deb
+sudo dpkg -i claudia-headless_2.0.2_amd64.deb
 sudoedit /etc/default/claudia-headless        # z. B. CLAUDIA_ARGS="--port 47920 --no-auth"
 sudo systemctl enable --now claudia-headless
 ```
@@ -1813,13 +1818,13 @@ Die Karte *Einstellungen → 3 Klone → CLAUDiA-KLONE* hat drei Blöcke:
 
 **Über** (Knopf oben rechts):
 
-- `v2.0.1 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
+- `v2.0.2 · Linux`, Lizenz GPL-3.0, `Copyleft 🄯 2026 AHGH`
 - Link **„Drittanbieter: Apache 2.0 · OpenJDK GPLv2+CE“** (zeigt `THIRD-PARTY-LICENSES.md`)
 - Repository https://github.com/meshchosei/claudia
 
 Unten stehen drei gleich breite Knöpfe in einer Reihe:
 
-- **Updates:** Meldung „CLAUDiA v2.0.1 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
+- **Updates:** Meldung „CLAUDiA v2.0.2 ist aktuell“, neuere Version mit Direktlink oder offline mit Grund.
 - **Disclaimer**
 - **Schließen**
 
@@ -1900,7 +1905,7 @@ sofort übersprungen (nach einer Key-Änderung wieder zugelassen).
 ./gradlew packageDeb              # build/compose/binaries/main/deb/claudia_0.9_amd64.deb
 ./build-secure-clone.sh --help    # abgesicherten Klon bauen
 ./gradlew starterZip              # claudia-starter-config.zip im Projektstamm
-./gradlew headlessDeb headlessDist   # claudia-headless_2.0.1_amd64.deb / .tar.gz (LAN, ohne Desktop)
+./gradlew headlessDeb headlessDist   # claudia-headless_2.0.2_amd64.deb / .tar.gz (LAN, ohne Desktop)
 ./build-release.sh                # Tests + Desktop-.deb + Headless-.deb/.tar.gz + Starter-ZIP + SHA256SUMS nach build/release/
 ```
 

@@ -2,7 +2,7 @@ package app.claudia.llm
 
 /**
  * Zweistufige LLM-Auswahl (Kopfleiste): erst der Anbieter, dann nur dessen Modelle. Reine Logik ohne Oberfläche –
- * die Dropdowns in `App.kt` zeigen nur, was hier berechnet wird.
+ * die Dropdowns in `TopBar.kt` zeigen nur, was hier berechnet wird.
  */
 object ProviderPicker {
     /** Einsatzbereitschaft eines Anbieters (Statuspunkt im Anbieter-Dropdown). */
