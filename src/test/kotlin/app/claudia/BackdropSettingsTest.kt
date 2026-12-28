@@ -50,7 +50,7 @@ class BackdropSettingsTest {
     @Before fun setUp() { I18n.lang = Lang.DE }
     @After fun tearDown() { apps.forEach { runCatching { it.shutdown() } }; FilePickers.openImage = oldPicker; I18n.lang = oldLang }
 
-    private val bundled = 827 to 625
+    private val bundled = 1344 to 756
 
     private fun claudia(dir: File) = Claudia(Config(dir), FakeHttp(), mcpPort = 0, scratchDir = tmp.newFolder(), instancesDir = tmp.newFolder(),
         discovery = { LlmDiscovery(FakeHttp(), tmp.newFolder(), env = emptyMap()) }).also { apps += it; it.setWorkspace(tmp.newFolder()) }

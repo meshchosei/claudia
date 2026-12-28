@@ -143,9 +143,9 @@ class ProviderBarBackdropTest {
     @Test fun bundledImageIsUsedUnlessTheUserProvidesOne() {
         val dir = tmp.newFolder()
         fun size() = loadBackdrop(dir)!!.let { it.width to it.height }
-        assertEquals(827 to 625, size())
+        assertEquals(1344 to 756, size())
         File(dir, BACKDROP_FILE).writeText("kein Bild")
-        assertEquals(827 to 625, size())
+        assertEquals(1344 to 756, size())
         redPng(dir, 8)
         assertEquals(8 to 8, size())
     }
